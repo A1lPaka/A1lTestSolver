@@ -44,3 +44,11 @@ def _looks_relevant(query: str, text: str) -> bool:
     low = text.lower()
     stems = {w[:5] for w in re.findall(r"\w{5,}", query.lower())}
     return not stems or any(s in low for s in stems)
+
+
+_NAV_WORDS = ("далее", "подтверд", "начать", "отправ", "следующ", "продолж", "ответить", "заверш", "результат")
+
+
+def _is_nav_text(text: str) -> bool:
+    t = _norm(text)
+    return any(t.startswith(w) for w in _NAV_WORDS)
