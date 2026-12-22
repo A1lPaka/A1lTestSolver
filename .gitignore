@@ -1,0 +1,19 @@
+# окружение и сборка
+venv/
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+
+# личное: логи, отчёты, история тестов
+logs/
+*.log
+report.txt
+tests_history.csv
+_result/
+
+# ключи и пароли
+.env
+*.key
+*.pem
