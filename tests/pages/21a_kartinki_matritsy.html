@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест 21а</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #f0f0f0; color: #111; font: 16px/1.5 "Segoe UI", sans-serif; }
+  main { max-width: 940px; margin: 0 auto; padding: 20px; } h1 { text-align: center; font-size: 27px; }
+  .bar { display: flex; justify-content: space-between; background: #fff; padding: 22px 34px; } .bar small { color: #777; }
+  .skip { background: #808080; color: #fff; font-size: 11px; font-weight: bold; padding: 2px 6px; }
+  .cap { font-weight: bold; font-style: italic; } .pic { display: block; } .again { text-align: center; color: green; }
+  .var { display: block; background: #fff; border: 1px solid #888; padding: 14px; margin: 7px 0; } .var span { display: block; }
+  .row { display: flex; gap: 10px; background: #fff; border: 1px solid #888; padding: 16px; margin: 7px 0; user-select: none; } .row .mv { margin-left: auto; font-size: 20px; }
+  textarea { width: 700px; max-width: 80%; height: 34px; vertical-align: bottom; }
+  .btns { display: flex; gap: 6px; margin: 34px 0 20px; } .btns button { font: inherit; font-size: 14px; background: #101820; color: #fff; border: 0; border-radius: 3px; padding: 8px 28px; cursor: pointer; } .btns .go { background: #cf0; color: #111; margin: 0 14px; } .btns .end { margin-left: auto; }
+</style>
+</head>
+<body>
+<main id="root"></main>
+<script type="module">
+// Сам вопрос всегда на картинке, текстом его нет. t: one — один вариант, text — ввод, sort — порядок
+const quiz = [{"t": "text", "img": "img/21a_01.png", "key": ["вырожденной", "вырожденная", "особенной", "особенная", "вырожденной матрицей"]},
+  {"t": "one", "img": "img/21a_02.png", "o": ["77", "-93", "93"], "key": 2},
+  {"t": "sort", "img": "img/21a_03.png", "o": ["M<sub>12</sub>", "M<sub>33</sub>", "M<sub>21</sub>", "M<sub>23</sub>"], "key": [3, 1, 2, 0]},
+  {"t": "text", "img": "img/21a_04.png", "key": ["-57"]},
+  {"t": "text", "img": "img/21a_05.png", "key": ["знак"]},
+  {"t": "one", "img": "img/21a_06.png", "o": ["вырожденной", "невырожденной", "прямоугольной"], "key": 1},
+  {"t": "one", "img": "img/21a_07.png", "o": ["8", "-28", "-8"], "key": 2},
+  {"t": "one", "img": "img/21a_08.png", "o": ["Определитель матрицы был найден при помощи правила треугольника.", "Определитель матрицы был найден при помощи элементарных преобразований.", "Определитель матрицы был найден при помощи теоремы Лапласа."], "key": 2},
+  {"t": "text", "img": "img/21a_09.png", "key": ["30"]},
+  {"t": "one", "img": "img/21a_10.png", "o": ["4 × 4", "3 × 2", "2 × 3"], "key": 1}];
+const root = document.getElementById('root');
+const answers = quiz.map(() => null);
+let page = 0;
+
+const plain = s => s.trim().toLowerCase().replace(/[−–]/g, '-').replace(/[\s.]+/g, ' ').trim();
+const isRight = (q, v) => v !== null && (q.t === 'text' ? q.key.includes(plain(v)) : q.t === 'one' ? v === q.key : v.join() === q.key.join());
+const show = (q, v) => v === null ? 'нет ответа' : q.t === 'text' ? v : q.t === 'one' ? q.o[v] : v.map(i => q.o[i]).join(', ');
+
+function body(q) {
+  if (q.t === 'text') return '<label>Введите ответ: <textarea id="field"></textarea></label>';
+  if (q.t === 'one') return q.o.map((o, i) => `<label class="var"><input type="radio" name="v" value="${i}"><span>${o}</span></label>`).join('');
+  return '<div id="list">' + q.o.map((o, i) => `<div class="row" data-i="${i}"><b class="num">${i + 1}</b><span>${o}</span><i class="mv">✥</i></div>`).join('') + '</div>';
+}
+function read(q) {
+  if (q.t === 'text') return document.getElementById('field').value.trim() || null;
+  if (q.t === 'one') { const c = document.querySelector('input[name=v]:checked'); return c ? Number(c.value) : null; }
+  return [...document.querySelectorAll('.row')].map(r => Number(r.dataset.i));
+}
+// Перетаскивание оживает на секунду позже кнопок — так бывает на настоящих сайтах
+function enableSort() {
+  const list = document.getElementById('list');
+  if (!list) return;
+  list.classList.add('ui-sortable');
+  list.querySelectorAll('.row').forEach(r => { r.style.cursor = 'move'; });
+  let held = null;
+  list.onpointerdown = e => { held = e.target.closest('.row'); e.preventDefault(); };
+  document.onpointerup = e => {
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.row');
+    if (held && over && over !== held) {
+      const box = over.getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) over.before(held); else over.after(held);
+      list.querySelectorAll('.num').forEach((n, i) => { n.textContent = i + 1; });
+    }
+    held = null;
+  };
+}
+const kindName = { text: 'Текстовый ответ', one: 'Одиночный выбор • с выбором одного правильного ответа из нескольких предложенных вариантов', sort: 'Сортировка' };
+
+function draw() {
+  const q = quiz[page], old = answers[page] !== null;
+  root.innerHTML = `<h1>Тест 21а</h1>
+    <div class="bar"><div>Вопрос ${page + 1} <small>из ${quiz.length}</small></div><div><span class="skip">ПРОПУЩЕНО: ${answers.slice(0, page).filter(a => a === null).length}</span></div></div>
+    <p class="cap">Вопрос:</p><img class="pic" src="${q.img}" alt="">
+    <p><span class="cap">Тип ответа:</span> ${kindName[q.t]}</p>
+    ${old ? '<h3 class="again">Отвеченный ранее вопрос. Вы можете изменить ваш ответ.</h3>' : ''}
+    <div>${body(q)}</div>
+    <div class="btns"><button data-b="prev">&lt; Предыдущий</button><button data-b="skip">Пропустить &gt;</button><button class="go" data-b="go">${old ? 'Изменить ответ' : 'Ответить'}</button><button class="end" data-b="end">Сдать тест</button></div>
+    <p><i>Внимание! Кнопка "Пропустить >" не отвечает на вопрос. Для ответа необходимо выбрать пункт из списка и нажать кнопку "Ответить".</i></p>`;
+  setTimeout(enableSort, 900);
+  scrollTo(0, 0);
+}
+function finish() {
+  const got = quiz.filter((q, i) => isRight(q, answers[i])).length;
+  root.innerHTML = `<h1>Тест завершён</h1><h2>Результат: ${got} из ${quiz.length} баллов (${got * 10}%)</h2>` + quiz.map((q, i) =>
+    `<section><p><b>Вопрос ${i + 1}.</b></p><img class="pic" src="${q.img}" alt=""><p>Мой ответ: ${show(q, answers[i])}</p><p>Правильный ответ: ${q.t === 'text' ? q.key[0] : show(q, q.key)}</p><p>Баллы: ${isRight(q, answers[i]) ? 1 : 0} из 1</p></section>`).join('');
+}
+root.onclick = e => {
+  const b = e.target.dataset?.b;
+  if (!b) return;
+  if (b === 'end') { finish(); return; }
+  if (b === 'go') answers[page] = read(quiz[page]);   // как на сайте: пустой ответ тоже принимается
+  page = Math.min(Math.max(page + (b === 'prev' ? -1 : 1), 0), quiz.length - 1);
+  draw();
+};
+draw();
+</script>
+</body>
+</html>

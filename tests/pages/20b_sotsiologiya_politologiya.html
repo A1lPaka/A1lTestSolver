@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Социология и политология</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 20px; background: #fff; color: #111; font: 16px/1.45 Arial, sans-serif; }
+  #sp-root { max-width: 900px; }
+  h1 { font-size: 24px; border-bottom: 3px solid #b3392f; padding-bottom: 8px; } .sp-q { font-size: 16px; font-weight: bold; margin: 0 0 8px; }
+  .sp-box { border: 1px solid #bbb; padding: 12px 16px; margin: 0 0 14px; }
+  .sp-opts { margin: 0; padding-left: 26px; } .sp-opt { padding: 3px 0; } .sp-opt label { cursor: pointer; padding-left: 6px; }
+  .sp-btn { padding: 7px 16px; background: #eee; border: 1px solid #888; color: #111; margin: 6px 6px 0 0; }
+  label.sp-opt, li.sp-opt { display: block; padding: 5px 0; } label.sp-opt input { margin-right: 9px; }
+  .sp-in, .sp-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .sp-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .sp-pic { margin: 0 0 12px; } .sp-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .sp-match td { padding: 5px 12px 5px 0; }
+  .sp-total { font-size: 22px; font-weight: bold; } .sp-rep { width: 100%; border-collapse: collapse; } .sp-rep td, .sp-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .sp-rep section { border-top: 1px solid #aab; padding: 10px 0; } .sp-rep p { margin: 3px 0; } .sp-rep dt { font-weight: bold; margin-top: 12px; } .sp-rep dd { margin: 0 0 0 20px; }
+  .sp-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Как Э. Дюркгейм назвал самоубийство, причина которого — слабая включённость человека в общество?", a: ["Эгоистическое", "Альтруистическое", "Аномическое", "Фаталистическое"], key: 0 },
+  { t: "many", q: "При каких способах приспособления, по Р. Мертону, человек принимает цели, одобряемые культурой?", a: ["Конформизм", "Ритуализм", "Ретритизм", "Инновация"], key: [0, 3] },
+  { t: "one", q: "Кто противопоставил общину (Gemeinschaft) и общество (Gesellschaft) как два типа социальных связей?", a: ["Макс Вебер", "Фердинанд Тённис", "Вернер Зомбарт", "Георг Зиммель"], key: 1 },
+  { t: "match", q: "Соотнесите тип господства по М. Веберу и его основание.", left: ["Традиционное", "Харизматическое", "Легально-рациональное"], right: ["Личные качества лидера", "Формальные правила и должность", "Давно сложившийся обычай"], key: [2, 0, 1] },
+  { t: "many", q: "Какие формы капитала П. Бурдьё выделил в работе «Формы капитала» (1986)?", a: ["Экономический", "Культурный", "Человеческий", "Социальный", "Организационный"], key: [0, 1, 3] },
+  { t: "one", q: "Какую функцию в схеме AGIL Т. Парсонса выполняет экономика?", a: ["Адаптация", "Целедостижение", "Поддержание образца", "Интеграция"], key: 0 },
+  { t: "one", q: "Рядовой инженер за двадцать лет стал директором завода. Какая это социальная мобильность?", a: ["Межпоколенная восходящая", "Межпоколенная горизонтальная", "Внутрипоколенная горизонтальная", "Внутрипоколенная восходящая"], key: 3 },
+  { t: "one", q: "Кто описал повседневное общение как театральное представление и разработал драматургический подход?", a: ["Чарльз Райт Миллс", "Альфред Шюц", "Ирвинг Гофман", "Джордж Герберт Мид"], key: 2 },
+  { t: "text", q: "Как называется направление Г. Гарфинкеля, которое изучает, какими приёмами люди создают порядок в повседневной жизни?", key: ["Этнометодология", "этнометодологии", "этнометодологический подход"] },
+  { t: "many", q: "Какие группы Ч. Кули относил к первичным?", a: ["Семья", "Студенты университета", "Политическая партия", "Детская игровая группа", "Профсоюз", "Соседская община"], key: [0, 3, 5] },
+  { t: "one", q: "Кто ввёл в науку термин «символический интеракционизм»?", a: ["Уильям Томас", "Герберт Блумер", "Чарльз Кули", "Гарольд Гарфинкель"], key: 1 },
+  { t: "one", q: "Кто сформулировал «железный закон олигархии»?", a: ["Вильфредо Парето", "Морис Дюверже", "Гаэтано Моска", "Роберт Михельс"], key: 3 },
+  { t: "one", q: "К какой партийной системе, согласно закону Дюверже, ведёт мажоритарная система относительного большинства в одномандатных округах?", a: ["К однопартийной", "К системе с партией-гегемоном", "К двухпартийной", "К многопартийной"], key: 2 },
+  { t: "match", q: "Соотнесите тип политической культуры по Г. Алмонду и С. Вербе и поведение граждан.", left: ["Приходская", "Подданническая", "Активистская"], right: ["Стремятся влиять на решения и законы", "Почти не ждут ничего от политики", "Знают систему, но относятся к ней пассивно"], key: [1, 2, 0] },
+  { t: "many", q: "Какие признаки входят в описание тоталитаризма у К. Фридриха и З. Бжезинского?", a: ["Единая официальная идеология", "Централизованное управление экономикой", "Ограниченный политический плюрализм", "Монополия на средства массовой информации", "Независимый суд"], key: [0, 1, 3] },
+  { t: "one", q: "С событий в какой стране С. Хантингтон начинает отсчёт третьей волны демократизации?", a: ["Португалия", "Польша", "Испания", "Греция"], key: 0 },
+  { t: "one", q: "Кто из мыслителей в трактате «О духе законов» обосновал разделение власти на законодательную, исполнительную и судебную?", a: ["Жан-Жак Руссо", "Шарль Монтескьё", "Томас Гоббс", "Джон Локк"], key: 1 },
+  { t: "many", q: "Что характерно для президентской республики?", a: ["Президент возглавляет исполнительную власть", "Парламент не может сместить президента обычным вотумом недоверия", "Правительство формирует парламентское большинство", "Главой правительства всегда является премьер-министр"], key: [0, 1] }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+kinds.many = {
+  start: () => [],
+  draw: (q, now, set, n) => choices(q, n, true, i => now().includes(i),
+    i => set(now().includes(i) ? now().filter(k => k !== i) : [...now(), i])),
+  ok: (q, v) => [...v].sort().join() === q.key.join(),
+  mine: (q, v) => [...v].sort().map(i => q.a[i]).join('; '),
+  right: q => q.key.map(i => q.a[i]).join('; ')
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make(many ? 'ul' : 'ol', 'sp-opts');
+  order.forEach(i => {
+    const row = make('li', 'sp-opt');
+    const input = make('input');
+    input.type = type; input.name = 'q' + n; input.id = `q${n}_${i}`; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    const text = make('label', '', q.a[i]);
+    text.htmlFor = input.id;
+    row.append(input, text);
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'sp-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+// Список чисел: «[2, 7]» и «2 7» — одно и то же, а «[27]» — уже другой
+const items = s => String(s).trim().replace(/\.$/, '').replace(/^\[|\]$/g, '').trim().split(/[\s,;]+/).join(',');
+kinds.text = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'sp-line'); p.append(field(now(), set, '260px')); return p; },
+  // list: ответ — список чисел, поэтому границы между числами важны
+  ok: (q, v) => q.list ? items(v) === items(q.key[0]) : q.key.some(k => plain(k) === plain(v)),
+  mine: (q, v) => v, right: q => q.key[0]
+};
+function dropdown(options, value, change) {
+  const s = make('select', 'sp-sel');
+  s.append(new Option('— выберите —', ''));
+  options.forEach((o, i) => s.append(new Option(o, i)));
+  s.value = value;
+  s.onchange = () => change(s.value);
+  return s;
+}
+const pairText = (q, v) => v.every(x => x === '') ? '' : q.left.map((l, i) => `${l} → ${v[i] === '' ? '—' : q.right[v[i]]}`).join('; ');
+kinds.match = {
+  start: q => q.left.map(() => ''),
+  draw: (q, now, set) => {
+    const t = make('table', 'sp-match');
+    q.left.forEach((l, i) => {
+      const r = t.insertRow();
+      r.insertCell().innerHTML = l;
+      r.insertCell().append(dropdown(q.right, now()[i], v => set(now().with(i, v))));
+    });
+    return t;
+  },
+  ok: (q, v) => q.key.every((k, i) => v[i] !== '' && Number(v[i]) === k),
+  mine: pairText, right: q => pairText(q, q.key)
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('sp-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('fieldset', 'sp-box');
+  box.append(make('legend', 'sp-q', `${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'sp-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'sp-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'sp-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'sp-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 18;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'sp-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Отправить всё и завершить' : 'Далее', 'sp-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Социология и политология'), make('p', 'sp-intro', 'Зачётный тест. 18 вопросов на одной странице.'), button('Начать попытку', 'sp-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="sp-root"></main>
+</body>
+</html>

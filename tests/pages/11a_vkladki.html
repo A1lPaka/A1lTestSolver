@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Три вкладки</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #e9eff6; color: #1c2a3a; font: 16px/1.5 "Segoe UI", sans-serif; }
+  #tb-root { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 26px; } .tb-q { font-size: 17px; font-weight: 600; margin: 0 0 12px; }
+  .tb-box { background: #fff; border: 0; border-radius: 10px; padding: 18px 22px; margin: 0 0 16px; box-shadow: 0 1px 3px #0002; }
+  .tb-opts { padding: 0; margin: 0; list-style: none; border-collapse: collapse; width: 100%; } .tb-opt { cursor: pointer; } .tb-opt:hover { background: #f0f5fb; } .tb-opt td { padding: 7px 10px; border-bottom: 1px solid #e3e9f0; } .tb-opt td:nth-child(-n+2) { width: 34px; }
+  .tb-btn { padding: 10px 22px; border: 0; background: #2563a8; color: #fff; border-radius: 6px; margin: 8px 8px 0 0; }
+  label.tb-opt, li.tb-opt { display: block; padding: 5px 0; } label.tb-opt input { margin-right: 9px; }
+  .tb-in, .tb-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .tb-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .tb-pic { margin: 0 0 12px; } .tb-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .tb-total { font-size: 22px; font-weight: bold; } .tb-rep { width: 100%; border-collapse: collapse; } .tb-rep td, .tb-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .tb-rep section { border-top: 1px solid #aab; padding: 10px 0; } .tb-rep p { margin: 3px 0; } .tb-rep dt { font-weight: bold; margin-top: 12px; } .tb-rep dd { margin: 0 0 0 20px; }
+  .tb-rep svg { max-width: 160px; }
+  .tb-tabs { display: flex; gap: 4px; } .tb-tab { padding: 11px 24px; border: 0; background: #cfdcea; border-radius: 8px 8px 0 0; } .tb-tab[aria-selected=true] { background: #fff; font-weight: bold; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "num", q: "Сколько минут в двух с половиной часах?", key: 150, show: "150", unit: "мин" },
+  { t: "one", q: "Где в дикой природе живут белые медведи?", a: ["В Арктике", "В Антарктиде", "В Андах", "В Сахаре"], key: 0 },
+  { t: "one", q: "Какое слово противоположно по значению слову «щедрый»?", a: ["Добрый", "Богатый", "Жадный", "Весёлый"], key: 2 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'tb-opts');
+  order.forEach(i => {
+    const row = make('label', 'tb-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'tb-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+kinds.num = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'tb-line'); p.append(field(now(), set), make('span', '', q.unit || '')); return p; },
+  // share: ответ просят в процентах, но доля (0,3 вместо 30) тоже верна
+  ok: (q, v) => near(toNumber(v), q.key, q.tol) || (q.share === true && !v.includes('%') && near(toNumber(v) * 100, q.key)),
+  mine: (q, v) => v, right: q => q.show
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('tb-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'tb-box');
+  box.append(make('div', 'tb-q', `${q.q}`));
+  if (q.h) box.append(make('div', 'tb-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'tb-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'tb-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'tb-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+// Каждый вопрос на своей вкладке
+function begin() {
+  const bar = make('div', 'tb-tabs');
+  const panes = quiz.map((q, n) => { const p = drawQuestion(n); p.hidden = n > 0; return p; });
+  bar.setAttribute('role', 'tablist');
+  quiz.forEach((q, n) => {
+    const t = button('Задание ' + 'АБВГ'[n], 'tb-tab', () => {
+      panes.forEach((p, k) => { p.hidden = k !== n; });
+      [...bar.children].forEach((c, k) => c.setAttribute('aria-selected', k === n));
+    });
+    t.setAttribute('role', 'tab');
+    t.setAttribute('aria-selected', n === 0);
+    bar.append(t);
+  });
+  root.replaceChildren(bar, ...panes, button('Завершить все задания', 'tb-btn', finish));
+}
+
+root.append(make('h1', '', 'Три вкладки'), make('p', 'tb-intro', '3 вопроса на трёх вкладках. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'tb-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="tb-root"></main>
+</body>
+</html>

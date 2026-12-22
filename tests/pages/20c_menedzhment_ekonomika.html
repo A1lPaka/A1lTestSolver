@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Менеджмент и экономика</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #f4f1ea; color: #2b2823; font: 18px/1.55 Georgia, serif; }
+  #me-root { max-width: 760px; margin: 32px auto; padding: 32px 40px; background: #fff; border: 1px solid #ddd5c5; }
+  h1 { font-size: 30px; } .me-q { font-size: 19px; font-weight: bold; margin: 0 0 10px; }
+  .me-box { padding: 18px 0; border: 0; border-top: 1px solid #e6dfd1; margin: 0; }
+  .me-opts { padding: 0; margin: 0; list-style: none; } .me-opt { display: block; padding: 5px 0; } .me-opt label { cursor: pointer; } .me-opt input { margin-right: 10px; }
+  .me-btn { padding: 9px 20px; border: 1px solid #7a5b2e; background: #7a5b2e; color: #fff; border-radius: 3px; margin: 14px 8px 0 0; } .me-second { background: #fff; color: #7a5b2e; }
+  .me-in, .me-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .me-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .me-pic { margin: 0 0 12px; } .me-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .me-match td { padding: 5px 12px 5px 0; }
+  .me-total { font-size: 22px; font-weight: bold; } .me-rep { width: 100%; border-collapse: collapse; } .me-rep td, .me-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .me-rep section { border-top: 1px solid #aab; padding: 10px 0; } .me-rep p { margin: 3px 0; } .me-rep dt { font-weight: bold; margin-top: 12px; } .me-rep dd { margin: 0 0 0 20px; }
+  .me-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Какой принцип А. Файоля требует, чтобы работник получал приказы только от одного начальника?", a: ["Единство руководства", "Скалярная цепь", "Централизация", "Единоначалие"], key: 3 },
+  { t: "many", q: "Что Ф. Герцберг относил к гигиеническим факторам?", a: ["Политика компании", "Заработная плата", "Признание заслуг", "Продвижение по службе", "Достижения", "Условия труда"], key: [0, 1, 5] },
+  { t: "match", q: "Соотнесите автора и вклад в науку об управлении.", left: ["Ф. Тейлор", "Э. Мэйо", "П. Друкер", "М. Вебер"], right: ["Управление по целям", "Модель идеальной бюрократии", "Научное управление трудом", "Хоторнские исследования"], key: [2, 3, 0, 1] },
+  { t: "one", q: "Какое представление о работниках лежит в основе теории X Д. Макгрегора?", a: ["Работник избегает ответственности и нуждается в контроле", "Работник сам ищет ответственность и способен к самоконтролю", "Работник предан фирме, которая нанимает его на всю жизнь", "Работник сравнивает своё вознаграждение с чужим"], key: 0 },
+  { t: "one", q: "Как в теории ожиданий В. Врума называется вера в то, что за хороший результат последует вознаграждение?", a: ["Валентность", "Инструментальность", "Справедливость", "Ожидание"], key: 1 },
+  { t: "many", q: "Что входит в модель пяти сил М. Портера?", a: ["Угроза появления новых игроков", "Государственное регулирование", "Темпы технического прогресса", "Угроза товаров-заменителей", "Рыночная власть поставщиков", "Сильные стороны компании"], key: [0, 3, 4] },
+  { t: "one", q: "Как в матрице БКГ называют товар с большой долей на медленно растущем рынке?", a: ["Дойная корова", "Собака", "Трудный ребёнок", "Звезда"], key: 0 },
+  { t: "one", q: "Компания работает на широкий рынок и продаёт товар дороже конкурентов за счёт уникальных свойств. Какая это стратегия по М. Портеру?", a: ["Фокусирование на издержках", "Дифференциация", "Лидерство по издержкам", "Интеграция вперёд"], key: 1 },
+  { t: "text", q: "Каким термином называют сочетание высокой инфляции, застоя производства и высокой безработицы?", key: ["Стагфляция", "стагфляцией", "стагфляцию"] },
+  { t: "one", q: "Цену билета подняли на 20 %, и продажи упали на 10 %. Что произойдёт с выручкой?", a: ["Не изменится", "Вырастет на 10 %", "Снизится на 8 %", "Вырастет на 8 %"], key: 3 },
+  { t: "one", q: "Как называется низшее благо, спрос на которое растёт при росте цены, потому что эффект дохода сильнее эффекта замещения?", a: ["Нормальное благо", "Товар Веблена", "Товар Гиффена", "Товар-комплемент"], key: 2 },
+  { t: "match", q: "Соотнесите тип рынка и его признак.", left: ["Олигополия", "Монополистическая конкуренция", "Монопсония"], right: ["Несколько крупных продавцов", "Много продавцов с различающимися товарами", "Единственный продавец", "Единственный покупатель"], key: [0, 1, 3] },
+  { t: "one", q: "При каком условии, согласно теореме Коуза, стороны придут к эффективному результату, кому бы ни принадлежали права собственности вначале?", a: ["При очень низких трансакционных издержках", "При высоком налоге на внешние эффекты", "При совершенной конкуренции среди банков", "При государственном контроле над ценами"], key: 0 },
+  { t: "many", q: "Какие инструменты относятся к денежно-кредитной политике центрального банка?", a: ["Ставка налога на прибыль", "Операции на открытом рынке", "Норма обязательных резервов", "Государственные закупки", "Пособия по безработице", "Процентная ставка по кредитам банкам"], key: [1, 2, 5] },
+  { t: "one", q: "Номинальный ВВП равен 240 млрд, реальный — 200 млрд. Чему равен дефлятор ВВП?", a: ["140", "40", "120", "83"], key: 2 },
+  { t: "one", q: "Шахты в регионе закрылись, а навыки шахтёров не подходят для новых вакансий. Какая это безработица?", a: ["Циклическая", "Структурная", "Фрикционная", "Сезонная"], key: 1 },
+  { t: "one", q: "Какую зависимость показывает кривая Лаффера?", a: ["Налоговых поступлений от налоговой ставки", "Спроса на деньги от ставки процента", "Доли дохода от доли населения", "Инфляции от уровня безработицы"], key: 0 },
+  { t: "many", q: "Что не включают в ВВП?", a: ["Продажу подержанного автомобиля", "Строительство нового дома", "Покупку акций на бирже", "Закупку учебников государством", "Услуги парикмахера", "Выплату пенсий"], key: [0, 2, 5] },
+  { t: "one", q: "В какой организационной структуре сотрудник подчиняется сразу двум руководителям: функциональному и проектному?", a: ["Линейно-штабная", "Линейная", "Дивизиональная", "Матричная"], key: 3 },
+  { t: "match", q: "Соотнесите стиль по П. Херси и К. Бланшару и поведение руководителя.", left: ["Указывающий", "Убеждающий", "Участвующий", "Делегирующий"], right: ["Мало указаний, много поддержки", "Много указаний, мало поддержки", "Много указаний, много поддержки", "Мало указаний, мало поддержки"], key: [1, 2, 0, 3] },
+  { t: "many", q: "Какие роли руководителя Г. Минцберг относил к межличностным?", a: ["Предприниматель", "Распределитель ресурсов", "Номинальный глава", "Лидер", "Связующее звено", "Наблюдатель"], key: [2, 3, 4] },
+  { t: "one", q: "Как в решётке Блейка и Моутон называют стиль 1.9: максимум внимания к людям и минимум к производству?", a: ["Власть — подчинение", "Обеднённое управление", "Загородный клуб", "Командное управление"], key: 2 },
+  { t: "text", q: "Как называют ценность лучшей из альтернатив, от которой пришлось отказаться при выборе?", key: ["Альтернативные издержки", "альтернативная стоимость", "издержки упущенных возможностей", "упущенные возможности", "издержки упущенной возможности", "вменённые издержки", "альтернативная цена", "альтернативные затраты", "вменённые затраты", "цена выбора"] },
+  { t: "many", q: "Какие черты М. Вебер приписывал идеальной бюрократии?", a: ["Иерархия власти", "Безличность отношений", "Передача должностей по наследству", "Чёткие письменные правила", "Выбор руководителя по харизме"], key: [0, 1, 3] },
+  { t: "one", q: "Кто построил теорию мотивации на потребностях в достижении, власти и причастности?", a: ["Стейси Адамс", "Дэвид Макклелланд", "Абрахам Маслоу", "Клейтон Альдерфер"], key: 1 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+kinds.many = {
+  start: () => [],
+  draw: (q, now, set, n) => choices(q, n, true, i => now().includes(i),
+    i => set(now().includes(i) ? now().filter(k => k !== i) : [...now(), i])),
+  ok: (q, v) => [...v].sort().join() === q.key.join(),
+  mine: (q, v) => [...v].sort().map(i => q.a[i]).join('; '),
+  right: q => q.key.map(i => q.a[i]).join('; ')
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'me-opts');
+  order.forEach(i => {
+    const row = make('label', 'me-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'me-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+// Список чисел: «[2, 7]» и «2 7» — одно и то же, а «[27]» — уже другой
+const items = s => String(s).trim().replace(/\.$/, '').replace(/^\[|\]$/g, '').trim().split(/[\s,;]+/).join(',');
+kinds.text = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'me-line'); p.append(field(now(), set, '260px')); return p; },
+  // list: ответ — список чисел, поэтому границы между числами важны
+  ok: (q, v) => q.list ? items(v) === items(q.key[0]) : q.key.some(k => plain(k) === plain(v)),
+  mine: (q, v) => v, right: q => q.key[0]
+};
+function dropdown(options, value, change) {
+  const s = make('select', 'me-sel');
+  s.append(new Option('— выберите —', ''));
+  options.forEach((o, i) => s.append(new Option(o, i)));
+  s.value = value;
+  s.onchange = () => change(s.value);
+  return s;
+}
+const pairText = (q, v) => v.every(x => x === '') ? '' : q.left.map((l, i) => `${l} → ${v[i] === '' ? '—' : q.right[v[i]]}`).join('; ');
+kinds.match = {
+  start: q => q.left.map(() => ''),
+  draw: (q, now, set) => {
+    const t = make('table', 'me-match');
+    q.left.forEach((l, i) => {
+      const r = t.insertRow();
+      r.insertCell().innerHTML = l;
+      r.insertCell().append(dropdown(q.right, now()[i], v => set(now().with(i, v))));
+    });
+    return t;
+  },
+  ok: (q, v) => q.key.every((k, i) => v[i] !== '' && Number(v[i]) === k),
+  mine: pairText, right: q => pairText(q, q.key)
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('me-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'me-box');
+  box.append(make('p', 'me-q', `${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'me-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'me-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'me-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'me-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 5;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'me-nav');
+  if (page > 0) nav.append(button('Предыдущая страница', 'me-btn me-second', () => { page--; showPage(); }));
+  const last = page === pages - 1;
+  const go = button(last ? 'Закончить попытку' : 'Следующая страница', 'me-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Менеджмент и экономика'), make('p', 'me-intro', 'Экзаменационный тест. 25 вопросов.'), button('Начать', 'me-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="me-root"></main>
+</body>
+</html>

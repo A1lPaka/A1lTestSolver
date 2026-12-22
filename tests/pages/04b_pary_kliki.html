@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Книга и автор</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #f4f1ea; color: #2b2823; font: 18px/1.55 Georgia, serif; }
+  #pr-root { max-width: 760px; margin: 32px auto; padding: 32px 40px; background: #fff; border: 1px solid #ddd5c5; }
+  h1 { font-size: 30px; } .pr-q { font-size: 19px; font-weight: bold; margin: 0 0 10px; }
+  .pr-box { padding: 18px 0; border: 0; border-top: 1px solid #e6dfd1; margin: 0; }
+  .pr-btn { padding: 9px 20px; border: 1px solid #7a5b2e; background: #7a5b2e; color: #fff; border-radius: 3px; margin: 14px 8px 0 0; }
+  .pr-in, .pr-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .pr-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .pr-pic { margin: 0 0 12px; } .pr-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .pr-total { font-size: 22px; font-weight: bold; } .pr-rep { width: 100%; border-collapse: collapse; } .pr-rep td, .pr-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .pr-rep section { border-top: 1px solid #aab; padding: 10px 0; } .pr-rep p { margin: 3px 0; } .pr-rep dt { font-weight: bold; margin-top: 12px; } .pr-rep dd { margin: 0 0 0 20px; }
+  .pr-rep svg { max-width: 160px; }
+  .pr-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; } .pr-chip { display: block; width: 100%; margin: 0 0 9px; padding: 10px; background: #fff; color: #222; border: 1px solid #8a8f98; border-radius: 6px; } .pr-from { background: #ffe9a8; } .pr-chip sup { color: #b3392f; font-weight: bold; margin-left: 6px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "pairs", q: "Найдите автора каждого произведения.", left: ["«Гроза»", "«Вишнёвый сад»", "«Обломов»", "«Мёртвые души»", "«Кому на Руси жить хорошо»"], right: ["Н. А. Некрасов", "А. П. Чехов", "А. Н. Островский", "Н. В. Гоголь", "И. А. Гончаров"], key: [2, 1, 4, 3, 0] }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+const pairText = (q, v) => v.every(x => x === '') ? '' : q.left.map((l, i) => `${l} → ${v[i] === '' ? '—' : q.right[v[i]]}`).join('; ');
+// Пары: сначала клик слева, потом клик справа
+kinds.pairs = {
+  start: q => q.left.map(() => ''),
+  draw: (q, now, set) => {
+    const box = make('div', 'pr-pairs');
+    let from = null;
+    const show = () => {
+      const a = make('div', ''), b = make('div', '');
+      q.left.forEach((t, i) => {
+        const c = button(t, 'pr-chip' + (from === i ? ' pr-from' : ''), () => { from = i; show(); });
+        if (now()[i] !== '') c.append(make('sup', '', String(i + 1)));
+        a.append(c);
+      });
+      q.right.forEach((t, k) => {
+        const owner = now().indexOf(k);
+        const c = button(t, 'pr-chip', () => {
+          if (from === null) return;
+          const v = now().map(x => x === k ? '' : x);
+          v[from] = k; from = null;
+          set(v); show();
+        });
+        if (owner >= 0) c.append(make('sup', '', String(owner + 1)));
+        b.append(c);
+      });
+      box.replaceChildren(a, b);
+    };
+    show();
+    return box;
+  },
+  ok: (q, v) => v.join() === q.key.join(),
+  mine: pairText, right: q => pairText(q, q.key)
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('pr-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'pr-box');
+  box.append(make('div', 'pr-q', `${q.q}`));
+  if (q.h) box.append(make('div', 'pr-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'pr-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'pr-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('dl', 'pr-rep');
+  rows.forEach(r => review.append(make('dt', '', r[0]), make('dd', '', `Мой ответ: ${r[1]}<br>Правильный ответ: ${r[2]}<br>Баллы: ${r[3]}`)));
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 1;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'pr-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Проверить пары' : 'Далее', 'pr-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Книга и автор'), make('p', 'pr-intro', '1 задание. Нажмите на книгу, затем на её автора — появится одинаковый номер. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Открыть задание', 'pr-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="pr-root"></main>
+</body>
+</html>

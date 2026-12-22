@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лента вопросов</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; min-height: 100vh; background: linear-gradient(#dcefe0, #f7fbf5) fixed; color: #1f3324; font: 17px/1.5 "Trebuchet MS", sans-serif; }
+  #lz-root { max-width: 700px; margin: 40px auto; padding: 0 16px 40px; }
+  h1 { text-align: center; } .lz-intro { text-align: center; } .lz-q { font-size: 19px; margin: 0 0 14px; font-weight: bold; }
+  .lz-box { background: #fff; border: 2px solid #a9cfae; border-radius: 18px; padding: 22px 26px; margin: 0 0 16px; }
+  .lz-opts { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; } .lz-opt { display: flex; gap: 10px; align-items: center; background: #f1f8f1; border-radius: 10px; padding: 9px 14px; cursor: pointer; border: 0; text-align: left; } .lz-opt.lz-on { outline: 3px solid #3c8c4a; }
+  .lz-btn { display: inline-block; padding: 11px 26px; border: 0; background: #3c8c4a; color: #fff; border-radius: 24px; margin: 6px 8px 0 0; }
+  .lz-in, .lz-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .lz-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .lz-pic { margin: 0 0 12px; } .lz-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .lz-total { font-size: 22px; font-weight: bold; } .lz-rep { width: 100%; border-collapse: collapse; } .lz-rep td, .lz-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .lz-rep section { border-top: 1px solid #aab; padding: 10px 0; } .lz-rep p { margin: 3px 0; } .lz-rep dt { font-weight: bold; margin-top: 12px; } .lz-rep dd { margin: 0 0 0 20px; }
+  .lz-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Найдите значение выражения 2⁻³ · 16.", a: ["128", "−128", "2", "1/2"], key: 2 },
+  { t: "one", q: "«Сила действия равна силе противодействия». Какой это закон?", a: ["Первый закон Ньютона", "Второй закон Ньютона", "Третий закон Ньютона", "Закон всемирного тяготения"], key: 2 },
+  { t: "one", q: "Какое слово — деепричастие?", a: ["Читающий", "Прочитанный", "Чтение", "Читая"], key: 3 },
+  { t: "one", q: "Каков pH нейтрального водного раствора при 25 °C?", a: ["0", "1", "7", "14"], key: 2 },
+  { t: "one", q: "Сколько хромосом в соматической клетке человека?", a: ["23", "46", "48", "92"], key: 1 },
+  { t: "one", q: "Кто написал «Историю государства Российского»?", a: ["Н. М. Карамзин", "С. М. Соловьёв", "В. О. Ключевский", "В. Н. Татищев"], key: 0 },
+  { t: "one", q: "В каких единицах СИ измеряют магнитную индукцию?", a: ["Вебер", "Генри", "Фарад", "Тесла"], key: 3 },
+  { t: "one", q: "Какая природная зона занимает север материковой России у побережья Северного Ледовитого океана?", a: ["Тайга", "Тундра", "Степь", "Лесостепь"], key: 1 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'lz-opts');
+  order.forEach(i => {
+    const row = make('label', 'lz-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+
+// ---------- Тест ----------
+const root = document.getElementById('lz-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'lz-box');
+  box.append(make('div', 'lz-q', `${n + 1} из 8. ${q.q}`));
+  if (q.h) box.append(make('div', 'lz-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'lz-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'lz-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'lz-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+// Следующие вопросы подгружаются, когда страница прокручена до конца
+function begin() {
+  const list = make('div', 'lz-list');
+  const more = make('p', 'lz-wait', 'Прокрутите вниз, чтобы загрузить ещё вопросы');
+  root.replaceChildren(list, more);
+  let shown = 0;
+  const load = () => {
+    for (let k = 0; k < 2 && shown < quiz.length; k++) list.append(drawQuestion(shown++));
+    if (shown === quiz.length) { watcher.disconnect(); more.replaceWith(button('Закончить ленту', 'lz-btn', finish)); }
+  };
+  const watcher = new IntersectionObserver(seen => {
+    if (!seen[0].isIntersecting) return;
+    watcher.unobserve(more);
+    setTimeout(() => { load(); if (shown < quiz.length) watcher.observe(more); }, 500);
+  });
+  load();
+  watcher.observe(more);
+}
+
+root.append(make('h1', '', 'Лента вопросов'), make('p', 'lz-intro', '8 вопросов. Прокручивайте страницу вниз — появятся новые. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'lz-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="lz-root"></main>
+</body>
+</html>

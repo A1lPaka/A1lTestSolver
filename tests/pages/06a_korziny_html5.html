@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Разложи по корзинам</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.45 "Segoe UI", sans-serif; background: #f3f6f4; color: #1f2d27; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 20px 40px; }
+  h1 { font-size: 26px; margin: 0 0 10px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  .hint { color: #5b6d64; margin: 0 0 16px; }
+  .pool { min-height: 66px; display: flex; flex-wrap: wrap; gap: 10px; padding: 12px;
+          background: #fff; border: 1px solid #d5dfd9; border-radius: 10px; margin-bottom: 16px; }
+  .card { padding: 8px 14px; background: #e3f1e9; border: 1px solid #9cc7b0; border-radius: 8px;
+          cursor: grab; user-select: none; }
+  .card.moving { opacity: .4; }
+  .baskets { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
+  .basket { min-height: 190px; border: 2px dashed #9fb3a8; border-radius: 10px; padding: 10px; background: #fafcfb; }
+  .basket h3 { margin: 0 0 10px; font-size: 16px; text-align: center; }
+  .basket .card { margin-bottom: 8px; }
+  .over { border-color: #26835a; background: #eaf6f0; }
+  button { font: inherit; padding: 10px 22px; border: 0; border-radius: 8px; background: #26835a; color: #fff;
+           cursor: pointer; margin-top: 18px; }
+  .score { font-size: 22px; font-weight: 600; }
+  .item { background: #fff; border: 1px solid #d5dfd9; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
+  .item p { margin: 4px 0; }
+</style>
+<!-- type="module" запускает скрипт после загрузки всей страницы -->
+<script type="module">
+const tasks = [
+  { title: 'Распределите животных по классам',
+    baskets: ['Млекопитающие', 'Птицы', 'Рыбы'],
+    cards: ['Пингвин', 'Дельфин', 'Акула', 'Летучая мышь', 'Щука', 'Страус'],
+    key: [1, 0, 2, 0, 2, 1] },
+  { title: 'Распределите водоёмы: река или озеро',
+    baskets: ['Реки', 'Озёра'],
+    cards: ['Байкал', 'Енисей', 'Амур', 'Балхаш'],
+    key: [1, 0, 0, 1] }
+];
+// placed[задание][карточка] = номер корзины или null, если карточка не разложена
+const placed = tasks.map(t => t.cards.map(() => null));
+const root = document.querySelector('main');
+let step = 0;
+let dragged = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function showStart() {
+  root.replaceChildren(
+    el('h1', '', 'Разложи по корзинам'),
+    el('p', 'hint', '2 задания. Перетаскивайте карточки мышью в нужную корзину. За каждую верную карточку — 1 балл.'));
+  const b = el('button', '', 'Поехали');
+  b.onclick = showTask;
+  root.append(b);
+}
+
+function showTask() {
+  const t = tasks[step];
+  const pool = el('div', 'pool');
+  const row = el('div', 'baskets');
+  const zones = t.baskets.map(name => {
+    const z = el('div', 'basket');
+    z.append(el('h3', '', name));
+    row.append(z);
+    return z;
+  });
+  t.cards.forEach((name, i) => {
+    const c = el('div', 'card', name);
+    c.draggable = true;
+    c.addEventListener('dragstart', e => {
+      dragged = { node: c, index: i };
+      e.dataTransfer.setData('text/plain', name);
+      e.dataTransfer.effectAllowed = 'move';
+      c.classList.add('moving');
+    });
+    c.addEventListener('dragend', () => { c.classList.remove('moving'); dragged = null; });
+    (placed[step][i] === null ? pool : zones[placed[step][i]]).append(c);
+  });
+  makeDrop(pool, null);
+  zones.forEach((z, n) => makeDrop(z, n));
+
+  const b = el('button', '', step < tasks.length - 1 ? 'К следующему заданию' : 'Проверить');
+  b.onclick = () => { step++; step < tasks.length ? showTask() : showResult(); };
+  root.replaceChildren(
+    el('h2', '', `Задание ${step + 1} из ${tasks.length}. ${t.title}`),
+    el('p', 'hint', 'Перетащите каждую карточку в корзину. Ошиблись — просто перетащите её ещё раз.'),
+    pool, row, b);
+}
+
+function makeDrop(zone, number) {
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    if (!dragged) return;
+    zone.append(dragged.node);
+    placed[step][dragged.index] = number;
+  });
+}
+
+function showResult() {
+  let got = 0, max = 0;
+  const list = tasks.map((t, n) => {
+    const pts = t.key.filter((k, i) => placed[n][i] === k).length;
+    got += pts; max += t.key.length;
+    const describe = where => t.cards.map((c, i) =>
+      `${c} — ${where[i] === null ? 'не разложено' : t.baskets[where[i]]}`).join('; ');
+    const d = el('div', 'item');
+    d.append(el('b', '', `${n + 1}. ${t.title}`),
+      el('p', '', 'Мой ответ: ' + describe(placed[n])),
+      el('p', '', 'Правильный ответ: ' + describe(t.key)),
+      el('p', '', `Баллы: ${pts} из ${t.key.length}`));
+    return d;
+  });
+  root.replaceChildren(el('h1', '', 'Тест завершён'),
+    el('p', 'score', `Результат: ${got} из ${max} баллов (${Math.round(got / max * 100)}%)`), ...list);
+}
+
+showStart();
+</script>
+</head>
+<body><main></main></body>
+</html>

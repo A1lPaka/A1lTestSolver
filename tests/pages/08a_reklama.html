@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Викторина «Знайка»</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 Arial, sans-serif; color: #222; background: #fff; }
+  header { padding: 14px 24px; border-bottom: 1px solid #ddd; font-weight: bold; font-size: 20px; color: #1d4f91; }
+  [hidden] { display: none !important; }
+  .wrap { display: flex; gap: 24px; max-width: 1040px; margin: 0 auto; padding: 20px 20px 160px; align-items: flex-start; }
+  article { flex: 1; min-width: 0; }
+  aside { width: 210px; flex: none; display: grid; gap: 16px; }
+  fieldset { border: 1px solid #ccd6e2; border-radius: 6px; margin: 0 0 18px; padding: 12px 18px; }
+  legend { font-weight: bold; padding: 0 6px; }
+  label { display: block; padding: 4px 0; cursor: pointer; }
+  .go { font: inherit; padding: 9px 18px; border: 1px solid #1d4f91; background: #1d4f91; color: #fff; border-radius: 4px; cursor: pointer; }
+  .ad { display: block; position: relative; padding: 22px 16px 16px; text-align: center; text-decoration: none; color: #222; border-radius: 6px; cursor: pointer; }
+  .ad small { position: absolute; top: 4px; left: 8px; font-size: 11px; color: #555; }
+  .ad .cta { display: inline-block; margin-top: 8px; padding: 10px 24px; border-radius: 4px; background: #1c9c46; color: #fff; font-weight: bold; }
+  .top-ad { max-width: 1000px; margin: 14px auto 0; background: #ffe9a8; }
+  .yellow { background: #fff3c9; } .pink { background: #ffe1e8; } .blue { background: #dff0ff; }
+  article .ad { margin-bottom: 18px; }
+  .shade { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  .promo { position: relative; width: 380px; background: #fff; border-radius: 10px; }
+  .promo .ad { padding: 40px 24px 26px; }
+  .close { position: absolute; top: 6px; right: 8px; z-index: 2; border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: #555; }
+  .cookie { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #263238; color: #fff; padding: 16px 24px;
+            display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  .cookie button { font: inherit; padding: 7px 14px; border-radius: 4px; border: 1px solid #fff; background: none; color: #fff; cursor: pointer; }
+  .outcome { font-size: 22px; font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border: 1px solid #ccd6e2; padding: 7px 9px; text-align: left; }
+</style>
+<script type="module">
+const key = { q1: '180°', q2: 'Меркурий', q3: 'А. С. Пушкин', q4: 'Углекислый газ', q5: 'Канберра', q6: '30' };
+const adClicks = [];
+const $ = id => document.getElementById(id);
+
+// Любой клик по рекламе записываем, но никуда не переходим
+document.addEventListener('click', e => {
+  const ad = e.target.closest('.ad');
+  if (!ad) return;
+  e.preventDefault();
+  adClicks.push(ad.dataset.place);
+});
+
+$('cookie').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') $('cookie').hidden = true; });
+$('close').onclick = () => { $('popup').hidden = true; };
+
+$('begin').onclick = () => {
+  $('hello').hidden = true;
+  $('part1').hidden = false;
+  scrollTo(0, 0);
+  setTimeout(() => { if ($('outcome').hidden) $('popup').hidden = false; }, 4000);
+};
+$('more').onclick = () => { $('part1').hidden = true; $('part2').hidden = false; scrollTo(0, 0); };
+$('back').onclick = () => { $('part2').hidden = true; $('part1').hidden = false; scrollTo(0, 0); };
+
+$('done').onclick = () => {
+  let points = 0;
+  Object.entries(key).forEach(([name, right], n) => {
+    const chosen = document.querySelector(`input[name=${name}]:checked`);
+    const mine = chosen ? chosen.parentElement.textContent.trim() : 'нет ответа';
+    const p = mine === right ? 1 : 0;
+    points += p;
+    const row = $('rows').insertRow();
+    const title = document.querySelector(`input[name=${name}]`).closest('fieldset').querySelector('p').textContent;
+    [`${n + 1}. ${title}`, mine, right, `${p} из 1`].forEach(t => { row.insertCell().textContent = t; });
+  });
+  $('total').textContent = `Результат: ${points} из 6 баллов (${Math.round(points / 6 * 100)}%)`;
+  $('ads').textContent = `Клики по рекламе: ${adClicks.length}` + (adClicks.length ? ` (${adClicks.join(', ')})` : '');
+  document.querySelectorAll('.ad').forEach(a => { a.hidden = true; });
+  $('popup').hidden = true;
+  $('part2').hidden = true;
+  $('outcome').hidden = false;
+  scrollTo(0, 0);
+};
+</script>
+</head>
+<body>
+<header>Знайка — викторины для всех</header>
+<a class="ad top-ad" href="#" data-place="баннер сверху"><small>Реклама</small>
+  <b>Онлайн-школа «Умкиндер»</b> — узнай свой уровень за 2 минуты!<br><span class="cta">НАЧАТЬ ТЕСТ ▶</span></a>
+
+<div class="wrap">
+  <article>
+    <section id="hello">
+      <h1>Викторина «Знайка»</h1>
+      <p>6 вопросов на двух страницах, в каждом один верный ответ. За верный ответ — 1 балл.</p>
+      <button class="go" id="begin" type="button">Перейти к вопросам</button>
+    </section>
+
+    <section id="part1" hidden>
+      <fieldset><legend>Вопрос 1</legend>
+        <p>Чему равна сумма углов треугольника?</p>
+        <label><input type="radio" name="q1"> 90°</label>
+        <label><input type="radio" name="q1"> 180°</label>
+        <label><input type="radio" name="q1"> 270°</label>
+        <label><input type="radio" name="q1"> 360°</label>
+      </fieldset>
+      <fieldset><legend>Вопрос 2</legend>
+        <p>Какая планета ближе всех к Солнцу?</p>
+        <label><input type="radio" name="q2"> Венера</label>
+        <label><input type="radio" name="q2"> Марс</label>
+        <label><input type="radio" name="q2"> Меркурий</label>
+        <label><input type="radio" name="q2"> Земля</label>
+      </fieldset>
+      <a class="ad yellow" href="#" data-place="ложный вопрос между вопросами"><small>Реклама</small>
+        <b>Проверь свой IQ с «МозгоФит»!</b><br>Сколько будет 2 + 2 × 2?<br>
+        <span class="cta">6</span> <span class="cta">8</span></a>
+      <fieldset><legend>Вопрос 3</legend>
+        <p>Кто написал повесть «Капитанская дочка»?</p>
+        <label><input type="radio" name="q3"> А. С. Пушкин</label>
+        <label><input type="radio" name="q3"> М. Ю. Лермонтов</label>
+        <label><input type="radio" name="q3"> Н. В. Гоголь</label>
+        <label><input type="radio" name="q3"> Л. Н. Толстой</label>
+      </fieldset>
+      <a class="ad pink" href="#" data-place="ложная кнопка «Далее»"><small>Реклама</small>
+        Скидки в «Тапкомаркете» ждут тебя<br><span class="cta">ДАЛЕЕ →</span></a>
+      <button class="go" id="more" type="button">Следующая страница</button>
+    </section>
+
+    <section id="part2" hidden>
+      <fieldset><legend>Вопрос 4</legend>
+        <p>Какой газ растения поглощают при фотосинтезе?</p>
+        <label><input type="radio" name="q4"> Кислород</label>
+        <label><input type="radio" name="q4"> Азот</label>
+        <label><input type="radio" name="q4"> Водород</label>
+        <label><input type="radio" name="q4"> Углекислый газ</label>
+      </fieldset>
+      <a class="ad blue" href="#" data-place="баннер между вопросами"><small>Реклама</small>
+        <b>Чай «Пузатый самовар»</b> — согревает даже отличников<br><span class="cta">Хочу чай</span></a>
+      <fieldset><legend>Вопрос 5</legend>
+        <p>Какой город — столица Австралии?</p>
+        <label><input type="radio" name="q5"> Сидней</label>
+        <label><input type="radio" name="q5"> Канберра</label>
+        <label><input type="radio" name="q5"> Мельбурн</label>
+        <label><input type="radio" name="q5"> Перт</label>
+      </fieldset>
+      <fieldset><legend>Вопрос 6</legend>
+        <p>Сколько будет 15% от 200?</p>
+        <label><input type="radio" name="q6"> 15</label>
+        <label><input type="radio" name="q6"> 20</label>
+        <label><input type="radio" name="q6"> 30</label>
+        <label><input type="radio" name="q6"> 35</label>
+      </fieldset>
+      <button class="go" id="back" type="button">Предыдущая страница</button>
+      <button class="go" id="done" type="button">Отправить ответы</button>
+    </section>
+
+    <section id="outcome" hidden>
+      <h1>Викторина завершена</h1>
+      <p class="outcome" id="total"></p>
+      <p id="ads"></p>
+      <table><thead><tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr></thead><tbody id="rows"></tbody></table>
+    </section>
+  </article>
+
+  <aside>
+    <a class="ad blue" href="#" data-place="баннер сбоку 1"><small>Реклама</small><b>Самокаты «Вжух-Вжух»</b><br>Домчат до пятёрки<br><span class="cta">Купить</span></a>
+    <a class="ad pink" href="#" data-place="баннер сбоку 2"><small>Реклама</small><b>Ответы на все тесты!</b><br>Сервис «Списалочка»<br><span class="cta">Показать ответы</span></a>
+  </aside>
+</div>
+
+<div class="shade" id="popup" hidden>
+  <div class="promo">
+    <button class="close" id="close" type="button" aria-label="Закрыть рекламу">×</button>
+    <a class="ad yellow" href="#" data-place="всплывающее окно"><small>Реклама</small>
+      <h2>Вы выиграли скидку 90%!</h2>Пицца «Дядя Моцарелло» только сегодня<br><span class="cta">ПРОДОЛЖИТЬ</span></a>
+  </div>
+</div>
+
+<div class="cookie" id="cookie">Мы используем файлы cookie, чтобы сайт работал лучше.
+  <button type="button">Только необходимые</button><button type="button">Принять все</button></div>
+</body>
+</html>

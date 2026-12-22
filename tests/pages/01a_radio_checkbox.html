@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обо всём понемногу</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #f4f1ea; color: #2b2823; font: 18px/1.55 Georgia, serif; }
+  #ob-root { max-width: 760px; margin: 32px auto; padding: 32px 40px; background: #fff; border: 1px solid #ddd5c5; }
+  h1 { font-size: 30px; } .ob-q { font-size: 19px; font-weight: bold; margin: 0 0 10px; }
+  .ob-box { padding: 18px 0; border: 0; border-top: 1px solid #e6dfd1; margin: 0; }
+  .ob-opts { padding: 0; margin: 0; list-style: none; } .ob-opt { display: block; padding: 5px 0; } .ob-opt label { cursor: pointer; } .ob-opt input { margin-right: 10px; }
+  .ob-btn { padding: 9px 20px; border: 1px solid #7a5b2e; background: #7a5b2e; color: #fff; border-radius: 3px; margin: 14px 8px 0 0; }
+  .ob-in, .ob-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .ob-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .ob-pic { margin: 0 0 12px; } .ob-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .ob-total { font-size: 22px; font-weight: bold; } .ob-rep { width: 100%; border-collapse: collapse; } .ob-rep td, .ob-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .ob-rep section { border-top: 1px solid #aab; padding: 10px 0; } .ob-rep p { margin: 3px 0; } .ob-rep dt { font-weight: bold; margin-top: 12px; } .ob-rep dd { margin: 0 0 0 20px; }
+  .ob-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Сколько будет 7 × 8 − 6?", a: ["14", "50", "56", "62"], key: 1 },
+  { t: "many", q: "Какие из этих чисел простые?", a: ["9", "11", "15", "2", "21", "13"], key: [1, 3, 5] },
+  { t: "one", q: "Какой орган перекачивает кровь по телу человека?", a: ["Лёгкие", "Печень", "Сердце", "Почки"], key: 2 },
+  { t: "many", q: "Что из этого — материки?", a: ["Африка", "Гренландия", "Антарктида", "Южная Америка", "Мадагаскар"], key: [0, 2, 3] },
+  { t: "one", q: "Какая часть речи слово «быстро» в предложении «Он быстро бежит»?", a: ["Прилагательное", "Наречие", "Глагол", "Существительное"], key: 1 },
+  { t: "one", q: "Кто первым из людей полетел в космос?", a: ["Юрий Гагарин", "Алексей Леонов", "Герман Титов", "Нил Армстронг"], key: 0 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+kinds.many = {
+  start: () => [],
+  draw: (q, now, set, n) => choices(q, n, true, i => now().includes(i),
+    i => set(now().includes(i) ? now().filter(k => k !== i) : [...now(), i])),
+  ok: (q, v) => [...v].sort().join() === q.key.join(),
+  mine: (q, v) => [...v].sort().map(i => q.a[i]).join('; '),
+  right: q => q.key.map(i => q.a[i]).join('; ')
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'ob-opts');
+  order.forEach(i => {
+    const row = make('label', 'ob-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+
+// ---------- Тест ----------
+const root = document.getElementById('ob-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('fieldset', 'ob-box');
+  box.append(make('legend', 'ob-q', `${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'ob-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'ob-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'ob-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'ob-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 6;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'ob-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Проверить ответы' : 'Далее', 'ob-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Обо всём понемногу'), make('p', 'ob-intro', '6 вопросов на одной странице. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'ob-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="ob-root"></main>
+</body>
+</html>

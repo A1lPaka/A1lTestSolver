@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Общая психология</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #e9eff6; color: #1c2a3a; font: 16px/1.5 "Segoe UI", sans-serif; }
+  #py-root { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 26px; } .py-q { font-size: 17px; font-weight: 600; margin: 0 0 12px; }
+  .py-box { background: #fff; border: 0; border-radius: 10px; padding: 18px 22px; margin: 0 0 16px; box-shadow: 0 1px 3px #0002; }
+  .py-opts { padding: 0; margin: 0; list-style: none; border-collapse: collapse; width: 100%; } .py-opt { cursor: pointer; } .py-opt:hover { background: #f0f5fb; } .py-opt td { padding: 7px 10px; border-bottom: 1px solid #e3e9f0; } .py-opt td:nth-child(-n+2) { width: 34px; }
+  .py-btn { padding: 10px 22px; border: 0; background: #2563a8; color: #fff; border-radius: 6px; margin: 8px 8px 0 0; } .py-second { background: #cfdcea; color: #1c2a3a; }
+  label.py-opt, li.py-opt { display: block; padding: 5px 0; } label.py-opt input { margin-right: 9px; }
+  .py-in, .py-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .py-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .py-pic { margin: 0 0 12px; } .py-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .py-match td { padding: 5px 12px 5px 0; }
+  .py-total { font-size: 22px; font-weight: bold; } .py-rep { width: 100%; border-collapse: collapse; } .py-rep td, .py-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .py-rep section { border-top: 1px solid #aab; padding: 10px 0; } .py-rep p { margin: 3px 0; } .py-rep dt { font-weight: bold; margin-top: 12px; } .py-rep dd { margin: 0 0 0 20px; }
+  .py-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Представители какого направления считали предметом психологии только наблюдаемое поведение?", a: ["Гештальтпсихология", "Когнитивная психология", "Бихевиоризм", "Психоанализ"], key: 2 },
+  { t: "one", q: "Кто в 1879 году открыл в Лейпциге первую лабораторию экспериментальной психологии?", a: ["Эдвард Титченер", "Вильгельм Вундт", "Герман Эббингауз", "Густав Фехнер"], key: 1 },
+  { t: "match", q: "Соотнесите автора и разработанную им концепцию.", left: ["А. Бандура", "Л. Фестингер", "Дж. Келли"], right: ["Логотерапия", "Когнитивный диссонанс", "Личностные конструкты", "Социальное научение"], key: [3, 1, 2] },
+  { t: "text", q: "Каким термином Л. С. Выготский обозначил расстояние между тем, что ребёнок решает самостоятельно, и тем, что он может решить с помощью взрослого?", key: ["Зона ближайшего развития", "ЗБР", "зону ближайшего развития", "зоной ближайшего развития"] },
+  { t: "one", q: "На какой стадии, по Ж. Пиаже, ребёнок понимает, что количество воды не меняется, если перелить её в более узкий сосуд?", a: ["Формальных операций", "Сенсомоторной", "Дооперациональной", "Конкретных операций"], key: 3 },
+  { t: "many", q: "Какие потребности А. Маслоу относил к дефицитарным?", a: ["Потребность в принадлежности и любви", "Потребность в безопасности", "Потребность в уважении", "Потребность в самоактуализации"], key: [0, 1, 2] },
+  { t: "one", q: "Какой конфликт, по Э. Эриксону, является центральным в подростковом возрасте?", a: ["Трудолюбие против неполноценности", "Инициатива против вины", "Идентичность против смешения ролей", "Близость против изоляции"], key: 2 },
+  { t: "many", q: "Какие условия К. Роджерс считал ключевыми для личностных изменений клиента в терапии?", a: ["Толкование сновидений", "Эмпатическое понимание", "Конгруэнтность терапевта", "Безусловное принятие", "Систематическая десенсибилизация", "Анализ переноса"], key: [1, 2, 3] },
+  { t: "one", q: "Как возникает эмоция согласно двухфакторной теории С. Шехтера и Дж. Сингера?", a: ["Физиологическое возбуждение получает когнитивное объяснение", "Переживание и телесная реакция возникают одновременно и независимо", "Переживание полностью сводится к ощущению телесных изменений", "Врождённая программа запускает мимику, а она задаёт переживание"], key: 0 },
+  { t: "match", q: "Соотнесите режим подкрепления по Б. Скиннеру и правило, по которому дают подкрепление.", left: ["Фиксированное соотношение", "Вариативное соотношение", "Фиксированный интервал", "Вариативный интервал"], right: ["После разного числа реакций", "За первую реакцию по прошествии двух минут", "После каждой пятой реакции", "За первую реакцию через разное время"], key: [2, 0, 1, 3] },
+  { t: "one", q: "Как К. Г. Юнг назвал бессознательный женский образ в психике мужчины?", a: ["Тень", "Персона", "Анимус", "Анима"], key: 3 },
+  { t: "many", q: "Какие черты входят в модель «Большая пятёрка»?", a: ["Открытость опыту", "Локус контроля", "Добросовестность", "Авторитарность", "Нейротизм", "Психотизм"], key: [0, 2, 4] },
+  { t: "one", q: "В методике «Незнакомая ситуация» ребёнок почти не реагирует на уход матери и избегает её, когда она возвращается. Какой это тип привязанности по М. Эйнсворт?", a: ["Тревожно-избегающий", "Тревожно-сопротивляющийся", "Дезорганизованный", "Надёжный"], key: 0 },
+  { t: "one", q: "Какой пример иллюстрирует отрицательное подкрепление?", a: ["Ребёнку перестают отвечать на капризы", "Водитель пристёгивается, чтобы прекратился звуковой сигнал", "Школьника лишают прогулки за двойку", "Работнику платят премию за перевыполнение плана"], key: 1 },
+  { t: "match", q: "Соотнесите единицу деятельности по А. Н. Леонтьеву и то, с чем она связана.", left: ["Деятельность", "Действие", "Операция"], right: ["Цель", "Условия", "Установка", "Мотив"], key: [3, 0, 1] },
+  { t: "many", q: "Что относится к механизмам психологической защиты?", a: ["Вытеснение", "Реактивное образование", "Проекция", "Угашение", "Аккомодация", "Генерализация"], key: [0, 1, 2] },
+  { t: "one", q: "Какой вид памяти, по Э. Тулвингу, хранит события личной жизни вместе с местом и временем?", a: ["Эпизодическая", "Семантическая", "Иконическая", "Процедурная"], key: 0 },
+  { t: "text", q: "Как в социальной психологии называют снижение личных усилий человека, когда он работает в группе, а не один?", key: ["Социальная леность", "социальная лень", "социальная ленность", "эффект социальной лености", "эффект социальной лени", "социальное бездельничанье", "эффект Рингельмана", "феномен Рингельмана"] },
+  { t: "one", q: "Какой компонент рабочей памяти в модели А. Бэддели удерживает речевую информацию?", a: ["Зрительно-пространственный блокнот", "Фонологическая петля", "Центральный исполнитель", "Сенсорный регистр"], key: 1 },
+  { t: "many", q: "Какие виды интеллекта выделяет триархическая теория Р. Стернберга?", a: ["Кристаллизованный", "Межличностный", "Творческий", "Эмоциональный", "Аналитический", "Практический"], key: [2, 4, 5] }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+kinds.many = {
+  start: () => [],
+  draw: (q, now, set, n) => choices(q, n, true, i => now().includes(i),
+    i => set(now().includes(i) ? now().filter(k => k !== i) : [...now(), i])),
+  ok: (q, v) => [...v].sort().join() === q.key.join(),
+  mine: (q, v) => [...v].sort().map(i => q.a[i]).join('; '),
+  right: q => q.key.map(i => q.a[i]).join('; ')
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'py-opts');
+  order.forEach(i => {
+    const row = make('label', 'py-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'py-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+// Список чисел: «[2, 7]» и «2 7» — одно и то же, а «[27]» — уже другой
+const items = s => String(s).trim().replace(/\.$/, '').replace(/^\[|\]$/g, '').trim().split(/[\s,;]+/).join(',');
+kinds.text = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'py-line'); p.append(field(now(), set, '260px')); return p; },
+  // list: ответ — список чисел, поэтому границы между числами важны
+  ok: (q, v) => q.list ? items(v) === items(q.key[0]) : q.key.some(k => plain(k) === plain(v)),
+  mine: (q, v) => v, right: q => q.key[0]
+};
+function dropdown(options, value, change) {
+  const s = make('select', 'py-sel');
+  s.append(new Option('— выберите —', ''));
+  options.forEach((o, i) => s.append(new Option(o, i)));
+  s.value = value;
+  s.onchange = () => change(s.value);
+  return s;
+}
+const pairText = (q, v) => v.every(x => x === '') ? '' : q.left.map((l, i) => `${l} → ${v[i] === '' ? '—' : q.right[v[i]]}`).join('; ');
+kinds.match = {
+  start: q => q.left.map(() => ''),
+  draw: (q, now, set) => {
+    const t = make('table', 'py-match');
+    q.left.forEach((l, i) => {
+      const r = t.insertRow();
+      r.insertCell().innerHTML = l;
+      r.insertCell().append(dropdown(q.right, now()[i], v => set(now().with(i, v))));
+    });
+    return t;
+  },
+  ok: (q, v) => q.key.every((k, i) => v[i] !== '' && Number(v[i]) === k),
+  mine: pairText, right: q => pairText(q, q.key)
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('py-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('section', 'py-box');
+  box.append(make('h2', 'py-q', `Вопрос ${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'py-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'py-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'py-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'py-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 4;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'py-nav');
+  if (page > 0) nav.append(button('Назад', 'py-btn py-second', () => { page--; showPage(); }));
+  const last = page === pages - 1;
+  const go = button(last ? 'Завершить тест' : 'Далее', 'py-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Общая психология'), make('p', 'py-intro', 'Итоговый тест по курсу «Общая психология». 20 вопросов.'), button('Начать', 'py-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="py-root"></main>
+</body>
+</html>

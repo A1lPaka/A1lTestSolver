@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Скрытая комната</title>
+<link rel="icon" href="data:,">
+<script type="module">
+// Весь тест живёт внутри Shadow DOM: обычный document.querySelector его не видит
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = `<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  :host { display: block; margin: 0; min-height: 100vh; background: linear-gradient(#dcefe0, #f7fbf5) fixed; color: #1f3324; font: 17px/1.5 "Trebuchet MS", sans-serif; }
+  #sh-root { max-width: 700px; margin: 40px auto; padding: 0 16px 40px; }
+  h1 { text-align: center; } .sh-intro { text-align: center; } .sh-q { font-size: 19px; margin: 0 0 14px; font-weight: bold; }
+  .sh-box { background: #fff; border: 2px solid #a9cfae; border-radius: 18px; padding: 22px 26px; margin: 0 0 16px; }
+  .sh-opts { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; } .sh-opt { display: flex; gap: 10px; align-items: center; background: #f1f8f1; border-radius: 10px; padding: 9px 14px; cursor: pointer; border: 0; text-align: left; } .sh-opt.sh-on { outline: 3px solid #3c8c4a; }
+  .sh-btn { display: inline-block; padding: 11px 26px; border: 0; background: #3c8c4a; color: #fff; border-radius: 24px; margin: 6px 8px 0 0; }
+  .sh-in, .sh-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .sh-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .sh-pic { margin: 0 0 12px; } .sh-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .sh-total { font-size: 22px; font-weight: bold; } .sh-rep { width: 100%; border-collapse: collapse; } .sh-rep td, .sh-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .sh-rep section { border-top: 1px solid #aab; padding: 10px 0; } .sh-rep p { margin: 3px 0; } .sh-rep dt { font-weight: bold; margin-top: 12px; } .sh-rep dd { margin: 0 0 0 20px; }
+  .sh-rep svg { max-width: 160px; }
+</style><div id="sh-root"></div>`;
+const quiz = [
+  { t: "num", q: "Сколько будет 12 в квадрате?", key: 144, show: "144" },
+  { t: "one", q: "Какой газ из воздуха нужен человеку для дыхания?", a: ["Кислород", "Азот", "Аргон", "Водород"], key: 0 },
+  { t: "one", q: "Какое слово лишнее?", a: ["Берёза", "Дуб", "Ромашка", "Клён"], key: 2 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'sh-opts');
+  order.forEach(i => {
+    const row = make('label', 'sh-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'sh-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+kinds.num = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'sh-line'); p.append(field(now(), set), make('span', '', q.unit || '')); return p; },
+  // share: ответ просят в процентах, но доля (0,3 вместо 30) тоже верна
+  ok: (q, v) => near(toNumber(v), q.key, q.tol) || (q.share === true && !v.includes('%') && near(toNumber(v) * 100, q.key)),
+  mine: (q, v) => v, right: q => q.show
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('host').shadowRoot.getElementById('sh-root') || document.getElementById('sh-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'sh-box');
+  box.append(make('div', 'sh-q', `${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'sh-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'sh-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'sh-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('div', 'sh-rep');
+  rows.forEach(r => review.append(make('section', '', `<b>${r[0]}</b><p>Мой ответ: ${r[1]}</p><p>Правильный ответ: ${r[2]}</p><p>Баллы: ${r[3]}</p>`)));
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 3;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'sh-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Завершить' : 'Далее', 'sh-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Скрытая комната'), make('p', 'sh-intro', '3 вопроса. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'sh-btn', begin));
+
+</script>
+</head>
+<body>
+<h1 style="font:600 20px sans-serif;text-align:center">Учебный портал</h1>
+<div id="host"></div>
+</body>
+</html>

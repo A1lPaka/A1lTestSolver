@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карточки экзаменатора</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #1d2126; color: #e8eaed; font: 17px/1.5 Tahoma, sans-serif; }
+  #kd-root { width: min(720px, 94vw); margin: 48px auto; }
+  h1 { font-size: 28px; } .kd-q { font-size: 19px; margin: 0 0 16px; font-weight: normal; }
+  .kd-box { border: 0; padding: 0; margin: 0 0 28px; }
+  .kd-opts { display: grid; gap: 10px; } .kd-opt { padding: 12px 16px; border: 1px solid #4a525c; border-radius: 6px; background: #272c33; color: inherit; text-align: left; cursor: pointer; } .kd-opt[aria-checked=true], .kd-opt.kd-on { background: #1f4d43; border-color: #4ec9a8; }
+  .kd-btn { padding: 10px 24px; border: 0; background: #4ec9a8; color: #10231e; border-radius: 6px; margin: 10px 10px 0 0; }
+  .kd-in, .kd-sel { background: #fff; color: #111; }
+  .kd-in, .kd-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .kd-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .kd-pic { margin: 0 0 12px; } .kd-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .kd-total { font-size: 22px; font-weight: bold; } .kd-rep { width: 100%; border-collapse: collapse; } .kd-rep td, .kd-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .kd-rep section { border-top: 1px solid #aab; padding: 10px 0; } .kd-rep p { margin: 3px 0; } .kd-rep dt { font-weight: bold; margin-top: 12px; } .kd-rep dd { margin: 0 0 0 20px; }
+  .kd-rep svg { max-width: 160px; }
+  .kd-opts { grid-template-columns: repeat(4, 1fr); } .kd-opt { text-align: center; font-size: 22px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Вопрос на рисунке 1", h: "<img src=\"img/img_38.png\" width=\"640\" alt=\"Рисунок к вопросу 1\">", a: ["А", "Б", "В", "Г"], key: 1 },
+  { t: "one", q: "Вопрос на рисунке 2", h: "<img src=\"img/img_39.png\" width=\"640\" alt=\"Рисунок к вопросу 2\">", a: ["А", "Б", "В", "Г"], key: 3 },
+  { t: "one", q: "Вопрос на рисунке 3", h: "<img src=\"img/img_40.png\" width=\"640\" alt=\"Рисунок к вопросу 3\">", a: ["А", "Б", "В", "Г"], key: 0 },
+  { t: "one", q: "Вопрос на рисунке 4", h: "<img src=\"img/img_41.png\" width=\"640\" alt=\"Рисунок к вопросу 4\">", a: ["А", "Б", "В", "Г"], key: 2 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'kd-opts');
+  const paint = () => [...box.children].forEach((c, k) => c.classList.toggle('kd-on', isOn(order[k])));
+  order.forEach(i => {
+    const b = make('button', 'kd-opt', q.a[i]);
+    b.type = 'button';
+    b.onclick = () => { pick(i); paint(); };
+    box.append(b);
+  });
+  paint();
+  return box;
+}
+
+// ---------- Тест ----------
+const root = document.getElementById('kd-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('div', 'kd-box');
+  box.append(make('div', 'kd-q', `${q.q}`));
+  if (q.h) box.append(make('div', 'kd-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'kd-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'kd-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'kd-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 1;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'kd-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Сдать карточки' : 'Следующая карточка', 'kd-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Карточки экзаменатора'), make('p', 'kd-intro', '4 карточки. Прочитайте вопрос на рисунке и нажмите букву ответа. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'kd-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="kd-root"></main>
+</body>
+</html>

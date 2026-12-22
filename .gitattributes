@@ -1,1 +1,3 @@
 original/** -text
+# тестовые страницы и start_tests.bat хранятся байт в байт
+tests/pages/** -text

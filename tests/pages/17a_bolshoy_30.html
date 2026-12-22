@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Большой тест: 30 вопросов</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 20px; background: #fff; color: #111; font: 16px/1.45 Arial, sans-serif; }
+  #bg-root { max-width: 900px; }
+  h1 { font-size: 24px; border-bottom: 3px solid #b3392f; padding-bottom: 8px; } .bg-q { font-size: 16px; font-weight: bold; margin: 0 0 8px; }
+  .bg-box { border: 1px solid #bbb; padding: 12px 16px; margin: 0 0 14px; }
+  .bg-opts { margin: 0; padding-left: 26px; } .bg-opt { padding: 3px 0; } .bg-opt label { cursor: pointer; padding-left: 6px; }
+  .bg-btn { padding: 7px 16px; background: #eee; border: 1px solid #888; color: #111; margin: 6px 6px 0 0; }
+  label.bg-opt, li.bg-opt { display: block; padding: 5px 0; } label.bg-opt input { margin-right: 9px; }
+  .bg-in, .bg-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .bg-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .bg-pic { margin: 0 0 12px; } .bg-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .bg-total { font-size: 22px; font-weight: bold; } .bg-rep { width: 100%; border-collapse: collapse; } .bg-rep td, .bg-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .bg-rep section { border-top: 1px solid #aab; padding: 10px 0; } .bg-rep p { margin: 3px 0; } .bg-rep dt { font-weight: bold; margin-top: 12px; } .bg-rep dd { margin: 0 0 0 20px; }
+  .bg-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "one", q: "Какой город — столица Италии?", a: ["Милан", "Рим", "Неаполь", "Венеция"], key: 1 },
+  { t: "num", q: "Сколько будет 17 · 6?", key: 102, show: "102" },
+  { t: "one", q: "Какая формула у поваренной соли?", a: ["KCl", "NaOH", "HCl", "NaCl"], key: 3 },
+  { t: "text", q: "Напишите фамилию автора романа «Герой нашего времени».", key: ["Лермонтов", "М. Ю. Лермонтов", "Михаил Лермонтов", "Михаил Юрьевич Лермонтов", "Лермонтов М. Ю."] },
+  { t: "one", q: "Найдите производную функции y = x³ в точке x = 2.", a: ["6", "8", "12", "4"], key: 2 },
+  { t: "one", q: "Кровь какой группы (эритроциты) подходит людям с любой группой по системе AB0?", a: ["0 (I)", "A (II)", "B (III)", "AB (IV)"], key: 0 },
+  { t: "num", q: "Чему равен log₂ 1024?", key: 10, show: "10" },
+  { t: "one", q: "Какого газа больше всего в атмосфере Земли?", a: ["Кислорода", "Аргона", "Азота", "Углекислого газа"], key: 2 },
+  { t: "one", q: "Кому принадлежит изречение «Я мыслю, следовательно, существую»?", a: ["Б. Спиноза", "Р. Декарт", "Дж. Локк", "Сократ"], key: 1 },
+  { t: "text", q: "Напишите химический символ железа.", key: ["Fe"] },
+  { t: "one", q: "В каком веке правил Иван Грозный?", a: ["XIV", "XV", "XVI", "XVII"], key: 2 },
+  { t: "num", q: "Найдите наибольший общий делитель чисел 84 и 126.", key: 42, show: "42" },
+  { t: "one", q: "Чему равно i⁷, где i — мнимая единица?", a: ["1", "i", "−1", "−i"], key: 3 },
+  { t: "one", q: "Какая планета самая большая в Солнечной системе?", a: ["Сатурн", "Юпитер", "Нептун", "Уран"], key: 1 },
+  { t: "num", q: "Сколько рёбер в полном графе с 7 вершинами?", key: 21, show: "21" },
+  { t: "one", q: "Объём погружённой части тела известен. От чего ещё зависит выталкивающая сила при данном g?", a: ["От плотности жидкости", "От плотности тела", "От массы тела", "От формы тела"], key: 0 },
+  { t: "one", q: "В состав какого вещества входит урацил?", a: ["ДНК", "Гемоглобина", "РНК", "Крахмала"], key: 2 },
+  { t: "text", q: "Назовите столицу Норвегии.", key: ["Осло"] },
+  { t: "one", q: "Чему равен предел (1 + 1/n)ⁿ при n → ∞?", a: ["1", "e", "0", "∞"], key: 1 },
+  { t: "many", q: "Какие из этих городов находятся в Сибири?", a: ["Новосибирск", "Казань", "Томск", "Иркутск", "Воронеж"], key: [0, 2, 3] },
+  { t: "num", q: "Механизм совершил 30 Дж полезной работы, затратив 120 Дж. Найдите его КПД. Ответ дайте в процентах.", key: 25, show: "25", unit: "%", share: true },
+  { t: "one", q: "Цена товара выросла на 10%, а величина спроса упала на 5%. Каков спрос на товар?", a: ["Эластичный", "Единичной эластичности", "Абсолютно неэластичный", "Неэластичный"], key: 3 },
+  { t: "one", q: "В каком падеже слово «другу» в сочетании «письмо другу»?", a: ["Родительный", "Винительный", "Дательный", "Предложный"], key: 2 },
+  { t: "num", q: "Найдите математическое ожидание числа очков при броске игрального кубика.", key: 3.5, show: "3,5" },
+  { t: "one", q: "Чему равно len({1, 2, 2, 3}) в Python?", a: ["4", "2", "3", "Будет ошибка"], key: 2 },
+  { t: "text", q: "Как называется наука о наследственности и изменчивости?", key: ["генетика"] },
+  { t: "one", q: "Какое вещество — форма (аллотроп) углерода?", a: ["Кварц", "Графен", "Карборунд", "Метан"], key: 1 },
+  { t: "one", q: "Кто написал музыку балета «Щелкунчик»?", a: ["М. И. Глинка", "С. С. Прокофьев", "М. П. Мусоргский", "П. И. Чайковский"], key: 3 },
+  { t: "num", q: "Какой угол образуют часовая и минутная стрелки в 3 часа ровно? Укажите меньший.", key: 90, show: "90", unit: "°" },
+  { t: "one", q: "Что означает латинское выражение pacta sunt servanda?", a: ["Незнание закона не освобождает от ответственности", "Договоры должны соблюдаться", "Никто не судья в своём деле", "Закон суров, но это закон"], key: 1 }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+kinds.one = {
+  start: () => null,
+  draw: (q, now, set, n) => choices(q, n, false, i => now() === i, set),
+  ok: (q, v) => v === q.key,
+  mine: (q, v) => v === null ? '' : q.a[v],
+  right: q => q.a[q.key]
+};
+kinds.many = {
+  start: () => [],
+  draw: (q, now, set, n) => choices(q, n, true, i => now().includes(i),
+    i => set(now().includes(i) ? now().filter(k => k !== i) : [...now(), i])),
+  ok: (q, v) => [...v].sort().join() === q.key.join(),
+  mine: (q, v) => [...v].sort().map(i => q.a[i]).join('; '),
+  right: q => q.key.map(i => q.a[i]).join('; ')
+};
+function choices(q, n, many, isOn, pick) {
+  const type = many ? 'checkbox' : 'radio';
+  const order = q.a.map((_, i) => i);
+  const box = make('div', 'bg-opts');
+  order.forEach(i => {
+    const row = make('label', 'bg-opt');
+    const input = make('input');
+    input.type = type; input.name = 'v' + n; input.checked = isOn(i);
+    input.onchange = () => pick(i);
+    row.append(input, make('span', '', q.a[i]));
+    box.append(row);
+  });
+  return box;
+}
+function field(value, change, width) {
+  const i = make('input', 'bg-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+kinds.num = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'bg-line'); p.append(field(now(), set), make('span', '', q.unit || '')); return p; },
+  // share: ответ просят в процентах, но доля (0,3 вместо 30) тоже верна
+  ok: (q, v) => near(toNumber(v), q.key, q.tol) || (q.share === true && !v.includes('%') && near(toNumber(v) * 100, q.key)),
+  mine: (q, v) => v, right: q => q.show
+};
+// Список чисел: «[2, 7]» и «2 7» — одно и то же, а «[27]» — уже другой
+const items = s => String(s).trim().replace(/\.$/, '').replace(/^\[|\]$/g, '').trim().split(/[\s,;]+/).join(',');
+kinds.text = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'bg-line'); p.append(field(now(), set, '260px')); return p; },
+  // list: ответ — список чисел, поэтому границы между числами важны
+  ok: (q, v) => q.list ? items(v) === items(q.key[0]) : q.key.some(k => plain(k) === plain(v)),
+  mine: (q, v) => v, right: q => q.key[0]
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('bg-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('section', 'bg-box');
+  box.append(make('h3', 'bg-q', `Вопрос ${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'bg-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'bg-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'bg-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'bg-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 30;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'bg-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Завершить тест' : 'Далее', 'bg-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Большой тест: 30 вопросов'), make('p', 'bg-intro', '30 вопросов на одной странице. Дроби можно писать как 0,5 или 1/2. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать тест', 'bg-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="bg-root"></main>
+</body>
+</html>

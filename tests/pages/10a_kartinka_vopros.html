@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Посмотри и ответь</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  button { cursor: pointer; font: inherit; } button:disabled { opacity: .45; cursor: default; }
+  svg { max-width: 100%; height: auto; }
+  body { margin: 0; background: #e9eff6; color: #1c2a3a; font: 16px/1.5 "Segoe UI", sans-serif; }
+  #im-root { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 26px; } .im-q { font-size: 17px; font-weight: 600; margin: 0 0 12px; }
+  .im-box { background: #fff; border: 0; border-radius: 10px; padding: 18px 22px; margin: 0 0 16px; box-shadow: 0 1px 3px #0002; }
+  .im-btn { padding: 10px 22px; border: 0; background: #2563a8; color: #fff; border-radius: 6px; margin: 8px 8px 0 0; }
+  .im-in, .im-sel { font: inherit; padding: 6px 9px; border: 1px solid #8a8f98; border-radius: 4px; margin: 2px 8px; max-width: 100%; }
+  .im-note { font-size: .9em; opacity: .75; margin: 0 0 8px; } .im-pic { margin: 0 0 12px; } .im-pic pre { font: 15px/1.4 Consolas, monospace; background: #f2f3f5; color: #111; padding: 12px; overflow: auto; }
+  .im-total { font-size: 22px; font-weight: bold; } .im-rep { width: 100%; border-collapse: collapse; } .im-rep td, .im-rep th { border: 1px solid #aab; padding: 7px 9px; text-align: left; } .im-rep section { border-top: 1px solid #aab; padding: 10px 0; } .im-rep p { margin: 3px 0; } .im-rep dt { font-weight: bold; margin-top: 12px; } .im-rep dd { margin: 0 0 0 20px; }
+  .im-rep svg { max-width: 160px; }
+</style>
+<script type="module">
+const quiz = [
+  { t: "num", q: "По графику найдите наименьшее значение функции на показанном участке.", h: "<img src=\"img/img_01.png\" width=\"300\" alt=\"Рисунок к вопросу 1\">", key: -3, show: "−3" },
+  { t: "num", q: "Найдите сопротивление участка между точками A и B.", h: "<img src=\"img/img_02.png\" width=\"520\" alt=\"Рисунок к вопросу 2\">", key: 6, show: "6", unit: "Ом" },
+  { t: "num", q: "Найдите длину x.", h: "<img src=\"img/img_03.png\" width=\"440\" alt=\"Рисунок к вопросу 3\">", key: 13, show: "13" },
+  { t: "num", q: "На сколько больше билетов продали в самый удачный день, чем в понедельник?", h: "<img src=\"img/img_04.png\" width=\"480\" alt=\"Рисунок к вопросу 4\">", key: 25, show: "25" },
+  { t: "num", q: "Какое значение показывает прибор?", h: "<img src=\"img/img_05.png\" width=\"330\" alt=\"Рисунок к вопросу 5\">", key: 34, show: "34", unit: "кПа" }
+];
+
+// ---------- Помощники ----------
+// make — создаёт элемент с классом и содержимым
+function make(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+// Приводит текст к общему виду: регистр, пробелы, «ё», запятые и кавычки не важны
+function plain(s) {
+  return String(s).toLowerCase().replace(/ё/g, 'е').replace(/−|–|—/g, '-').replace(/[\s«»"'.,;]/g, '');
+}
+// Читает число: 0,5 = 0.5 = 1/2 = ½; «≈», слово «Ответ:», точка в конце и единицы измерения не мешают
+const fractions = { '½': [1, 2], '⅓': [1, 3], '⅔': [2, 3], '¼': [1, 4], '¾': [3, 4], '⅕': [1, 5], '⅖': [2, 5], '⅗': [3, 5], '⅘': [4, 5], '⅙': [1, 6], '⅚': [5, 6], '⅛': [1, 8], '⅜': [3, 8], '⅝': [5, 8], '⅞': [7, 8] };
+function toNumber(s) {
+  const t = String(s).trim().replace(/^ответ(?![а-яё])\s*(?:[:=]|[-−–—](?=\s))?\s*/i, '').replace(/[≈~]/g, '=').replace(/^\s*=\s*/, '').replace(/[.,;\s]+$/, '')
+    .replace(/(\d*)\s*([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g, (_, whole, f) => `${whole * fractions[f][1] + fractions[f][0]}/${fractions[f][1]}`)
+    .replace(/−|–/g, '-').replace(/(\d)\s+(?=\d)/g, '$1').replace(/,/g, '.');
+  const m = t.match(/^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?\s*[%°a-zа-я].*$|^(?:[a-zа-я]\s*=\s*)?([+-]?\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+))?$/i);
+  if (!m) return NaN;
+  return Number(m[1] ?? m[3]) / Number(m[2] ?? m[4] ?? 1);
+}
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol + 1e-9;
+
+// ---------- Виды заданий ----------
+// start — пустой ответ, draw — рисует задание, ok — проверяет, mine/right — тексты для разбора
+const kinds = {};
+function field(value, change, width) {
+  const i = make('input', 'im-in');
+  i.type = 'text'; i.autocomplete = 'off'; i.value = value;
+  if (width) i.style.width = width;
+  i.oninput = () => change(i.value);
+  return i;
+}
+kinds.num = {
+  start: () => '',
+  draw: (q, now, set) => { const p = make('div', 'im-line'); p.append(field(now(), set), make('span', '', q.unit || '')); return p; },
+  // share: ответ просят в процентах, но доля (0,3 вместо 30) тоже верна
+  ok: (q, v) => near(toNumber(v), q.key, q.tol) || (q.share === true && !v.includes('%') && near(toNumber(v) * 100, q.key)),
+  mine: (q, v) => v, right: q => q.show
+};
+
+// ---------- Тест ----------
+const root = document.getElementById('im-root');
+const answers = quiz.map(q => kinds[q.t].start(q));
+
+function drawQuestion(n) {
+  const q = quiz[n];
+  const box = make('figure', 'im-box');
+  box.append(make('figcaption', 'im-q', `${n + 1}. ${q.q}`));
+  if (q.h) box.append(make('div', 'im-pic', q.h));
+  if (q.t === 'many') box.append(make('div', 'im-note', 'Можно выбрать несколько вариантов'));
+  box.append(kinds[q.t].draw(q, () => answers[n], v => { answers[n] = v; changed(); }, n));
+  return box;
+}
+let changed = () => {};
+const answered = n => kinds[quiz[n].t].mine(quiz[n], answers[n]) !== '';
+
+function button(text, cls, action) {
+  const b = make('button', cls, text);
+  b.type = 'button';
+  b.onclick = action;
+  return b;
+}
+
+function finish() {
+  let got = 0;
+  const rows = quiz.map((q, n) => {
+    const ok = kinds[q.t].ok(q, answers[n]) ? 1 : 0;
+    got += ok;
+    return [`${n + 1}. ${q.q}`, kinds[q.t].mine(q, answers[n]) || 'нет ответа', kinds[q.t].right(q), `${ok} из 1`];
+  });
+  const total = make('p', 'im-total', `Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)`);
+  const review = make('table', 'im-rep', '<tr><th>Вопрос</th><th>Мой ответ</th><th>Правильный ответ</th><th>Баллы</th></tr>');
+  rows.forEach(r => { const tr = review.insertRow(); r.forEach(c => { tr.insertCell().innerHTML = c; }); });
+  root.replaceChildren(make('h2', '', 'Тест завершён'), total, review);
+  scrollTo(0, 0);
+}
+
+let page = 0;
+const PER = 1;
+const pages = Math.ceil(quiz.length / PER);
+function begin() {
+  showPage();
+}
+function showPage() {
+  const from = page * PER;
+  const nums = quiz.map((_, i) => i).slice(from, from + PER);
+  const nav = make('div', 'im-nav');
+  const last = page === pages - 1;
+  const go = button(last ? 'Завершить' : 'Следующий рисунок', 'im-btn', last ? finish : () => { page++; showPage(); });
+  nav.append(go);
+  root.replaceChildren(...nums.map(drawQuestion), nav);
+  scrollTo(0, 0);
+}
+
+root.append(make('h1', '', 'Посмотри и ответь'), make('p', 'im-intro', '<img src="img/img_06.png" width="600" alt=""><br>5 вопросов по рисункам. Каждый вопрос — 1 балл. Балл даётся только за полностью верный ответ.'), button('Начать', 'im-btn', begin));
+
+</script>
+</head>
+<body>
+<main id="im-root"></main>
+</body>
+</html>

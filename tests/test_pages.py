@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright
 from page_player import PagePlayer, Playthrough
 from solver import driver as new_driver
 
-PAGES = Path(__file__).resolve().parents[2] / "_selftest" / "variety"
+PAGES = Path(__file__).resolve().parent / "pages"
 # Самая долгая страница стоит первой: так параллельный запуск заканчивается раньше.
 QUICK = """
     04b_pary_kliki 01a_radio_checkbox 01b_div_varianty 02a_vvod 02b_neskolko_poley 02c_propuski 03a_select 03b_svoy_spisok
@@ -28,8 +28,6 @@ FULL_STEPS = 60
 # Без интернета: поиск по картинкам не должен никуда ходить.
 OFFLINE = "--host-resolver-rules=MAP * ~NOTFOUND"
 FINAL_BUTTON = re.compile(r"сдать|завершить|закончить", re.I)
-
-pytestmark = pytest.mark.skipif(not PAGES.exists(), reason="нет папки с тестовыми страницами _selftest/variety")
 
 
 async def _play_both(original: ModuleType, name: str, steps: int) -> tuple[Playthrough, Playthrough]:
