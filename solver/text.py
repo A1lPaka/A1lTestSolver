@@ -34,3 +34,13 @@ def _same_answer(a: str, b: str) -> bool:
         if re.search(rf"(?<!{_EDGE}){re.escape(x)}(?!{_EDGE})", y):
             return True
     return False
+
+
+_CAPTCHA_RE = re.compile(r"captcha|unusual traffic|не робот|подозрительн\w+ трафик|are you a robot", re.I)
+
+
+def _looks_relevant(query: str, text: str) -> bool:
+    """Хотя бы одно значимое слово запроса (по основе из 5 букв) есть в выдаче."""
+    low = text.lower()
+    stems = {w[:5] for w in re.findall(r"\w{5,}", query.lower())}
+    return not stems or any(s in low for s in stems)
