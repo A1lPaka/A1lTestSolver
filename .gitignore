@@ -17,3 +17,6 @@ _result/
 .env
 *.key
 *.pem
+
+# pytest
+.pytest_cache/

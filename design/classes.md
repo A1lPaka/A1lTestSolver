@@ -1,0 +1,127 @@
+# Схема классов
+
+План для этапов 5.2–5.6. Поведение агента не меняется, меняется только устройство кода.
+
+## Главная мысль
+
+Сейчас почти всё делает один класс `QuizDriver`: находит вопросы, описывает их модели, ставит ответы, жмёт кнопки, ищет подсказки. Это 1600 строк, и в них трудно что-то поменять, не задев остальное.
+
+Делим его, как бригаду: у каждого одна работа, а `TestSession` — бригадир, который решает, чья сейчас очередь.
+
+```mermaid
+flowchart TD
+    Console[ConsoleApp: консоль] --> Run[TestRun: один запуск от начала до отчёта]
+    Run --> Notes[NotesReader, ReferenceLibrary: конспекты]
+    Run --> Model[QuizModel: модель]
+    Run --> Report[Report, RunHistory: отчёт и журнал]
+    Model --> Actions[AgentActions: что модель может сделать]
+    Actions --> Session[TestSession: бригадир]
+    Actions --> Search[WebSearch: поиск в интернете]
+    Session --> Reader[QuestionReader: находит вопросы]
+    Session --> Describer[QuestionDescriber: объясняет вопрос модели]
+    Session --> Writers[AnswerWriter: ставит ответ]
+    Session --> Navigator[Navigator: жмёт «Далее»]
+    Session --> Finish[FinishGuard: можно ли заканчивать]
+    Describer --> Solvers[FactSolver: точные расчёты]
+    Describer --> Notes
+```
+
+Стрелка значит «пользуется». Стрелок назад нет: например, `QuestionReader` ничего не знает ни о модели, ни о бригадире.
+
+## Кто за что отвечает
+
+### Вопросы: `solver/questions/` (этап 5.2)
+
+| Класс | Что делает | Откуда |
+|---|---|---|
+| `QuestionType` | список видов вопроса: один ответ, несколько, ввод, список, пары, порядок, перетаскивание, таблица | строки `"single"`, `"multi"`… |
+| `Question` | один вопрос: текст, вид, варианты, отвечен ли | словарь `q` |
+| `Option`, `InputField`, `Row`, `Card`, `Place` | части вопроса: вариант, поле, строка, карточка, место для неё | вложенные словари |
+| `QuestionRules` | о чём вопрос: опрос, расчёт, ударение, дата, анализ текста | `_OPINION_RE`, `_hard_reason`, `_is_calc` и другие правила |
+| `OptionMatcher` | находит вариант по тексту модели, даже с опечаткой | `_pick`, `_closest_options`, `_img_value` |
+| `SearchEvidence` | что выдача поиска говорит о каждом варианте | `_option_evidence`, `_answer_in_results` |
+
+### Расчёты: `solver/solvers/` (этап 5.2)
+
+Общий класс `FactSolver` с одним методом: «вот текст вопроса, что можешь посчитать точно?» Наследники: `MatrixSolver`, `MusicSolver`, `CipherSolver`. Новый расчёт — это новый наследник, остальной код не меняется.
+
+### Страница: `solver/page/` (этапы 5.3 и 5.4)
+
+| Класс | Что делает | Откуда |
+|---|---|---|
+| `TestPage` | вкладка с тестом: подключение, фреймы, прокрутка, всплывающие окна | `attach`, `_frames`, `close_popups` |
+| `QuestionReader` | только находит вопросы и кнопки, ничего не нажимает | `analyze`, `wait_for_question` |
+| `PageSnapshot` | что нашлось на странице за один взгляд | словарь `snap` |
+| `PictureReader` | снимок вопроса, чтение текста с картинки, подписи к картинкам | `_snapshot`, `_read_picture`, `_label_images` |
+| `QuestionDescriber` | пишет для модели блок «ВОПРОСЫ НА СТРАНИЦЕ» | `_describe`, часть `observe` |
+| `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `_press_nav`, `press_continue` |
+| `ResultReader` | узнаёт страницу результата и читает балл | `_result_page`, `read_score` |
+| `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_check` |
+| `TestSession` | бригадир: помнит, что отвечено и пропущено, и зовёт остальных | всё остальное от `QuizDriver` |
+
+### Ответы: `solver/answers/` (этап 5.4)
+
+Общий класс `AnswerWriter` с методом `write(вопрос, значения)`. На каждый способ ответа свой наследник:
+
+| Класс | Вид вопроса | Откуда |
+|---|---|---|
+| `SingleChoiceWriter` | один вариант | `_do_single` |
+| `MultiChoiceWriter` | несколько вариантов | `_do_multi` |
+| `TextWriter` | ввод текста и ползунок | `_do_text`, `_set_slider` |
+| `DropdownWriter` | выпадающие списки, обычные и самодельные | `_do_rows`, `_choose_*` |
+| `GridWriter` | таблица | `_do_grid` |
+| `OrderWriter` | расставить по порядку | `_do_order` |
+| `PairClickWriter` | соединить пары кликами | `_do_pairs` |
+| `CardDragWriter` | перетащить карточки на места | `_do_match_drag` |
+
+Сама мышь — отдельный класс `Mouse` (клик и перетаскивание): им пользуются несколько наследников.
+
+### Источники: `solver/sources/` (этап 5.5)
+
+| Класс | Что делает | Откуда |
+|---|---|---|
+| `Chrome` | список вкладок, поиск и показ нужной | `get_tabs_info`, `activate_tab` |
+| `NotesReader` | читает конспекты из вкладок | `extract_materials` |
+| `PdfReader` | достаёт текст из PDF | `_pdf_text`, `_read_pdf_tab` |
+| `ReferenceLibrary` | хранит тексты и находит отрывки к вопросу | `Reference`, `REF` |
+| `TestTitle` | что понятно из заголовка: тема, произведение, опрос | `test_topic`, `ref_query_from_title`, `REF_WORK` |
+| `BookFinder` | ищет полный текст произведения | `fetch_reference` |
+| `WebSearch` | поиск в интернете, считает лимит | `search_in_background_tab`, `SEARCH_STATE` |
+| `ImageSearch` | поиск по картинке | `image_search` |
+
+### Модель: `solver/model/` (этап 5.6)
+
+| Класс | Что делает | Откуда |
+|---|---|---|
+| `QuizModel` | разговор с Ollama | `TestOllama` |
+| `ThinkingPolicy` | решает, думать ли на этом шаге | `_think_decision`, `LAST_ACTION` |
+| `ReplyFixer` | исправляет ответ модели, если он расходится с её же рассуждением | `_fix_answer_*`, `_declared_*` |
+| `AgentActions` | действия: ответить, кликнуть, перетащить, искать, закончить | `build_tools` |
+
+### Запуск: `solver/run/` (этап 5.6)
+
+| Класс | Что делает | Откуда |
+|---|---|---|
+| `Settings` | все настройки одним объектом | `config.py` |
+| `TaskText` | текст задания для модели | `build_task` |
+| `TestRun` | один запуск от подготовки до выгрузки модели | `main` |
+| `ConsoleApp` | вопросы и вывод в консоли | `ask_tabs`, часть `main` |
+| `Report`, `RunHistory`, `RunLog` | отчёт, журнал прогонов, полный лог | `report.py` |
+
+На этапе 6 рядом с `ConsoleApp` встанет окно: оно будет пользоваться тем же `TestRun`.
+
+## Что останется функциями
+
+Маленькие действия без памяти: сравнение текстов (`text.py`) и JavaScript для страниц (`page_js.py`). Класс там ничего бы не упростил.
+
+## Куда денутся глобальные переменные
+
+| Сейчас | Потом |
+|---|---|
+| `DRIVER` | `TestSession`, его создаёт `TestRun` и передаёт действиям и модели |
+| `REF`, `REF_WORK` | `ReferenceLibrary` и `TestTitle` |
+| `SEARCH_STATE` | счётчик внутри `WebSearch` |
+| `LAST_ACTION` | состояние в `TestSession` |
+| настройки из `config.py` | `Settings` |
+
+Пока этапы не закончены, старые имена временно остаются там, где ими ещё пользуется непеределанный код. Последние исчезают на 5.6.
