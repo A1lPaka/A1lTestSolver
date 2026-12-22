@@ -1197,3 +1197,42 @@ _ANY_VISIBLE_JS = r"""
 (ids) => ids.some(id => { const e = document.querySelector('[data-qa="' + id + '"]');
   return !!e && e.getBoundingClientRect().height > 1 && getComputedStyle(e).visibility !== 'hidden'; })
 """
+
+# Текст страницы ВМЕСТЕ с веб-компонентами (shadow DOM): onlinetestpad рисует итог в <otp-test-result>,
+# и обычный body.innerText его не содержит — видно только меню и подвал сайта.
+_DEEP_TEXT_JS = """(limit) => {
+  let t = document.body ? (document.body.innerText || '') : '';
+  const walk = (root, depth) => {
+    if (depth > 4) return;
+    for (const e of root.querySelectorAll('*')) {
+      if (!e.shadowRoot) continue;
+      for (const c of e.shadowRoot.children)
+        if (c.tagName !== 'STYLE' && c.tagName !== 'SCRIPT') t += '\\n' + (c.innerText || c.textContent || '');
+      walk(e.shadowRoot, depth + 1);
+    }
+  };
+  try { walk(document, 0); } catch (e) {}
+  return t.slice(0, limit);
+}"""
+# То же, но весь текст веб-компонентов, включая скрытые вкладки («Показать мои ответы» с «Баллов: 1 из 1»):
+# процент итога сайт может рисовать картинкой, а разбор по вопросам лежит в скрытой вкладке.
+_DEEP_ALLTEXT_JS = """(limit) => {
+  let t = '';
+  const walk = (root, depth) => {
+    if (depth > 4) return;
+    for (const e of root.querySelectorAll('*')) {
+      if (!e.shadowRoot) continue;
+      const w = document.createTreeWalker(e.shadowRoot, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        const p = n.parentElement;
+        if (p && (p.tagName === 'STYLE' || p.tagName === 'SCRIPT')) continue;
+        const s = n.textContent.trim();
+        if (s) t += s + '\\n';
+      }
+      walk(e.shadowRoot, depth + 1);
+    }
+  };
+  try { walk(document, 0); } catch (e) {}
+  return t.slice(0, limit);
+}"""

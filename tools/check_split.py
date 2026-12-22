@@ -25,7 +25,13 @@ PACKAGE = ROOT / "solver"
 # Разрешённые отличия: имя функции -> список замен (было, стало).
 # Всё остальное в функции по-прежнему должно совпасть с оригиналом.
 # Пример: "ask_tabs": [("REF_WORK", "notes.REF_WORK")]
-ALLOWED: dict[str, list[tuple[str, str]]] = {}
+# Логи и история лежат рядом с папкой solver/, а не внутри неё: поднимаемся на уровень выше.
+_PARENT_FOLDER = ("os.path.dirname(os.path.abspath(__file__))",
+                  "os.path.dirname(os.path.dirname(os.path.abspath(__file__)))")
+ALLOWED: dict[str, list[tuple[str, str]]] = {
+    "_history_path": [_PARENT_FOLDER],
+    "setup_full_log": [_PARENT_FOLDER],
+}
 
 # Уже перенесённые строки original/agent.py (первая, последняя). Каждый этап дописывает свои.
 # Без этого списка пропавшую константу не отличить от той, до которой очередь ещё не дошла.
@@ -33,6 +39,10 @@ TRANSFERRED: list[tuple[int, int]] = [
     (65, 157),      # этап 1: config.py
     (1272, 2469),   # этап 1: page_js.py
     (2878, 2888), (2892, 2925), (2939, 2957), (3163, 3193),   # этап 1: solvers.py
+    (188, 225),     # этап 2: page_js.py
+    (565, 566), (578, 579), (791, 800), (929, 930), (5402, 5409),   # этап 2: text.py
+    (2471, 2536), (2598, 2875), (2928, 2936), (2960, 3160), (3196, 3273),   # этап 2: questions.py
+    (502, 531), (5497, 5676),   # этап 2: report.py
 ]
 
 
