@@ -4,6 +4,7 @@
 
 Показывает:
   - что перенесено с изменениями, перенесено дважды или появилось лишнего;
+  - что потерялось: по списку TRANSFERRED должно быть в solver/, но его там нет;
   - какие имена в модулях не определены (забыли импорт);
   - что ещё не перенесено (это не ошибка, пока идут этапы 1-5).
 Код самих модулей не запускается, файлы только читаются.
@@ -12,7 +13,10 @@ import ast
 import builtins
 import symtable
 import sys
+from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
 
 ROOT = Path(__file__).resolve().parent.parent
 ORIGINAL = ROOT / "original" / "agent.py"
@@ -23,18 +27,34 @@ PACKAGE = ROOT / "solver"
 # Пример: "ask_tabs": [("REF_WORK", "notes.REF_WORK")]
 ALLOWED: dict[str, list[tuple[str, str]]] = {}
 
+# Уже перенесённые строки original/agent.py (первая, последняя). Каждый этап дописывает свои.
+# Без этого списка пропавшую константу не отличить от той, до которой очередь ещё не дошла.
+TRANSFERRED: list[tuple[int, int]] = [
+    (65, 157),      # этап 1: config.py
+    (1272, 2469),   # этап 1: page_js.py
+    (2878, 2888), (2892, 2925), (2939, 2957), (3163, 3193),   # этап 1: solvers.py
+]
 
-def read(path):
+
+@dataclass(frozen=True)
+class Piece:
+    """Кусок верхнего уровня: функция, класс, константа или отдельная команда."""
+    name: str
+    text: str
+    line: int
+
+
+def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def target_names(target):
+def target_names(target: ast.AST) -> list[str]:
     """Имена слева от «=»: X = 1, а также X, Y = 1, 2."""
     return [n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
 
 
-def pieces(source):
-    """Куски верхнего уровня: [(имя, текст, номер строки)]. Импорты и описание файла пропускаем."""
+def pieces(source: str) -> list[Piece]:
+    """Делит файл на куски верхнего уровня. Импорты и описание файла пропускаем."""
     lines = source.splitlines()
     result = []
     for node in ast.parse(source).body:
@@ -51,11 +71,11 @@ def pieces(source):
             names = [n for t in targets if t is not None for n in target_names(t)]
             # у «if ...:» и простых вызовов имени нет, узнаём их по первой строке
             name = ", ".join(names) or "«" + text.splitlines()[0][:70] + "»"
-        result.append((name, text, start))
+        result.append(Piece(name, text, start))
     return result
 
 
-def undefined_names(source, filename):
+def undefined_names(source: str, filename: str) -> set[str]:
     """Имена, которые модуль использует, но нигде не определяет и не импортирует."""
     top = symtable.symtable(source, filename, "exec")
     known = {s.get_name() for s in top.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
@@ -73,7 +93,7 @@ def undefined_names(source, filename):
     return missing
 
 
-def import_problems(source, defined, rebound):
+def import_problems(source: str, defined: dict[str, set[str]], rebound: set[str]) -> Iterator[str]:
     """Импорты внутри solver/: есть ли такое имя в том модуле и можно ли его импортировать напрямую."""
     tree = ast.parse(source)
     modules = {}   # как модуль назван здесь -> файл
@@ -102,51 +122,85 @@ def import_problems(source, defined, rebound):
                 yield f"в {module} нет имени {node.attr}"
 
 
-def main():
-    original_source = read(ORIGINAL)
-    original = pieces(original_source)
-    expected = {name: text for name, text, _ in original}
-    if len(expected) != len(original):
-        sys.exit("В оригинале есть куски с одинаковым именем: скрипт на это не рассчитан")
-    rebound = {n for node in ast.walk(ast.parse(original_source)) if isinstance(node, ast.Global) for n in node.names}
+def rebound_names(source: str) -> set[str]:
+    """Имена, которым функции присваивают новое значение через global."""
+    return {name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Global) for name in node.names}
 
-    sources = {p.stem: read(p) for p in sorted(PACKAGE.glob("*.py"))}
-    moved = {module: pieces(source) for module, source in sources.items()}
-    defined = {module: {n for name, _, _ in items for n in name.split(", ")} for module, items in moved.items()}
 
-    problems, places = [], {}
+def expected_text(piece: Piece) -> str:
+    """Каким кусок должен быть в solver/: текст оригинала с разрешёнными заменами."""
+    text = piece.text
+    for old, new in ALLOWED.get(piece.name, []):
+        text = text.replace(old, new)
+    return text
+
+
+def compare_problems(original: list[Piece], moved: dict[str, list[Piece]]) -> Iterator[str]:
+    """Сверяет куски с оригиналом: лишние, изменённые, перенесённые дважды и потерянные."""
+    expected = {piece.name: expected_text(piece) for piece in original}
+    places = defaultdict(list)
     for module, items in moved.items():
-        for name, text, line in items:
-            where = f"solver/{module}.py:{line}"
-            places.setdefault(name, []).append(where)
-            if name not in expected:
-                problems.append(f"ЛИШНЕЕ          {name}  ({where})")
-                continue
-            want = expected[name]
-            for old, new in ALLOWED.get(name, []):
-                if old not in want:
-                    problems.append(f"ЗАМЕНА НЕ НУЖНА {name}: в оригинале нет {old!r}")
-                want = want.replace(old, new)
-            if text != want:
-                problems.append(f"ОТЛИЧАЕТСЯ      {name}  ({where})")
-        for name in sorted(undefined_names(sources[module], module)):
-            problems.append(f"НЕ ОПРЕДЕЛЕНО   {name}  (solver/{module}.py)")
-        for text in import_problems(sources[module], defined, rebound):
-            problems.append(f"ИМПОРТ          {text}  (solver/{module}.py)")
+        for piece in items:
+            where = f"solver/{module}.py:{piece.line}"
+            places[piece.name].append(where)
+            if piece.name not in expected:
+                yield f"ЛИШНЕЕ          {piece.name}  ({where})"
+            elif piece.text != expected[piece.name]:
+                yield f"ОТЛИЧАЕТСЯ      {piece.name}  ({where})"
     for name, where in places.items():
         if len(where) > 1:
-            problems.append(f"ДВАЖДЫ          {name}  ({', '.join(where)})")
+            yield f"ДВАЖДЫ          {name}  ({', '.join(where)})"
+    for piece in original:
+        if piece.name not in places and any(first <= piece.line <= last for first, last in TRANSFERRED):
+            yield f"ПОТЕРЯНО        {piece.name}  (строка {piece.line} оригинала)"
 
-    left = [(name, line) for name, _, line in original if name not in places]
+
+def allowed_problems(original: list[Piece]) -> Iterator[str]:
+    """Устаревшие записи в ALLOWED: такого текста в оригинале нет."""
+    texts = {piece.name: piece.text for piece in original}
+    for name, changes in ALLOWED.items():
+        for old, _ in changes:
+            if old not in texts.get(name, ""):
+                yield f"ЗАМЕНА НЕ НУЖНА {name}: в оригинале нет {old!r}"
+
+
+def name_problems(sources: dict[str, str], moved: dict[str, list[Piece]], rebound: set[str]) -> Iterator[str]:
+    """Забытые и неверные импорты в каждом модуле."""
+    defined = {module: {name for piece in items for name in piece.name.split(", ")} for module, items in moved.items()}
+    for module, source in sources.items():
+        for name in sorted(undefined_names(source, module)):
+            yield f"НЕ ОПРЕДЕЛЕНО   {name}  (solver/{module}.py)"
+        for text in import_problems(source, defined, rebound):
+            yield f"ИМПОРТ          {text}  (solver/{module}.py)"
+
+
+def print_report(original: list[Piece], moved: dict[str, list[Piece]], problems: list[str]) -> None:
+    done = {piece.name for items in moved.values() for piece in items}
+    left = [piece for piece in original if piece.name not in done]
     for module, items in moved.items():
         print(f"solver/{module}.py: {len(items)}")
     print(f"\nПеренесено {len(original) - len(left)} из {len(original)}.")
     if left:
         print("Ещё не перенесено (строка в оригинале):")
-        print("  " + ", ".join(f"{name} ({line})" for name, line in left))
+        print("  " + ", ".join(f"{piece.name} ({piece.line})" for piece in left))
     print(f"\nПроблем: {len(problems)}" if problems else "\nПроблем нет.")
-    for p in problems:
-        print("  " + p)
+    for problem in problems:
+        print("  " + problem)
+
+
+def main() -> int:
+    original_source = read(ORIGINAL)
+    original = pieces(original_source)
+    if len({piece.name for piece in original}) != len(original):
+        sys.exit("В оригинале есть куски с одинаковым именем: скрипт на это не рассчитан")
+    sources = {path.stem: read(path) for path in sorted(PACKAGE.glob("*.py"))}
+    moved = {module: pieces(source) for module, source in sources.items()}
+    problems = [
+        *compare_problems(original, moved),
+        *allowed_problems(original),
+        *name_problems(sources, moved, rebound_names(original_source)),
+    ]
+    print_report(original, moved, problems)
     return 1 if problems else 0
 
 
