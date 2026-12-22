@@ -31,6 +31,7 @@ _PARENT_FOLDER = ("os.path.dirname(os.path.abspath(__file__))",
 ALLOWED: dict[str, list[tuple[str, str]]] = {
     "_history_path": [_PARENT_FOLDER],
     "setup_full_log": [_PARENT_FOLDER],
+    "MODEL": [('"gemma4:12b"', '"qwen3.5:9b"')],   # модель по умолчанию выбрал пользователь
 }
 
 # Уже перенесённые строки original/agent.py (первая, последняя): всё, что в них начинается, должно быть в solver/.
