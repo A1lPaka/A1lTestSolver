@@ -3,8 +3,10 @@ import sys
 
 from app.browser_tabs import BrowserTabs
 from app.program import Program
+from app.run_thread import RunThread
 from app.saved_choice import ChoiceFile
 from app.window_log import start_window_log
+from solver.run.browser_use_setup import set_up_browser_use
 from solver.run.settings import PROJECT_DIR, Settings
 from solver.sources import Chrome, ChromeLauncher
 from ui.application import create_application
@@ -14,12 +16,14 @@ from ui.theme import Win98Theme
 
 def main() -> int:
     settings = Settings()
+    set_up_browser_use()    # после импортов, но до нашего лога, см. browser_use_setup.py
     start_window_log(settings.log_dir)
     application = create_application()
     application.setQuitOnLastWindowClosed(False)    # окно закрыли, а программа живёт в трее
     program = Program(fit_to_screen(Win98Theme(), application.primaryScreen()),
                       ChromeLauncher(settings.port, settings.chrome_profile), BrowserTabs(Chrome(settings.port)),
-                      ChoiceFile(PROJECT_DIR / "window_settings.json", settings.model))
+                      ChoiceFile(PROJECT_DIR / "window_settings.json", settings.model),
+                      lambda choice: RunThread(settings, choice))
     program.quit_asked.connect(application.quit)
     program.start()
     code = application.exec()

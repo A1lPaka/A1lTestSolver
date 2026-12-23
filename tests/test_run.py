@@ -179,6 +179,7 @@ class FakeAgent:
     last: "FakeAgent | None" = None
 
     def __init__(self, settings: Settings, session: Any, model: Any) -> None:
+        self.settings = settings
         self.session = session
         self.steps = None
         self.is_closed = self.is_stopped = False
@@ -353,6 +354,14 @@ def test_log_works_without_console(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     EventPrinter().tell(ErrorHappened("закрыт браузер"))
     sys.stdout.flush()
     assert "закрыт браузер" in log.path.read_text(encoding="utf-8")
+
+
+def test_missing_console_gets_no_records(monkeypatch: pytest.MonkeyPatch, clean_logging: None) -> None:
+    """browser-use завёл запись в консоль, которой нет: каждая строка лога стала бы ошибкой."""
+    monkeypatch.setattr(sys, "stderr", None)
+    logging.root.addHandler(logging.StreamHandler())
+    set_up_browser_use()
+    assert not [handler for handler in logging.root.handlers if getattr(handler, "stream", "") is None]
 
 
 class TestConsole:

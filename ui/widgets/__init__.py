@@ -6,8 +6,9 @@ from ui.widgets.label import Label
 from ui.widgets.list_box import ListBox
 from ui.widgets.progress_bar import ProgressBar
 from ui.widgets.scroll_bar import ScrollBar
+from ui.widgets.text_box import TextBox
 from ui.widgets.text_field import TextField
 from ui.widgets.title_bar import TitleBar
 
-__all__ = ["CheckBox", "CheckList", "Label", "ListBox", "ProgressBar", "ScrollBar", "TextField", "TitleBar", "TitleButton",
-           "Win98Button"]
+__all__ = ["CheckBox", "CheckList", "Label", "ListBox", "ProgressBar", "ScrollBar", "TextBox", "TextField", "TitleBar",
+           "TitleButton", "Win98Button"]

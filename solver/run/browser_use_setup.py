@@ -15,6 +15,17 @@ def set_up_browser_use() -> None:
     _show_single_char_text()
     os.environ["ANONYMIZED_TELEMETRY"] = "false"
     logging.basicConfig(level=logging.INFO)
+    _drop_missing_console()
+
+
+def _drop_missing_console() -> None:
+    """У программы с окном консоли нет, а browser-use всё равно пишет в неё лог. Каждая такая запись — ошибка на
+    десять строк, и все они попадали бы в лог теста."""
+    named = logging.root.manager.loggerDict.values()
+    for logger in [logging.root, *(logger for logger in named if isinstance(logger, logging.Logger))]:
+        for handler in list(logger.handlers):
+            if type(handler) is logging.StreamHandler and handler.stream is None:
+                logger.removeHandler(handler)
 
 
 def _is_single_visible_char(node: Any) -> bool:

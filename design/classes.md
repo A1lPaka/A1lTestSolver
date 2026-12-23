@@ -207,10 +207,12 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Canvas` | рисует рамки, текст и значки | `canvas.py` |
 | `PixelWidget` | основа деталей: крупные точки, расстановка, смена вида | `pixel_widget.py` |
 | `Clickable` | нажатие мышью и пробелом: основа кнопок и галочки | `widgets/clickable.py` |
-| `Win98Button`, `TitleButton`, `CheckBox`, `ListBox`, `CheckList`, `TextField`, `ScrollBar`, `ProgressBar`, `Label`, `TitleBar` | детали | `widgets/` |
+| `Win98Button`, `TitleButton`, `CheckBox`, `ListBox`, `CheckList`, `TextField`, `TextBox`, `ScrollBar`, `ProgressBar`, `Label`, `TitleBar` | детали | `widgets/` |
 | `Win98Window` | окно без системной рамки, основа экранов | `window.py` |
 | `StartWindow` | начальное окно «Запустить браузер», сообщает о нажатии | `start_window.py` |
 | `SettingsWindow` | окно настроек: тест, конспекты, модель, образ, «Старт» | `settings_window.py` |
+| `RunWindow` | ход теста: этап, номер вопроса, последний ответ, «Стоп» | `run_window.py` |
+| `ReportWindow` | длинный текст после теста: список ответов или ошибка | `report_window.py` |
 | `TabRow`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |
 | `Showcase`, `ShowcaseWindow` | витрина деталей | `showcase.py` |
@@ -222,6 +224,9 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | Класс | За что отвечает | Файл |
 |---|---|---|
 | `Program` | какое окно сейчас видно и что делать по кнопкам | `program.py` |
+| `RunThread` | один тест в своём потоке: выбор из окна отдаёт агенту, события агента — окну | `run_thread.py` |
+| `RunScreens` | окна одного теста: что показать по каждому событию | `run_screens.py` |
+| `Background` | мелкие дела вне потока окна: сохранить настройки, открыть Chrome | `background.py` |
 | `AutoHide` | прячет окно в трей, когда оно теряет фокус | `auto_hide.py` |
 | `Watcher` | в своём потоке смотрит, что изменилось, и сообщает окну | `watcher.py` |
 | `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно | `browser_tabs.py` |

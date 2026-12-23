@@ -21,6 +21,10 @@ class TrayIcon(QSystemTrayIcon):
         self.setContextMenu(self._menu)
         self.activated.connect(self._on_activated)
 
+    def notify(self, title: str, text: str) -> None:
+        """Обычное уведомление Windows. Щёлкнули по нему — придёт сигнал самого Qt, messageClicked."""
+        self.showMessage(title, text, self.icon())
+
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason is QSystemTrayIcon.ActivationReason.Trigger:
             self.open_clicked.emit()

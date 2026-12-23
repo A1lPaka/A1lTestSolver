@@ -42,6 +42,21 @@ class SmoothFont:
             text = text[:-1]
         return text.rstrip() + ELLIPSIS
 
+    def wrap(self, text: str, width: int) -> list[str]:
+        """Режет текст на строки не шире width: между словами, а слишком длинное слово — где придётся."""
+        return [row for line in text.split("\n") for row in self._wrap_line(line, width)]
+
+    def _wrap_line(self, line: str, width: int) -> list[str]:
+        rows = []
+        while self.width(line) > width and len(line) > 1:
+            fits = next(end for end in range(1, len(line)) if self.width(line[:end + 1]) > width)
+            space = line.rfind(" ", 0, fits + 1)
+            has_word = space > 0 and line[:space].strip()    # отступ в начале строки — не место для разреза
+            end = space if has_word else fits
+            rows.append(line[:end])
+            line = line[end:].lstrip()
+        return [*rows, line] if line or not rows else rows
+
     def draw(self, painter: QPainter, x: int, y: int, text: str, color: str) -> None:
         """Пишет строку. x, y — её левый верхний угол."""
         painter.setFont(self.font_for(painter.device()))

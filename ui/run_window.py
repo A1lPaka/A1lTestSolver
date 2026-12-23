@@ -1,0 +1,67 @@
+"""Окно хода теста: этап, номер вопроса, последний ответ и «Стоп»."""
+from PySide6.QtCore import Signal
+
+from ui.area import Area
+from ui.theme import Win98Theme
+from ui.widgets import Label, TextBox, Win98Button
+from ui.window import Win98Window
+
+ANSWER_ROWS = 4
+STOP = "Стоп"
+
+
+class RunWindow(Win98Window):
+    """Показывает, что ему сказали. Сам тест не останавливает, а сообщает, что кнопку нажали."""
+    stop_clicked = Signal()
+
+    def __init__(self, theme: Win98Theme) -> None:
+        super().__init__(theme, "A1lTestSolver")
+        self._stage = Label(self)
+        self._question = Label(self)
+        self._answer_label = Label(self)
+        self._answer = TextBox(self, rows=ANSWER_ROWS)
+        self._stop = Win98Button(self, STOP)
+        self._stop.clicked.connect(self.stop_clicked)
+        self.show_start()
+        self.fit_to_content()
+
+    # --- что происходит ---
+
+    def show_start(self) -> None:
+        """Новый тест: всё от прошлого убрать."""
+        self.show_stage("запуск")
+        self._question.set_text("Вопросов пока нет")
+        self.show_answer("", "")
+        self._stop.set_text(STOP)
+        self._stop.setEnabled(True)
+
+    def show_stage(self, name: str) -> None:
+        self._stage.set_text(f"Этап: {name}")
+
+    def show_question(self, number: str) -> None:
+        self._question.set_text(f"Вопрос {number}")
+
+    def show_answer(self, number: str, answer: str) -> None:
+        """number — на какой вопрос ответ; пусто — номер неизвестен."""
+        self._answer_label.set_text(f"Последний ответ, вопрос {number}" if number else "Последний ответ")
+        self._answer.set_text(answer)
+
+    def show_stopping(self) -> None:
+        """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
+        self._stop.set_text("Останавливаю...")
+        self._stop.setEnabled(False)
+
+    # --- расстановка ---
+
+    def _rows(self) -> list[tuple[Label | TextBox | Win98Button, int]]:
+        """Детали сверху вниз и пустота под каждой."""
+        gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
+        return [(self._stage, near), (self._question, gap), (self._answer_label, near), (self._answer, gap),
+                (self._stop, 0)]
+
+    def content_height(self) -> int:
+        return sum(part.preferred_size().height + gap for part, gap in self._rows())
+
+    def arrange_content(self, area: Area) -> None:
+        for part, gap in self._rows():
+            part.place(area.cut_top(part.preferred_size().height, gap))

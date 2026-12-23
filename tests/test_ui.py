@@ -13,7 +13,7 @@ from ui.area import Area
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
-from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, TitleButton, Win98Button
+from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TextBox, TitleBar, TitleButton, Win98Button
 from ui.window import Win98Window
 
 LEFT = Qt.MouseButton.LeftButton
@@ -283,3 +283,21 @@ def test_showcase_draws_and_changes_scale(application):
     window.apply_theme(Win98Theme(zoom=3))
     assert window.width() * 2 == size.width() * 3
     assert not window.grab().isNull()
+
+
+# --- длинный текст ---
+
+def test_text_box_wraps_everything(window):
+    box = shown(TextBox(window, rows=3), width=80, height=40)
+    text = "Первое слово и ещё много слов\n\n    отступ " + "ы" * 60
+    box.set_text(text)
+    room = (80 - 2 * (2 + 3) - 11) * PIXEL
+    assert all(box.theme.font.width(row) <= room for row in box._items)
+    assert "".join("".join(box._items).split()) == "".join(text.split())
+    assert "" in box._items    # пустая строка между абзацами осталась
+    click(box, 10, 10)
+    assert box.current == -1
+    QTest.keyClick(box, Qt.Key.Key_Down)
+    assert box._scroll.position == 1
+    box.set_text("Коротко")
+    assert box._items == ["Коротко"] and box._scroll.position == 0
