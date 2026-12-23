@@ -11,7 +11,7 @@ import ollama
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 
 from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
@@ -117,6 +117,51 @@ def test_check_list_by_keyboard(window):
     QTest.keyClick(notes, Qt.Key.Key_Down)
     QTest.keyClick(notes, Qt.Key.Key_Space)
     assert notes.checked == [0]
+
+
+# --- фокус ---
+
+@pytest.fixture
+def elsewhere(application):
+    """Чужое окно, в которое уходит фокус."""
+    other = QWidget()
+    yield other
+    other.close()
+
+
+def go_to(other):
+    other.show()
+    other.activateWindow()
+    QTest.qWait(200)
+
+
+def test_window_hides_without_focus(program, elsewhere):
+    program.show_tabs(TABS)
+    QTest.qWaitForWindowActive(program._settings)
+    go_to(elsewhere)
+    assert not program._settings.isVisible()
+    program._tray.open_clicked.emit()    # этот щелчок и отнял фокус: окно закрывали
+    assert not program._settings.isVisible()
+    QTest.qWait(400)
+    program._tray.open_clicked.emit()
+    assert program._settings.isVisible()
+
+
+def test_window_waits_for_opening_browser(program, elsewhere):
+    """Фокус забрал сам Chrome: окно остаётся, потом получает фокус обратно."""
+    program._auto_hide._resume_timer.setInterval(300)
+    program.show_tabs(None)
+    QTest.qWaitForWindowActive(program._start)
+    QTest.mouseClick(start_button(program._start), LEFT)
+    go_to(elsewhere)
+    assert program._start.isVisible()
+    program.show_tabs(TABS)
+    go_to(elsewhere)
+    assert program._settings.isVisible()
+    QTest.qWait(300)
+    assert program._settings.isActiveWindow()
+    go_to(elsewhere)
+    assert not program._settings.isVisible()
 
 
 # --- память о выборе ---
