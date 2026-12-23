@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
-from ui.showcase import ShowcaseWindow
+from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
 from ui.window import Win98Window
@@ -171,6 +171,14 @@ def test_title_bar_moves_window(window):
     QTest.mouseMove(title, QPoint(50, 25))
     QTest.mouseRelease(title, LEFT, pos=QPoint(50, 25))
     assert window.pos() == QPoint(80, 65)
+
+
+def test_start_window_gives_way_to_next(application):
+    showcase = Showcase(Win98Theme(pixel=PIXEL))
+    showcase.start.show()
+    click(showcase.start.findChild(Win98Button), 5, 5)
+    assert showcase.parts.isVisible() and not showcase.start.isVisible()
+    showcase.parts.close()
 
 
 def test_showcase_draws_and_changes_scale(application):

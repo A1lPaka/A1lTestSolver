@@ -207,4 +207,5 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Clickable` | нажатие мышью и пробелом: основа кнопок и галочки | `widgets/clickable.py` |
 | `Win98Button`, `TitleButton`, `CheckBox`, `ListBox`, `ScrollBar`, `ProgressBar`, `Label`, `TitleBar` | детали | `widgets/` |
 | `Win98Window` | окно без системной рамки, основа экранов | `window.py` |
-| `ShowcaseWindow` | витрина деталей | `showcase.py` |
+| `StartWindow` | начальное окно «Запустить браузер», сообщает о нажатии | `start_window.py` |
+| `Showcase`, `ShowcaseWindow` | витрина деталей | `showcase.py` |

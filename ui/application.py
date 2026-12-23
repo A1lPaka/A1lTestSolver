@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QApplication
 from ui.theme import Win98Theme
 
 NORMAL_DPI = 96         # масштаб экрана 100 %
-NORMAL_PIXEL = 2        # во сколько раз увеличены точки при масштабе 100 %
 
 
 def create_application() -> QApplication:
@@ -21,6 +20,6 @@ def create_application() -> QApplication:
 
 
 def screen_theme(application: QApplication) -> Win98Theme:
-    """Вид с увеличением под масштаб экрана: 100 % — 2, 150 % — 3, 200 % — 4."""
+    """Вид с увеличением под масштаб экрана: 100 % — 1, как в настоящей Windows 98, 200 % — 2."""
     scale = application.primaryScreen().logicalDotsPerInch() / NORMAL_DPI
-    return Win98Theme(pixel=max(1, round(NORMAL_PIXEL * scale)))
+    return Win98Theme(pixel=max(1, round(scale)))

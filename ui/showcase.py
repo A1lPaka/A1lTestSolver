@@ -1,4 +1,6 @@
-"""Витрина: все детали в одном окне, без агента. Нужна, чтобы смотреть и править вид.
+"""Витрина: начальное окно, а после его кнопки — окно со всеми деталями. Без агента и без браузера.
+
+Нужна, чтобы смотреть и править вид.
 
 Запуск из папки A1lTestSolver: ..\\venv\\Scripts\\python.exe -m ui.showcase
 """
@@ -7,7 +9,7 @@ from dataclasses import replace
 
 from ui.application import create_application, screen_theme
 from ui.area import Area, Size
-from ui.pictures import browser_stub
+from ui.start_window import StartWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
@@ -31,7 +33,6 @@ class ShowcaseWindow(Win98Window):
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__(theme, "A1lTestSolver")
-        self._browser = Win98Button(self, "Запустить браузер", browser_stub())
         self._list = ListBox(self, SAMPLE_TABS)
         self._list.select(0)
         self._check_on = CheckBox(self, "Галочка стоит", is_checked=True)
@@ -53,13 +54,12 @@ class ShowcaseWindow(Win98Window):
 
     def content_size(self) -> Size:
         gap = self.theme.sizes.gap
-        parts = (self._browser, self._list, self._check_on, self._progress_label, self._progress, self._next,
+        parts = (self._list, self._check_on, self._progress_label, self._progress, self._next,
                  self._smaller)
         return Size(CONTENT_WIDTH, sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
 
     def arrange_content(self, area: Area) -> None:
         gap = self.theme.sizes.gap
-        self._browser.place(area.cut_top(self._browser.preferred_size().height, gap))
         self._list.place(area.cut_top(self._list.preferred_size().height, gap))
         checks = area.cut_top(self._check_on.preferred_size().height, gap)
         for check in (self._check_on, self._check_off, self._check_disabled):
@@ -85,10 +85,25 @@ class ShowcaseWindow(Win98Window):
         self.apply_theme(replace(self.theme, pixel=max(1, self.theme.pixel + step)))
 
 
+class Showcase:
+    """Показывает окна по очереди, как это будет в программе."""
+
+    def __init__(self, theme: Win98Theme) -> None:
+        self.start = StartWindow(theme)
+        self.parts = ShowcaseWindow(theme)
+        self.start.launch_clicked.connect(self._open_parts)
+
+    def _open_parts(self) -> None:
+        """Сначала открывает второе окно: если закрыть единственное, программа завершится."""
+        self.parts.move(self.start.pos())
+        self.parts.show()
+        self.start.close()
+
+
 def main() -> int:
     application = create_application()
-    window = ShowcaseWindow(screen_theme(application))
-    window.show()
+    showcase = Showcase(screen_theme(application))
+    showcase.start.show()
     return application.exec()
 
 

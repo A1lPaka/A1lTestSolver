@@ -33,8 +33,9 @@ class Win98Sizes:
     border: int = 2                  # толщина объёмной рамки
     window_padding: int = 1          # от рамки окна до заголовка
     content_padding: int = 6         # от края окна до содержимого
+    tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
     gap: int = 6                     # между соседними деталями
-    font: int = 11
+    font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
     title_height: int = 18
     title_button_width: int = 16
     title_button_height: int = 14
@@ -56,7 +57,7 @@ class Win98Sizes:
 @dataclass(frozen=True)
 class Win98Theme:
     """Весь вид целиком. pixel — во сколько раз увеличена каждая точка рисунка."""
-    pixel: int = 2
+    pixel: int = 1
     font_family: str = "Microsoft Sans Serif"   # есть в каждой Windows, знает русские буквы
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)

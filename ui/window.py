@@ -30,14 +30,18 @@ class Win98Window(PixelWidget):
     def arrange_content(self, area: Area) -> None:
         """Расставляет детали. area — место внутри полей."""
 
+    def padding(self) -> int:
+        """Отступ от края окна до содержимого."""
+        return self.theme.sizes.content_padding
+
     # --- размеры ---
 
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
         content = self.content_size()
         edge = sizes.border + sizes.window_padding
-        return Size(content.width + 2 * sizes.content_padding,
-                    edge + sizes.title_height + content.height + 2 * sizes.content_padding)
+        return Size(content.width + 2 * self.padding(),
+                    edge + sizes.title_height + content.height + 2 * self.padding())
 
     def fit_to_content(self) -> None:
         """Подгоняет окно под содержимое. Вызвать, когда все детали созданы."""
@@ -55,7 +59,7 @@ class Win98Window(PixelWidget):
         edge = sizes.border + sizes.window_padding
         self._title_bar.place(area.shrink(edge).cut_top(sizes.title_height))
         area.cut_top(edge + sizes.title_height)
-        self.arrange_content(area.shrink(sizes.content_padding))
+        self.arrange_content(area.shrink(self.padding()))
 
     def draw(self, canvas: Canvas) -> None:
         canvas.raised(self.cells)
