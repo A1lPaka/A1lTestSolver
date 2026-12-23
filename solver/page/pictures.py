@@ -5,9 +5,9 @@ import logging
 
 import ollama
 
-from ..config import IMAGE_OPTIONS, MODEL, NUM_CTX
 from ..page_js import _BADGES_JS
 from ..questions import Question
+from ..run.settings import Settings
 from .picture_labels import PictureLabels
 from .picture_text import enlarge, plain_latex
 
@@ -22,8 +22,9 @@ _READ_TASK = (
 class PictureReader:
     """Делает то, без чего модель не увидит картинку: снимок вопроса или текст, переписанный с картинки."""
 
-    def __init__(self, labels: PictureLabels) -> None:
+    def __init__(self, labels: PictureLabels, settings: Settings) -> None:
         self._labels = labels
+        self._settings = settings
 
     async def read_text(self, number: int, question: Question) -> str:
         """Вопрос целиком на картинке: модель сначала просто переписывает его текстом. Дальше это обычный вопрос —
@@ -44,7 +45,7 @@ class PictureReader:
     async def take_snapshots(self, questions: list[Question]) -> list[str]:
         """Снимки вопросов с картинками (JPEG в base64). Заодно подписывает картинки поиском."""
         snapshots: list[str] = []
-        if not IMAGE_OPTIONS:
+        if not self._settings.picture_snapshots:
             return snapshots
         for number, question in enumerate(questions, 1):
             if len(snapshots) >= _MAX_SNAPSHOTS:
@@ -101,10 +102,9 @@ class PictureReader:
             data = await asyncio.to_thread(enlarge, data)   # мелкие индексы и минусы иначе не разобрать
         return base64.b64encode(data).decode()
 
-    @staticmethod
-    async def _ask_model(shot: str) -> str:
+    async def _ask_model(self, shot: str) -> str:
         reply = await asyncio.wait_for(ollama.AsyncClient().chat(
-            model=MODEL, think=False, keep_alive="2m",
-            options={"num_ctx": NUM_CTX, "num_predict": 500, "temperature": 0},
+            model=self._settings.model, think=False, keep_alive="2m",
+            options={"num_ctx": self._settings.context_tokens, "num_predict": 500, "temperature": 0},
             messages=[{"role": "user", "images": [shot], "content": _READ_TASK}]), _READ_TIMEOUT)
         return reply.message.content or ""

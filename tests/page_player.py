@@ -11,6 +11,9 @@ from typing import Any, Protocol
 
 from playwright.async_api import Browser, Page
 
+from solver.run.settings import Settings
+from solver.sources import ReferenceLibrary
+
 # Выполняется до скриптов страницы: одинаковые «случайные» числа и запись каждого клика и изменения поля.
 # Записываем сразу: страница может тут же перейти к следующему вопросу, и выбранного ответа уже не увидеть.
 _PREPARE_PAGE_JS = """
@@ -115,7 +118,7 @@ class SolverAgent(DriverAgent):
     """Переходник к новому агенту: страницей владеет TestPage."""
 
     def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        super().__init__(module.TestSession())
+        super().__init__(module.TestSession(Settings(), module.TestSubject(), ReferenceLibrary(Settings())))
         self._driver.tab.browser, self._driver.tab.page = browser, page
 
 

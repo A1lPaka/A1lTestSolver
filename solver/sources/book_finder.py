@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote_plus, unquote
 
-from ..config import REF_CRAWL_SECONDS, REF_MAX_CHARS, SEARCH_ENGINES
+from ..run.settings import Settings
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .chrome import connected_browser
@@ -27,9 +27,10 @@ class BookText:
 class BookFinder:
     """Ищет одно произведение в фоновых вкладках и читает 1–2 самых подходящих страницы."""
 
-    def __init__(self, ws_url: str, work: LiteraryWork) -> None:
+    def __init__(self, ws_url: str, work: LiteraryWork, settings: Settings) -> None:
         self._ws_url = ws_url
         self._work = work
+        self._settings = settings
         self._tabs: BackgroundTabs | None = None
         self._found: list[BookText] = []
 
@@ -52,7 +53,7 @@ class BookFinder:
     async def _search_engines(self, seen: set[str]) -> None:
         """Поисковики по очереди, пока текст не найдётся. seen — ссылки, которые уже читали."""
         for query in (self._work.query, f"{self._work.name} текст онлайн"):
-            for engine, address, selector in SEARCH_ENGINES:
+            for engine, address, selector in self._settings.search_engines:
                 if self._found:
                     return
                 try:
@@ -100,8 +101,9 @@ class BookFinder:
 
     async def _read_chapters(self, url: str) -> dict[str, Any]:
         """Книга, собранная по главам: text, pages, seconds."""
-        return await self._run(url, BOOK_CHAPTERS_JS, [REF_CRAWL_SECONDS * 1000, REF_MAX_CHARS, 4],
-                               limit=REF_CRAWL_SECONDS + 20) or {}
+        seconds = self._settings.book_seconds
+        return await self._run(url, BOOK_CHAPTERS_JS, [seconds * 1000, self._settings.library_max_chars, 4],
+                               limit=seconds + 20) or {}
 
     async def _main_text(self, url: str) -> str:
         return await self._run(url, MAIN_TEXT_JS) or ""

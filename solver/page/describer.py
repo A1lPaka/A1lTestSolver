@@ -1,8 +1,8 @@
 """Блок «ВОПРОСЫ НА СТРАНИЦЕ»: что модель читает о вопросах и кнопках."""
 from dataclasses import dataclass
 
-from ..config import _FINAL_INSTRUCTION, VISION_ON_DEMAND
 from ..questions import Question, QuestionRules, QuestionType
+from ..run.settings import Settings
 from ..solvers import all_solvers
 from .bodies import ALL_BODIES
 from .snapshot import PageSnapshot
@@ -121,8 +121,9 @@ class PageView:
 class PageDescriber:
     """Собирает блок для модели: вопросы, сколько их осталось и что делать с кнопками."""
 
-    def __init__(self, questions: QuestionDescriber) -> None:
+    def __init__(self, questions: QuestionDescriber, settings: Settings) -> None:
         self._questions = questions
+        self._settings = settings
 
     def describe(self, view: PageView) -> str:
         lines = [_BLOCK_TITLE, self._no_questions(view)]
@@ -143,8 +144,7 @@ class PageDescriber:
                 "Сделай screenshot и ответь через click / input / drag_and_drop по индексам, потом нажми «Ответить». "
                 "НЕ нажимай «Пропустить» и не вызывай finish_test.")
 
-    @staticmethod
-    def _no_questions(view: PageView) -> str:
+    def _no_questions(self, view: PageView) -> str:
         if not view.unanswered and view.has_answers:
             return ("Новых вопросов пока нет (скрипт подождал и прокрутил страницу). Тест уже идёт — "
                     "НЕ нажимай «Начать» / «Пройти тест». Если на странице разбор ответов и есть кнопка "
@@ -153,7 +153,7 @@ class PageDescriber:
             return ("Вопросов не найдено. Если это стартовая страница — нажми «Начать» через click. "
                     "Если вопрос есть, но его нет здесь (необычная механика) — click / input / "
                     "select_dropdown / drag_and_drop по индексам"
-                    + ("; если не понимаешь страницу — screenshot." if VISION_ON_DEMAND else "."))
+                    + ("; если не понимаешь страницу — screenshot." if self._settings.screenshot_on_demand else "."))
         return ""
 
     @staticmethod
@@ -176,8 +176,7 @@ class PageDescriber:
                     "через click (index и text из списка элементов).")
         return ""
 
-    @staticmethod
-    def _final_button(view: PageView) -> str:
+    def _final_button(self, view: PageView) -> str:
         """Финальную кнопку скрипт не нажимает, а только подсказывает, когда её время."""
         if not view.snapshot.final_buttons:
             return ""
@@ -187,4 +186,4 @@ class PageDescriber:
         if view.snapshot.active_next_buttons:
             return (f"Финальная кнопка {names} пока не нужна: тест идёт дальше, "
                     f"сначала «{view.snapshot.active_next_buttons[0].text}».")
-        return f"Все вопросы отвечены, видна финальная кнопка {names} — " + _FINAL_INSTRUCTION
+        return f"Все вопросы отвечены, видна финальная кнопка {names} — " + self._settings.final_instruction

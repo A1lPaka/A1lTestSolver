@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from playwright.async_api import Page
 
-from ..config import MAX_MATERIALS_CHARS, WHOLE_NOTES_CHARS
+from ..run.settings import Settings
 from .chrome import ChromeTab, connected_browser, tab_id
 from .library import ReferenceLibrary
 from .page_scripts import PAGE_TEXT_JS
@@ -32,10 +32,11 @@ class _TabText:
 class NotesReader:
     """Читает вкладки с конспектами: целиком в справочный текст, начало (или всё, если коротко) — в задание."""
 
-    def __init__(self, ws_url: str, pdf: PdfReader, library: ReferenceLibrary) -> None:
+    def __init__(self, ws_url: str, pdf: PdfReader, library: ReferenceLibrary, settings: Settings) -> None:
         self._ws_url = ws_url
         self._pdf = pdf
         self._library = library
+        self._settings = settings
 
     async def read(self, tab_ids: list[str]) -> Notes:
         if not tab_ids:
@@ -74,14 +75,13 @@ class NotesReader:
                 continue
         return _TabText(await page.title(), "\n".join(part for part in parts if part))
 
-    @staticmethod
-    def _for_task(tabs: list[_TabText]) -> Notes:
+    def _for_task(self, tabs: list[_TabText]) -> Notes:
         """Делит место в задании поровну между вкладками."""
         total = sum(len(tab.one_line) for tab in tabs)
-        is_whole = total <= WHOLE_NOTES_CHARS
+        is_whole = total <= self._settings.whole_notes_chars
         if is_whole:
             print(f"  📒 Конспект короткий ({total} симв.) — модель получит его целиком.")
-        limit = WHOLE_NOTES_CHARS if is_whole else MAX_MATERIALS_CHARS // len(tabs)
+        limit = self._settings.whole_notes_chars if is_whole else self._settings.notes_in_task_chars // len(tabs)
         blocks = []
         for tab in tabs:
             text = tab.one_line

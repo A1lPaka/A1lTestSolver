@@ -4,7 +4,7 @@ import asyncio
 import pytest
 
 from fake_chrome import FakeChrome, FakePage, install
-from solver.config import MAX_SEARCHES_PER_TEST, SEARCH_ENGINES
+from solver.run.settings import Settings
 from solver.page import PassagePicker
 from solver.questions import Question, QuestionRules, SearchEvidence
 from solver.sources import (
@@ -15,7 +15,7 @@ from solver.sources.page_scripts import (
     RESULTS_TEXT_JS, WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
 )
 
-ENGINES = [address.split("{q}")[0] for _, address, _ in SEARCH_ENGINES]
+ENGINES = [address.split("{q}")[0] for _, address, _ in Settings().search_engines]
 LAMP = "Мастер Тихон зажигал фонарь на старой мельнице каждый вечер. "
 FILLER = "Погода стояла ясная, дорога вела через широкое поле к далёкому лесу. " * 8
 # Много разных отрывков: редкое слово видно только в большом тексте
@@ -50,7 +50,7 @@ def test_chrome_lists_only_ordinary_tabs(monkeypatch: pytest.MonkeyPatch) -> Non
                          {"id": "2", "type": "page", "title": "Панель", "url": "devtools://x"},
                          {"id": "3", "type": "iframe", "title": "Реклама", "url": "https://ads.test"}]}
     monkeypatch.setattr(Chrome, "_get", lambda self, path: answers[path])
-    chrome = Chrome()
+    chrome = Chrome(9223)
     chrome.connect()
     assert chrome.ws_url == "ws://chrome"
     assert [tab.name for tab in chrome.tabs()] == ["Тема.pdf"]
@@ -58,7 +58,7 @@ def test_chrome_lists_only_ordinary_tabs(monkeypatch: pytest.MonkeyPatch) -> Non
 
 class TestLibrary:
     def test_finds_passage_with_rare_words(self) -> None:
-        library = ReferenceLibrary()
+        library = ReferenceLibrary(Settings())
         assert library.is_empty and library.add("Конспект", BOOK + LAMP + BOOK)
         found = library.find("Кто зажигал фонарь на мельнице?")
         assert found and "Тихон" in found[0]
@@ -66,15 +66,15 @@ class TestLibrary:
         assert library.knows("фонар") and not library.knows("скоро")
 
     def test_same_text_is_added_once(self) -> None:
-        library = ReferenceLibrary()
+        library = ReferenceLibrary(Settings())
         assert [library.add(name, LAMP + FILLER) for name in ("Вкладка", "Викитека")] == [True, False]
         assert library.sources == ["Вкладка"]
 
     def test_short_text_is_not_added(self) -> None:
-        assert not ReferenceLibrary().add("Меню", "Войти")
+        assert not ReferenceLibrary(Settings()).add("Меню", "Войти")
 
     def test_picker_marks_question_answered_in_notes(self) -> None:
-        library = ReferenceLibrary()
+        library = ReferenceLibrary(Settings())
         library.add("Конспект", BOOK + LAMP + BOOK)
         question = Question.from_page({"type": "single", "text": QUESTION.text, "options": [{"id": "a", "text": "Тихон"}]})
         PassagePicker(library, QuestionRules()).pick([question], is_literary=False)
@@ -110,24 +110,24 @@ class TestTitles:
 
 class TestPdf:
     def test_page_headers_are_removed(self) -> None:
-        text, count = PdfReader().extract(make_pdf(*(["Chapter 1", f"page {n}", f"Fact {n} here", "a", "b"] for n in range(1, 5))))
+        text, count = PdfReader(Settings()).extract(make_pdf(*(["Chapter 1", f"page {n}", f"Fact {n} here", "a", "b"] for n in range(1, 5))))
         assert count == 4 and "Fact 3 here" in text and "Chapter" not in text and "page" not in text
 
     def test_file_from_link(self, capsys: pytest.CaptureFixture) -> None:
         page = FakePage("https://site.test/notes.pdf", file=make_pdf(["The lamp was lit by Tikhon every single evening"]))
         FakeChrome(tabs=[page])
-        assert "Tikhon" in asyncio.run(PdfReader().read(page))
+        assert "Tikhon" in asyncio.run(PdfReader(Settings()).read(page))
         assert "notes.pdf: страниц 1" in capsys.readouterr().out
 
     def test_broken_file_is_reported(self, capsys: pytest.CaptureFixture) -> None:
         page = FakePage("https://site.test/notes.pdf")
         FakeChrome(tabs=[page])
-        assert asyncio.run(PdfReader().read(page)) == ""
+        assert asyncio.run(PdfReader(Settings()).read(page)) == ""
         assert "сайт ответил 404" in capsys.readouterr().out
 
     def test_viewer_on_page(self) -> None:
         page = FakePage("https://site.test/book", scripts={PDF_VIEWER_TEXT_JS: {"pages": 2, "text": "푎11 " + FILLER}})
-        assert asyncio.run(PdfReader().read(page)).startswith("a11 ")
+        assert asyncio.run(PdfReader(Settings()).read(page)).startswith("a11 ")
 
 
 class TestNotes:
@@ -135,9 +135,9 @@ class TestNotes:
     def read(monkeypatch: pytest.MonkeyPatch, *texts: str) -> tuple:
         chrome = install(monkeypatch, FakeChrome(tabs=[FakePage(title=f"Лекция {i}", scripts={PAGE_TEXT_JS: text})
                                                        for i, text in enumerate(texts, 1)]))
-        library = ReferenceLibrary()
+        library = ReferenceLibrary(Settings())
         ids = [page.id for page in chrome.pages]
-        return asyncio.run(NotesReader("ws://chrome", PdfReader(), library).read(ids)), library
+        return asyncio.run(NotesReader("ws://chrome", PdfReader(Settings()), library, Settings()).read(ids)), library
 
     def test_short_notes_go_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
         notes, library = self.read(monkeypatch, LAMP + FILLER, "")
@@ -160,12 +160,12 @@ class TestWebSearch:
     @staticmethod
     def find(monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
         chrome = install(monkeypatch, FakeChrome(sites))
-        return asyncio.run(WebSearch().find("ws://chrome", QUESTION.text, SearchEvidence(QUESTION))), chrome
+        return asyncio.run(WebSearch(Settings()).find("ws://chrome", QUESTION.text, SearchEvidence(QUESTION))), chrome
 
     def test_captcha_moves_to_next_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
         found, chrome = self.find(monkeypatch, {ENGINES[0]: self.results("Подтвердите, что вы не робот. " + self.GOOD),
                                                 ENGINES[1]: self.results(self.GOOD)})
-        assert found.engine == SEARCH_ENGINES[1][0] and "Тихон" in found.text
+        assert found.engine == Settings().search_engines[1][0] and "Тихон" in found.text
         assert len(chrome.opened) == 2 and not chrome.pages
 
     def test_no_answer_in_results_opens_sites(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,8 +181,8 @@ class TestWebSearch:
         assert not found.text and len(chrome.opened) == len(ENGINES)
 
     def test_limits(self) -> None:
-        search = WebSearch()
-        for _ in range(MAX_SEARCHES_PER_TEST):
+        search = WebSearch(Settings())
+        for _ in range(Settings().max_searches):
             assert not search.is_limit_reached
             search.count("запрос")
             assert search.was_used
@@ -194,7 +194,7 @@ class TestImageSearch:
     @staticmethod
     def find(text: str, *titles: str) -> tuple:
         chrome = FakeChrome({"https://yandex.ru/images": FakePage(scripts={IMAGE_RESULTS_JS: {"text": text, "titles": list(titles)}})})
-        return asyncio.run(ImageSearch().find(chrome, "https://site.test/1.png")), chrome
+        return asyncio.run(ImageSearch(Settings()).find(chrome, "https://site.test/1.png")), chrome
 
     def test_most_frequent_name(self) -> None:
         label, chrome = self.find("Картинка", "Иван Ветров: портрет", "художник Иван Ветров", "Скачать Обои Даром")
@@ -212,7 +212,7 @@ class TestBookFinder:
 
     def find(self, monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
         chrome = install(monkeypatch, FakeChrome(sites))
-        return [book.url for book in asyncio.run(BookFinder("ws://chrome", self.WORK).find())], chrome
+        return [book.url for book in asyncio.run(BookFinder("ws://chrome", self.WORK, Settings()).find())], chrome
 
     @staticmethod
     def book(text: str, **scripts: object) -> FakePage:

@@ -1,10 +1,21 @@
 """Память теста: что отвечено, что не получилось и что пропущено."""
 import logging
+from dataclasses import dataclass
 
 from ..page import PageSnapshot
-from ..questions import Question
+from ..questions import Question, QuestionType
 
 _FAILS_TO_SKIP = 3
+
+
+@dataclass
+class AnswerRecord:
+    """Один поставленный ответ: строка будущего отчёта."""
+    type: QuestionType
+    question: str
+    values: list[str]
+    was_searched: bool     # перед ответом искали в интернете
+    after: str = ""        # что было после ответа: нажата «Далее», вопрос сменился сам
 
 
 class AnswerBook:
@@ -12,8 +23,9 @@ class AnswerBook:
 
     def __init__(self) -> None:
         self.answers: dict[str, list[str]] = {}   # ключ вопроса → поставленный ответ
-        self.log: list[dict] = []                 # ответы по порядку: для отчёта
+        self.log: list[AnswerRecord] = []         # ответы по порядку: для отчёта
         self.stuck: set[str] = set()              # вопросы, где answer не сработал — ставить через click
+        self.last_action_failed = False           # последний ответ или клик не удался: на следующем шаге модель думает
         self._skipped: set[str] = set()           # вопросы, которые скрипт пропустил после трёх неудач
         self._times_seen_skipped: dict[str, int] = {}
         self._fails: dict[str, int] = {}          # сколько раз подряд ответ не встал
@@ -36,15 +48,15 @@ class AnswerBook:
         return number if number and self._site_numbers and number not in self._site_numbers else ""
 
     # --- удачи и неудачи ---
-    def add_answer(self, question: Question, values: list[str], was_searched: bool) -> dict:
+    def add_answer(self, question: Question, values: list[str], was_searched: bool) -> AnswerRecord:
         """Возвращает запись для отчёта: в неё потом дописывают, что было после ответа."""
         self._fails.pop(question.key, None)
         self.answers[question.key] = values
         if question.site_number:
             self._site_numbers.add(question.site_number)
-        entry = {"type": question.type.value, "question": question.text, "answer": values, "searched": was_searched, "nav": ""}
-        self.log.append(entry)
-        return entry
+        record = AnswerRecord(question.type, question.text, values, was_searched)
+        self.log.append(record)
+        return record
 
     def add_fail(self, question: Question) -> bool:
         """True — это уже третья неудача подряд: дальше будет только бесконечный повтор."""

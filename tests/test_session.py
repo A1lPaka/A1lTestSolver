@@ -7,6 +7,7 @@ import pytest
 from solver.answers import WRITER_CLASSES, AnswerError
 from solver.page import PageButton, PageSnapshot, TestPage
 from solver.questions import Question, QuestionRules, QuestionType
+from solver.run.settings import Settings
 from solver.session.answer_book import AnswerBook
 from solver.session.answerer import Answerer
 from solver.session.navigator import Navigator
@@ -73,7 +74,7 @@ class TestNumbering:
 class TestSearchPlanner:
     @staticmethod
     def planner(**subject: Any) -> SearchPlanner:
-        return SearchPlanner(TestSubject(**subject), QuestionRules(), ReferenceLibrary())
+        return SearchPlanner(TestSubject(**subject), QuestionRules(), ReferenceLibrary(Settings()), Settings())
 
     def test_topic_helps_only_short_question(self) -> None:
         planner = self.planner(topic="Химия оксиды")
@@ -126,7 +127,7 @@ def test_navigator_never_presses_final_button() -> None:
     question.is_answered = True
     last = PageSnapshot([question], final_buttons=[PageButton("Сдать тест", "final")])
     mouse, book = FakeMouse(), AnswerBook()
-    navigator = Navigator(TestPage(), FakeReader(last), FakeWaiter(), mouse, book)
+    navigator = Navigator(TestPage(), FakeReader(last), FakeWaiter(), mouse, book, Settings())
     assert "видна финальная кнопка «Сдать тест»" in asyncio.run(navigator.go_on(question, last))
     assert not mouse.clicked
 
@@ -152,7 +153,7 @@ class TestAnswerer:
     @staticmethod
     def answerer(question: Question, book: AnswerBook, *accepted: str) -> Answerer:
         return Answerer(TestPage(), FakeReader(PageSnapshot([question])), FakeWaiter(), [FakeWriter(*accepted)],
-                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch())
+                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch(Settings()))
 
     @pytest.mark.parametrize("value", ["Аполлона", "Аполона", "]}**Аполлона**"])
     def test_forgives_typo_and_broken_json(self, value: str) -> None:

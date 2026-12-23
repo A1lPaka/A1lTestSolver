@@ -12,12 +12,15 @@ from urllib.request import url2pathname
 import pypdf
 from playwright.async_api import Page
 
-from ..config import REF_MAX_CHARS
+from ..run.settings import Settings
 from .page_scripts import PDF_VIEWER_TEXT_JS
 
 
 class PdfReader:
     """Читает PDF целиком. Сканы и фотографии не читает: текста в них нет."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._max_chars = settings.library_max_chars
 
     async def read(self, page: Page) -> str | None:
         """Текст PDF из вкладки. None — PDF здесь нет, '' — есть, но прочитать не удалось."""
@@ -65,20 +68,19 @@ class PdfReader:
             raise ValueError(f"сайт ответил {response.status}")
         return await response.body()
 
-    @staticmethod
-    def _print_result(name: str, text: str, page_count: int) -> None:
+    def _print_result(self, name: str, text: str, page_count: int) -> None:
         if len(text) < 40 * min(page_count, 20):
             print(f"  ⚠️ {name}: в PDF почти нет текста (стр.: {page_count}) — похоже, это скан или фото. "
                   "Такие я читать не умею.")
             return
         print(f"  📄 {name}: страниц {page_count}, прочитано символов {len(text)}"
-              + (" — файл очень большой, взято только начало." if len(text) > REF_MAX_CHARS else "."))
+              + (" — файл очень большой, взято только начало." if len(text) > self._max_chars else "."))
 
     # --- просмотрщик внутри страницы сайта ---
     async def _read_viewer(self, page: Page) -> str | None:
         for frame in page.frames:
             try:
-                found = await asyncio.wait_for(frame.evaluate(PDF_VIEWER_TEXT_JS, REF_MAX_CHARS), 40)
+                found = await asyncio.wait_for(frame.evaluate(PDF_VIEWER_TEXT_JS, self._max_chars), 40)
             except Exception:
                 continue
             if found and len(found["text"].strip()) > 200:
@@ -98,8 +100,7 @@ class PdfReader:
         text = re.sub(r"(?<=[а-яёa-z])[-‐]\n(?=[а-яёa-z])", "", text)   # пере-\nнос → перенос
         return text, len(reader.pages)
 
-    @staticmethod
-    def _page_lines(reader: pypdf.PdfReader) -> list[list[str]]:
+    def _page_lines(self, reader: pypdf.PdfReader) -> list[list[str]]:
         pages, size = [], 0
         for page in reader.pages:
             try:
@@ -108,7 +109,7 @@ class PdfReader:
                 text = ""   # одна битая страница не должна лишать всего конспекта
             pages.append([line.strip() for line in text.split("\n") if line.strip()])
             size += len(text)
-            if size > REF_MAX_CHARS * 1.2:   # больше всё равно не поместится
+            if size > self._max_chars * 1.2:   # больше всё равно не поместится
                 break
         return pages
 

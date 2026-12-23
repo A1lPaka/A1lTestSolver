@@ -11,7 +11,6 @@ from urllib.parse import unquote, urlparse
 
 from playwright.async_api import Browser, Page, async_playwright
 
-from ..config import PORT
 from .page_scripts import DESCRIPTION_JS
 
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # в обход прокси
@@ -79,7 +78,7 @@ async def _wait_loaded(page: Page, deadline: float) -> None:
 class Chrome:
     """Chrome с открытым портом управления. Здесь только вкладки, их содержимое читают другие."""
 
-    def __init__(self, port: int = PORT) -> None:
+    def __init__(self, port: int) -> None:
         self._port = port
         self.ws_url = ""   # адрес для подключения; известен после connect
 

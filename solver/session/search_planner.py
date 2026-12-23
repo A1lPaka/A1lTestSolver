@@ -1,8 +1,8 @@
 """Что искать в интернете и когда поиск обязателен."""
 import re
 
-from ..config import VERIFY_ALL_KNOWLEDGE
 from ..questions import Question, QuestionRules, QuestionType, StressQuestion, without_site_number
+from ..run.settings import Settings
 from ..sources import ReferenceLibrary
 from ..text import _REF_STOP, _stems
 from .subject import TestSubject
@@ -18,10 +18,12 @@ _NOT_CHECKED = (QuestionType.GRID, QuestionType.ORDER, QuestionType.MATCH_DRAG) 
 class SearchPlanner:
     """Решает, нужно ли проверить вопрос поиском, и составляет запрос."""
 
-    def __init__(self, subject: TestSubject, rules: QuestionRules, library: ReferenceLibrary) -> None:
+    def __init__(self, subject: TestSubject, rules: QuestionRules, library: ReferenceLibrary,
+                 settings: Settings) -> None:
         self._subject = subject
         self._rules = rules
         self._library = library
+        self._settings = settings
 
     def is_opinion(self, question: Question) -> bool:
         """Вопрос о самом проходящем (тесты-личности, опросы): «Какой твой любимый цвет?»."""
@@ -70,7 +72,8 @@ class SearchPlanner:
     def _is_risky(self, question: Question) -> bool:
         """Вопросы, где модель уверенно ошибается."""
         # любой вопрос на знание (кроме расчётов) сверяем с интернетом
-        if VERIFY_ALL_KNOWLEDGE and question.type not in _NOT_CHECKED and not self._rules.is_calculation(question):
+        if (self._settings.verify_all_knowledge and question.type not in _NOT_CHECKED
+                and not self._rules.is_calculation(question)):
             return True
         # варианты-картинки: модель выбирает по памяти и легко путает (Хрущёв ↔ Брежнев)
         if question.options_are_pictures or self._rules.asks_date(question):

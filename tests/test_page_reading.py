@@ -10,6 +10,7 @@ from solver.page import (
 )
 from solver.page.result import ScoreText
 from solver.questions import Question, QuestionRules
+from solver.run.settings import Settings
 
 
 def question(type_: str = "single", text: str = "Столица Франции?", **parts: Any) -> Question:
@@ -74,13 +75,13 @@ class TestReader:
 class TestWaiter:
     def test_waits_for_next_question_after_answer(self) -> None:
         tab = FakeTab(page(), page({"type": "single", "text": "Новый?", "options": options("да", "нет")}))
-        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False)
+        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
         waiter.answer_given()
         assert [q.text for q in asyncio.run(waiter.wait()).questions] == ["Новый?"]
 
     def test_does_not_wait_twice_on_same_page(self) -> None:
         tab = FakeTab(page())
-        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False)
+        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
         waiter.answer_given()
         asyncio.run(waiter.wait(timeout=0.1))
         reads = tab.reads
@@ -118,7 +119,7 @@ class TestDescriber:
     def test_final_button_waits_for_all_answers(self) -> None:
         q = question(options=options("Париж", "Рим"))
         snapshot = PageSnapshot([q], final_buttons=[PageButton("Сдать тест", "f")])
-        describer = PageDescriber(QuestionDescriber(QuestionRules()))
+        describer = PageDescriber(QuestionDescriber(QuestionRules()), Settings())
         waiting = PageView(snapshot, [q], [q], stuck_keys=set(), has_answers=False, is_literary=False)
         finished = PageView(snapshot, [], [], stuck_keys=set(), has_answers=True, is_literary=False)
         assert "«Сдать тест»: сначала ответь на все вопросы" in describer.describe(waiting)

@@ -5,11 +5,11 @@ import re
 import time
 
 from ..answers import Mouse
-from ..config import _FINAL_INSTRUCTION, AUTO_ADVANCE_WAIT
 from ..page import PageButton, PageSnapshot, QuestionReader, QuestionWaiter, TestPage
 from ..page_js import _CONTINUE_JS
 from ..page_phrases import NOT_CONTINUE_RE
 from ..questions import Question, QuestionType
+from ..run.settings import Settings
 from ..text import _norm
 from .answer_book import AnswerBook
 
@@ -23,12 +23,14 @@ _CHANGED_ITSELF = "Вопрос сменился сам (автопереход)
 class Navigator:
     """Ведёт по тесту от вопроса к вопросу. Финальную кнопку («Сдать тест») не нажимает никогда."""
 
-    def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, mouse: Mouse, book: AnswerBook) -> None:
+    def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, mouse: Mouse, book: AnswerBook,
+                 settings: Settings) -> None:
         self._tab = tab
         self._reader = reader
         self._waiter = waiter
         self._mouse = mouse
         self._book = book
+        self._settings = settings
         self._presses: dict[frozenset[str], int] = {}   # вид страницы → сколько раз на нём нажимали
         self._pressed_continue: set[str] = set()        # тексты уже нажатых необычных кнопок
 
@@ -81,7 +83,7 @@ class Navigator:
             return _CHANGED_ITSELF
         if self._book.unanswered(snapshot):
             return ""   # на странице есть ещё вопросы — сначала они
-        await asyncio.sleep(AUTO_ADVANCE_WAIT)
+        await asyncio.sleep(self._settings.auto_advance_wait)
         snapshot = await self._reader.read()
         if self._is_changed(question, before, snapshot):
             self._tab.has_moved_on = True
@@ -90,7 +92,7 @@ class Navigator:
             return await self._press_next(snapshot, snapshot.keys | {question.key})
         if snapshot.final_buttons:
             return (f"Все вопросы отвечены, видна финальная кнопка «{snapshot.final_buttons[0].text}» — "
-                    f"{_FINAL_INSTRUCTION}")
+                    f"{self._settings.final_instruction}")
         return ("Кнопки «Далее» нет. Если вопрос не сменится — возможно, вопросы ниже: прокрути страницу (scroll), "
                 "или нажми нужную кнопку через click.")
 
@@ -138,7 +140,7 @@ class Navigator:
             look = snapshot.keys | {"nav:" + button.text}
         if snapshot.final_buttons and not self._book.unanswered(snapshot):
             return (f"{self._report(pressed)}. Все вопросы отвечены, видна финальная кнопка "
-                    f"«{snapshot.final_buttons[0].text}» — {_FINAL_INSTRUCTION}")
+                    f"«{snapshot.final_buttons[0].text}» — {self._settings.final_instruction}")
         return f"{self._report(pressed)}, но новый вопрос не появился — посмотри на страницу."
 
     @staticmethod

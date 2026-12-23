@@ -3,8 +3,8 @@ import asyncio
 import time
 from collections.abc import Callable
 
-from ..config import NEXT_QUESTION_WAIT
 from ..questions import Question
+from ..run.settings import Settings
 from .reader import QuestionReader
 from .snapshot import PageSnapshot
 from .test_page import TestPage
@@ -19,10 +19,12 @@ class QuestionWaiter:
     """Сразу после ответа следующий вопрос может ещё дорисовываться (WebAsk) или появляться только
     при прокрутке. Ждёт его, чтобы модель не увидела пустую страницу и не завершила тест раньше времени."""
 
-    def __init__(self, tab: TestPage, reader: QuestionReader, is_answered: Callable[[Question], bool]) -> None:
+    def __init__(self, tab: TestPage, reader: QuestionReader, is_answered: Callable[[Question], bool],
+                 settings: Settings) -> None:
         self._tab = tab
         self._reader = reader
         self._is_answered = is_answered
+        self._timeout = settings.next_question_wait
         self._last_answer_at = _LONG_AGO
         self._waited_in_vain: tuple | None = None   # вид страницы, на котором уже ждали впустую
 
@@ -37,13 +39,14 @@ class QuestionWaiter:
         """Нажата кнопка перехода: страница может измениться, снова есть чего ждать."""
         self._waited_in_vain = None
 
-    async def wait(self, timeout: float = NEXT_QUESTION_WAIT, force: bool = False) -> PageSnapshot:
+    async def wait(self, timeout: float | None = None, force: bool = False) -> PageSnapshot:
         """Читает страницу и, если неотвеченных вопросов нет, ждёт их. force — ждать в любом случае."""
         snapshot = await self._reader.read()
         if not force and (self.seconds_since_answer > _FRESH_ANSWER or self._look(snapshot) == self._waited_in_vain):
             return snapshot
         start, scrolled = time.perf_counter(), 0
-        while time.perf_counter() < start + timeout and not self._has_unanswered(snapshot):
+        deadline = start + (self._timeout if timeout is None else timeout)
+        while time.perf_counter() < deadline and not self._has_unanswered(snapshot):
             await asyncio.sleep(0.4)
             if scrolled < _MAX_SCROLLS and time.perf_counter() - start > _SCROLL_EVERY * (scrolled + 1):
                 scrolled += 1

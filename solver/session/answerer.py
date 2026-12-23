@@ -8,9 +8,8 @@ from ..answers import AnswerError, AnswerWriter
 from ..page import QuestionReader, QuestionWaiter, TestPage
 from ..questions import OptionMatcher, Question
 from ..sources import WebSearch
-from ..state import LAST_ACTION
 from ..text import clean, short
-from .answer_book import AnswerBook
+from .answer_book import AnswerBook, AnswerRecord
 from .navigator import Navigator
 from .search_hints import SearchHints
 
@@ -48,13 +47,13 @@ class Answerer:
             self._tab.has_moved_on = True
             return ActionResult(extracted_content=f"В{number} пропущен: вопроса уже нет на странице (она сменилась).")
         error, values = await self._write_forgiving(number, question, values)
-        LAST_ACTION["failed"] = bool(error)
+        self._book.last_action_failed = bool(error)
         if error:
             return await self._handle_fail(number, question, values, error)
-        entry = self._record(number, question, values)
-        entry["nav"] = await self._navigator.go_on(question, before)
+        record = self._record(number, question, values)
+        record.after = await self._navigator.go_on(question, before)
         return ActionResult(
-            extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {entry['nav']}".strip(),
+            extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {record.after}".strip(),
             long_term_memory=f"Ответил на «{short(question.text, 60)}»: {_listed(values)}")
 
     # --- что хотела сказать модель ---
@@ -119,7 +118,7 @@ class Answerer:
         logging.info("🎯 В%d: 3 раза не удалось — поставил ближайший вариант «%s».", number, _listed(nearest))
         return True
 
-    def _record(self, number: int, question: Question, values: list[str]) -> dict:
+    def _record(self, number: int, question: Question, values: list[str]) -> AnswerRecord:
         was_searched = self._search.was_used
         self._search.answer_given()
         self._tab.test_frame = question.frame

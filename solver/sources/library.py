@@ -4,7 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from ..config import REF_MAX_CHARS, REF_PASSAGE_CHARS, REF_PASSAGES
+from ..run.settings import Settings
 from ..text import _stems
 
 _OVERLAP = 120       # столько символов повторяется в соседних отрывках: ответ не должен разрезаться между ними
@@ -27,7 +27,8 @@ class Passage:
 class ReferenceLibrary:
     """Хранит тексты и находит отрывки по словам вопроса (TF-IDF: редкое слово важнее частого)."""
 
-    def __init__(self) -> None:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
         self.sources: list[str] = []   # откуда взяты тексты
         self._passages: list[Passage] = []
         self._counts: dict[str, int] = {}   # основа слова → в скольких отрывках она есть
@@ -45,9 +46,9 @@ class ReferenceLibrary:
     def add(self, source: str, text: str) -> bool:
         """Добавляет текст. False — если это тот же текст, что уже есть (другая редакция того же произведения)."""
         text = re.sub(r"[ \t\r\f\v\u00a0]+", " ", html.unescape(text or "")).strip()
-        if len(text) < 300 or self._size >= REF_MAX_CHARS:
+        if len(text) < 300 or self._size >= self._settings.library_max_chars:
             return False
-        text = text[: REF_MAX_CHARS - self._size]
+        text = text[: self._settings.library_max_chars - self._size]
         pieces = [piece for piece in self._split(text) if not _JUNK_RE.search(piece)]   # лицензия, ссылки, навигация
         if not pieces or self._is_known(pieces):
             return False
@@ -57,12 +58,11 @@ class ReferenceLibrary:
             self._add_passage(piece)
         return True
 
-    @staticmethod
-    def _split(text: str) -> list[str]:
+    def _split(self, text: str) -> list[str]:
         """Делит текст на отрывки по границам предложений."""
         pieces, current = [], ""
         for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text):
-            if len(current) + len(sentence) > REF_PASSAGE_CHARS and current:
+            if len(current) + len(sentence) > self._settings.passage_chars and current:
                 pieces.append(current)
                 current = current[-_OVERLAP:]
             current = (current + " " + sentence).strip()
@@ -86,7 +86,7 @@ class ReferenceLibrary:
             self._counts[stem] = self._counts.get(stem, 0) + 1
 
     # --- найти отрывки ---
-    def find(self, question: str, extra: str = "", limit: int = REF_PASSAGES) -> list[str]:
+    def find(self, question: str, extra: str = "") -> list[str]:
         """Отрывки по вопросу, лучшие первыми. extra — слова вариантов, они весят вдвое меньше слов вопроса."""
         asked = set(_stems(question))
         offered = set(_stems(extra)) - asked
@@ -96,7 +96,7 @@ class ReferenceLibrary:
         scored = [(self._score(passage, asked, offered), passage) for passage in self._passages
                   if (passage.stems & (asked | offered) & rare) or len(passage.stems & asked) >= 3]
         scored.sort(key=lambda pair: -pair[0])
-        return self._pick(scored, limit)
+        return self._pick(scored, self._settings.passages_per_question)
 
     def _rare(self, asked: set[str], offered: set[str]) -> set[str]:
         """Опорные слова: отрывок берётся, только если в нём есть РЕДКИЕ слова из вопроса (не только «Герасим»).

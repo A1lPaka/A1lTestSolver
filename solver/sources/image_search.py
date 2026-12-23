@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from playwright.async_api import Browser, Page
 
-from ..config import IMAGE_SEARCH_TIMEOUT, IMAGE_SEARCH_URL
+from ..run.settings import Settings
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .page_scripts import IMAGE_RESULTS_JS
@@ -30,9 +30,12 @@ class ImageLabel:
 class ImageSearch:
     """Узнаёт, что на картинке, по её адресу в интернете."""
 
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
     async def find(self, browser: Browser, image_url: str) -> ImageLabel:
         tabs = await BackgroundTabs.create(browser)
-        tab_id = await tabs.open(IMAGE_SEARCH_URL.format(url=quote(image_url, safe="")))
+        tab_id = await tabs.open(self._settings.image_search_url.format(url=quote(image_url, safe="")))
         try:
             page = await tabs.page(tab_id)
             return ImageLabel() if page is None else await self._read(page)
@@ -42,7 +45,7 @@ class ImageSearch:
 
     async def _read(self, page: Page) -> ImageLabel:
         try:
-            await page.wait_for_selector(_RESULTS_SELECTOR, timeout=IMAGE_SEARCH_TIMEOUT * 600)
+            await page.wait_for_selector(_RESULTS_SELECTOR, timeout=self._settings.image_search_timeout * 600)
         except Exception:
             pass
         await asyncio.sleep(0.8)

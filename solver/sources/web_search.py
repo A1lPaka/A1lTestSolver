@@ -7,8 +7,8 @@ from urllib.parse import quote_plus, urlparse
 
 from playwright.async_api import Page
 
-from ..config import MAX_SEARCHES_PER_TEST, SEARCH_ENGINES, SEARCH_RESULT_CHARS
 from ..questions import SearchEvidence
+from ..run.settings import Settings
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .chrome import connected_browser
@@ -41,20 +41,21 @@ class _Findings:
 class WebSearch:
     """Ищет и считает поиски: их число ограничено на весь тест, а на один вопрос даётся один поиск."""
 
-    def __init__(self) -> None:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
         self._total = 0
         self.was_used = False   # после последнего ответа уже искали
 
     # --- лимиты ---
     @property
     def is_limit_reached(self) -> bool:
-        return self._total >= MAX_SEARCHES_PER_TEST
+        return self._total >= self._settings.max_searches
 
     def count(self, query: str) -> None:
         """Записывает начатый поиск."""
         self._total += 1
         self.was_used = True
-        logging.info("🔎 Поиск (%d/%d): %s", self._total, MAX_SEARCHES_PER_TEST, query)
+        logging.info("🔎 Поиск (%d/%d): %s", self._total, self._settings.max_searches, query)
 
     def answer_given(self) -> None:
         """Ответ дан — по следующему вопросу снова можно искать."""
@@ -77,7 +78,7 @@ class WebSearch:
 
     async def _ask_engines(self, tabs: BackgroundTabs, query: str, evidence: SearchEvidence | None) -> _Findings:
         findings = _Findings()
-        for engine, address, selector in SEARCH_ENGINES:
+        for engine, address, selector in self._settings.search_engines:
             tab_id, page = await self._open(tabs, address.format(q=quote_plus(query)), selector, 6)
             try:
                 text = await self._read_results(page, engine, query, selector) if page else ""
@@ -131,11 +132,11 @@ class WebSearch:
         except Exception:
             return []
 
-    @staticmethod
-    def _join(results: list[SearchResult]) -> SearchResult:
+    def _join(self, results: list[SearchResult]) -> SearchResult:
+        limit = self._settings.search_result_chars
         if len(results) == 1:
-            return SearchResult(results[0].engine, results[0].text[:SEARCH_RESULT_CHARS])
-        share = SEARCH_RESULT_CHARS * 3 // 5
+            return SearchResult(results[0].engine, results[0].text[:limit])
+        share = limit * 3 // 5
         return SearchResult(" + ".join(result.engine for result in results),
                             "\n".join(f"[{result.engine}] {result.text[:share]}" for result in results))
 
@@ -150,7 +151,7 @@ class WebSearch:
             return result
         logging.info("🔍 Глубокий поиск: в выдачах ответа нет — прочитал страницы (%s), нашёл абзацы по вопросу.", hosts)
         return SearchResult(result.engine + " + страницы",
-                            result.text[:SEARCH_RESULT_CHARS // 2] + "\n" + "\n".join(parts))
+                            result.text[:self._settings.search_result_chars // 2] + "\n" + "\n".join(parts))
 
     async def _read_site(self, tabs: BackgroundTabs, link: str, evidence: SearchEvidence) -> str:
         """Абзацы сайта про этот вопрос."""
