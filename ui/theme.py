@@ -30,12 +30,13 @@ class Win98Colors:
 @dataclass(frozen=True)
 class Win98Sizes:
     """Размеры в точках рисунка."""
-    line: int = 3                    # толщина линии рамки; под экран её подбирает screen_fit.py
+    line: int = 2                    # толщина линии рамки; под экран её подбирает screen_fit.py
     window_padding: int = 1          # от рамки окна до заголовка
     content_padding: int = 6         # от рамки окна до содержимого
     tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
     gap: int = 8                     # между соседними деталями
-    font: int = 11                   # 8 pt: на вид как системный шрифт Windows 11 (9 pt), у того буквы мельче
+    font: int = 13                   # стандартные 8 pt (11 точек), умноженные на 1,2
+    title_font: int = 17             # название: 11 точек, умноженные на 1,5; при 16 шрифт теряет жирность
     title_height: int = 28
     title_button_width: int = 30
     title_button_height: int = 26
@@ -75,13 +76,14 @@ class Win98Theme:
         """Для размеров, которых нет в Win98Sizes, например ширины одного окна: растут вместе с буквами."""
         return round(length * self.sizes.font / Win98Sizes().font)
 
-    def font(self, bold: bool = False) -> QFont:
+    def font(self, is_title: bool = False) -> QFont:
+        """Обычный шрифт или шрифт заголовка: он крупнее и жирный."""
         font = QFont(self.font_family)
-        font.setPixelSize(self.sizes.font)
-        font.setBold(bold)
+        font.setPixelSize(self.sizes.title_font if is_title else self.sizes.font)
+        font.setBold(is_title)
         font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
         font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
         return font
 
-    def text_width(self, text: str, bold: bool = False) -> int:
-        return QFontMetrics(self.font(bold)).horizontalAdvance(text)
+    def text_width(self, text: str) -> int:
+        return QFontMetrics(self.font()).horizontalAdvance(text)

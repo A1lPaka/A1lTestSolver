@@ -43,7 +43,7 @@ class TitleBar(PixelWidget):
             canvas.gradient(area, colors.idle_title_start, colors.idle_title_end)
         area.cut_right(2 * (self._minimize.preferred_size().width + self.theme.sizes.title_padding))
         canvas.text(area.shrink(self.theme.sizes.title_padding + 2, 0), self._text,
-                    colors.title_text if is_active else colors.idle_title_text, bold=True)
+                    colors.title_text if is_active else colors.idle_title_text, is_title=True)
 
     # --- перетаскивание ---
 

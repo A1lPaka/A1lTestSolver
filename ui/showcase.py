@@ -14,7 +14,7 @@ from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 300
+CONTENT_WIDTH = 385
 SAMPLE_SCREENS = {    # название: короткая сторона экрана и высота системных букв
     "1366x768": (768, 12),
     "Full HD": (1080, 12),

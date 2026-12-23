@@ -116,7 +116,7 @@ def test_check_box_toggles(window):
 
 def test_list_selects_clicked_row(window):
     box = shown(ListBox(window, ["один", "два", "три"]), height=90)
-    click(box, 10, 6 + 18 + 3)
+    click(box, 10, 4 + 18 + 3)
     assert box.current == 1
 
 
@@ -158,7 +158,7 @@ def test_scroll_bar_thumb_drag(window):
 # --- остальное ---
 
 @pytest.mark.parametrize("side, text, zoom, line, font", [
-    (768, 12, 1, 1, 11), (1080, 12, 1, 2, 11), (1440, 12, 1, 3, 11), (2160, 18, 1, 4, 16), (2160, 24, 2, 2, 11),
+    (768, 12, 1, 1, 13), (1080, 12, 1, 2, 13), (1440, 12, 1, 2, 13), (2160, 18, 1, 4, 20), (2160, 24, 2, 2, 13),
 ])
 def test_look_follows_screen(side, text, zoom, line, font):
     theme = fit_theme(Win98Theme(), side, text)

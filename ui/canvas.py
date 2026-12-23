@@ -76,9 +76,9 @@ class Canvas:
     # --- текст и картинки ---
 
     def text(self, area: Area, text: str, color: str,
-             align: TextAlign = TextAlign.LEFT, bold: bool = False) -> None:
+             align: TextAlign = TextAlign.LEFT, is_title: bool = False) -> None:
         """Одна строка, по высоте посередине. Не помещается — в конце ставится многоточие."""
-        font = self._theme.font(bold)
+        font = self._theme.font(is_title)
         metrics = QFontMetrics(font)
         shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, area.width)
         shift = (area.width - metrics.horizontalAdvance(shown)) // 2 if align is TextAlign.CENTER else 0
