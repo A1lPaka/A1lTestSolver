@@ -3,6 +3,7 @@
 Размеры указаны в точках рисунка. При обычном масштабе Windows одна точка — это 2x2 пикселя экрана,
 при большем масштабе точка крупнее: её размер подбирает screen_fit.py.
 """
+import math
 from dataclasses import dataclass, field
 
 from ui.bitmap_font import BitmapFont, load_font
@@ -65,18 +66,22 @@ class Win98Sizes:
 class Win98Theme:
     """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
     zoom: int = 2
-    font_file: str = "smaller.fon"    # Small Fonts с русскими буквами, лежит в папке шрифтов Windows
-    font_points: int = 7              # в файле есть 2-7; для 7 часть букв перерисована, см. font_fixes.py
+    font_file: str = "sserifer.fon"    # MS Sans Serif: им писала окна Windows 98. Лежит в папке шрифтов Windows
+    font_points: int = 8               # в файле есть 8, 10, 12, 14, 18 и 24
+    font_dot: float = 0.75             # точка буквы по сравнению с точкой рамки: 1,5 пикселя вместо 2
+    title_file: str = "smaller.fon"    # Small Fonts: название рисуется такими же точками, как рамки
+    title_points: int = 7              # в файле есть 2-7
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
     @property
     def font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points)
+        return load_font(self.font_file, self.font_points, dot=self.zoom * self.font_dot)
 
     @property
     def title_font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points, thick=True)
+        return load_font(self.title_file, self.title_points, dot=self.zoom, thick=True)
 
     def text_width(self, text: str) -> int:
-        return self.font.width(text)
+        """Сколько точек рисунка займёт обычный текст, с округлением вверх."""
+        return math.ceil(self.font.width(text) / self.zoom)

@@ -201,7 +201,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | Класс | За что отвечает | Файл |
 |---|---|---|
 | `Win98Theme` | весь вид: цвета, размеры, шрифт, увеличение точки | `theme.py` |
-| `BitmapFont` | точечный шрифт из файла Windows, несколько букв перерисованы | `bitmap_font.py`, `font_fixes.py` |
+| `BitmapFont` | точечный шрифт из файла Windows | `bitmap_font.py` |
 | `fit_to_screen()` | размер точки под масштаб Windows | `screen_fit.py` |
 | `Area` | движок расстановки: от свободного места отрезают куски под детали | `area.py` |
 | `Canvas` | рисует рамки, текст и значки | `canvas.py` |

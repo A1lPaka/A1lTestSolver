@@ -10,7 +10,6 @@ from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
 from ui.bitmap_font import load_font
-from ui.font_fixes import REDRAWN
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
@@ -77,25 +76,25 @@ def test_rows_follow_shares():
 # --- точечный шрифт ---
 
 def test_font_knows_russian_letters():
-    font = load_font("smaller.fon", 7)
+    font = load_font("sserifer.fon", 8)
     assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
     assert len(font.rows("Жук")[0]) == font.width("Жук")
 
 
-def test_redrawn_letters_fit_the_font():
-    font = load_font("smaller.fon", 7)
-    for letter, rows in REDRAWN.items():
-        assert len(rows) == font.height and len({len(row) for row in rows}) == 1
-        assert font.rows(letter) == rows
+def test_letter_dots_go_one_two():
+    small, middle = load_font("sserifer.fon", 8), load_font("sserifer.fon", 8, dot=1.5)
+    row, wide = small.rows("Ш")[5], middle.rows("Ш")[7]    # пятая точка сверху начинается с седьмого пикселя
+    assert wide == "".join(dot * (1 + x % 2) for x, dot in enumerate(row))
+    assert len(middle.rows("Ш")) == middle.height
 
 
 def test_font_survives_unknown_letter():
-    font = load_font("smaller.fon", 7)
+    font = load_font("sserifer.fon", 8)
     assert font.rows("\N{GRINNING FACE}") == font.rows("?")
 
 
 def test_font_shortens_long_text():
-    font = load_font("smaller.fon", 7)
+    font = load_font("sserifer.fon", 8)
     short = font.shorten("Очень длинное название вкладки", 60)
     assert short.endswith("...") and font.width(short) <= 60
 
