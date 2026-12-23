@@ -1,4 +1,4 @@
-"""Шрифт обычного текста: MS W98 UI, буквы Windows 98 в современном файле .ttf.
+"""Шрифт MS W98 UI, который лежит в самой программе: буквы Windows 98 в современном файле .ttf.
 
 Нарисован так же, как на сайте авторов: со сглаживанием, без него линии выходят разной толщины.
 Авторы шрифта — в tests/pages/IMAGE_CREDITS.md.
@@ -20,10 +20,11 @@ LETTER_SPACING = 0.02        # промежуток между буквами, �
 class SmoothFont(TextFont):
     """Гладкий шрифт из файла в папке fonts."""
 
-    def __init__(self, family: str, size: float) -> None:
+    def __init__(self, family: str, size: float, is_bold: bool = False) -> None:
         """size — размер в пикселях, можно дробный."""
         self._family = family
         self._size = size
+        self._is_bold = is_bold
         ruler = self._ruler()
         self._metrics = QFontMetricsF(self._font_for(ruler), ruler)
         self._baseline = round(self._metrics.ascent()) + 1     # строка, на которой стоят буквы
@@ -42,6 +43,7 @@ class SmoothFont(TextFont):
         """Дробный размер Qt принимает только в пунктах, а сколько в пункте пикселей, зависит от монитора."""
         font = QFont(self._family)
         font.setPointSizeF(self._size * POINTS_PER_INCH / device.logicalDpiY())
+        font.setBold(self._is_bold)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, self._size * LETTER_SPACING)
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
@@ -57,9 +59,9 @@ class SmoothFont(TextFont):
 
 
 @lru_cache
-def load_smooth_font(file_name: str, size: float) -> SmoothFont:
+def load_smooth_font(file_name: str, size: float, is_bold: bool = False) -> SmoothFont:
     """Шрифт нужного размера из папки fonts. Прочитанное запоминается."""
-    return SmoothFont(_family(file_name), size)
+    return SmoothFont(_family(file_name), size, is_bold)
 
 
 @lru_cache

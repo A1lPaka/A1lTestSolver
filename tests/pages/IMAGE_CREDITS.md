@@ -15,7 +15,7 @@
 
 # Авторы шрифта
 
-Шрифт текста в окне программы: `ui/fonts/MSW98UI-Regular.ttf`, [MS W98 UI](https://martyr.shop/fonts/ms-w98-ui/) ([исходный репозиторий](https://github.com/MARTYR-X-LTD/ms-w98-ui)).
+Шрифт в окне программы: `ui/fonts/MSW98UI-Regular.ttf` и `MSW98UI-Bold.ttf`, [MS W98 UI](https://martyr.shop/fonts/ms-w98-ui/) ([исходный репозиторий](https://github.com/MARTYR-X-LTD/ms-w98-ui)).
 
 | Кто | Что сделал |
 |---|---|
@@ -23,4 +23,4 @@
 | [Lev Leontev](https://stackoverflow.com/users/6120487/lev-leontev) | [перевёл его](https://stackoverflow.com/a/54023769) в современный формат |
 | [martyr—](https://martyr.shop) | исправил буквы и размеры, выпустил MS W98 UI |
 
-Лицензия: авторы пишут, что выпуск бесплатный, отдельного файла лицензии нет. Файл шрифта не изменён.
+Лицензия: авторы пишут, что выпуск бесплатный, отдельного файла лицензии нет. Файлы шрифта не изменены.

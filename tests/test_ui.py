@@ -13,6 +13,7 @@ from ui.area import Area
 from ui.bitmap_font import load_font
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
+from ui.smooth_font import SmoothFont
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
 from ui.window import Win98Window
@@ -122,6 +123,12 @@ def test_text_font_grows_with_window(application):
     small, big = Win98Theme(zoom=2).font, Win98Theme(zoom=4).font
     assert big.capital_height == pytest.approx(small.capital_height * 2, abs=1)
     assert big.width("Конспект") == pytest.approx(small.width("Конспект") * 2, rel=0.05)    # буквы идут по целым пикселям
+
+
+def test_window_opens_without_windows_font(application):
+    window = ShowcaseWindow(Win98Theme(title_file="no_such_file.fon"))
+    assert isinstance(window.theme.title_font, SmoothFont)
+    assert not window.grab().isNull()
 
 
 def test_font_shortens_long_text(application):
