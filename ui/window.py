@@ -1,13 +1,11 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
-from dataclasses import replace
-
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QShowEvent
 
-from ui.application import screen_zoom
 from ui.area import Area, Size
 from ui.canvas import Canvas
 from ui.pixel_widget import PixelWidget
+from ui.screen_fit import fit_to_screen
 from ui.theme import Win98Theme
 from ui.widgets.title_bar import TitleBar
 
@@ -37,7 +35,7 @@ class Win98Window(PixelWidget):
         """Расставляет детали. area — место внутри полей."""
 
     def padding(self) -> int:
-        """Отступ от края окна до содержимого."""
+        """Отступ от рамки окна до содержимого."""
         return self.theme.sizes.content_padding
 
     # --- размеры ---
@@ -46,8 +44,8 @@ class Win98Window(PixelWidget):
         sizes = self.theme.sizes
         content = self.content_size()
         edge = sizes.border + sizes.window_padding
-        return Size(content.width + 2 * self.padding(),
-                    edge + sizes.title_height + content.height + 2 * self.padding())
+        return Size(content.width + 2 * (sizes.border + self.padding()),
+                    edge + sizes.title_height + content.height + 2 * self.padding() + sizes.border)
 
     def fit_to_content(self) -> None:
         """Подгоняет окно под содержимое. Вызвать, когда все детали созданы."""
@@ -59,10 +57,10 @@ class Win98Window(PixelWidget):
         self.fit_to_content()
 
     def _fit_to_screen(self) -> None:
-        """Окно перетащили на другой монитор: увеличение подбирается заново."""
+        """Окно перетащили на другой монитор: увеличение и рамки подбираются заново."""
         if self.screen() is not self._zoomed_for:
             self._zoomed_for = self.screen()
-            self.apply_theme(replace(self.theme, zoom=screen_zoom(self.screen().size())))
+            self.apply_theme(fit_to_screen(self.theme, self.screen().size()))
 
     # --- вид ---
 
@@ -70,8 +68,9 @@ class Win98Window(PixelWidget):
         sizes = self.theme.sizes
         edge = sizes.border + sizes.window_padding
         self._title_bar.place(area.shrink(edge).cut_top(sizes.title_height))
-        area.cut_top(edge + sizes.title_height)
-        self.arrange_content(area.shrink(self.padding()))
+        inside = area.shrink(sizes.border)
+        inside.cut_top(sizes.window_padding + sizes.title_height)
+        self.arrange_content(inside.shrink(self.padding()))
 
     def draw(self, canvas: Canvas) -> None:
         canvas.raised(self.cells)

@@ -8,8 +8,8 @@ from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from ui.application import screen_zoom
 from ui.area import Area
+from ui.screen_fit import find_fit
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
@@ -157,11 +157,13 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("width, height, zoom", [
-    (1366, 768, 1), (1920, 1080, 2), (2560, 1440, 2), (3440, 1440, 2), (3840, 2160, 3), (1080, 1920, 2),
+@pytest.mark.parametrize("width, height, zoom, line_pixels", [
+    (1366, 768, 1, 1), (1920, 1080, 2, 2), (2560, 1440, 2, 4), (3440, 1440, 2, 4), (3840, 2160, 4, 8),
+    (1440, 2560, 2, 4),
 ])
-def test_zoom_follows_monitor(width, height, zoom):
-    assert screen_zoom(QSize(width, height)) == zoom
+def test_look_follows_monitor(width, height, zoom, line_pixels):
+    fit = find_fit(QSize(width, height))
+    assert (fit.zoom, fit.line_pixels) == (zoom, line_pixels)
 
 
 def test_progress_stays_in_limits(window):

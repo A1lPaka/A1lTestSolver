@@ -31,10 +31,10 @@ class Win98Colors:
 @dataclass(frozen=True)
 class Win98Sizes:
     """Размеры в точках рисунка."""
-    line: int = 2                    # толщина одной линии рамки, в настоящей Windows 98 — 1
+    line: int = 2                    # толщина линии рамки; под экран её подбирает screen_fit.py
     window_padding: int = 1          # от рамки окна до заголовка
-    content_padding: int = 8         # от края окна до содержимого
-    tight_padding: int = 6           # то же в начальном окне, где только одна кнопка
+    content_padding: int = 4         # от рамки окна до содержимого
+    tight_padding: int = 2           # то же в начальном окне, где только одна кнопка
     gap: int = 4                     # между соседними деталями
     font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
     title_height: int = 20
