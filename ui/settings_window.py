@@ -52,7 +52,7 @@ class SettingsWindow(Win98Window):
         self._persona_list = ListBox(self, [mode.value for mode in MODES], rows=len(MODES))
         self._persona_list.select(MODES.index(persona.mode))
         self._persona_list.selected.connect(self._change_persona)
-        self._character = TextField(self, persona.character, hint="Например: пират на пенсии")
+        self._character = TextField(self, persona.character, hint="Пусто — обычная личность ИИ")
         self._character.edited.connect(self._change_persona)
 
     # --- что выбрано ---
@@ -115,6 +115,7 @@ class SettingsWindow(Win98Window):
         self.remembered_changed.emit()
 
     def _change_persona(self) -> None:
+        """Образ описывают в поле, поэтому без образа оно неактивно."""
         self._refresh_buttons()
         self.remembered_changed.emit()
 
@@ -129,8 +130,8 @@ class SettingsWindow(Win98Window):
         self._choose_notes()    # вкладку выбрали тестом — галочка с неё снимается
 
     def _refresh_buttons(self) -> None:
-        self._character.setEnabled(self.persona.mode is PersonaMode.CHARACTER)
-        self._start.setEnabled(bool(self._test_id) and self._model in self._models and self.persona.is_ready)
+        self._character.setEnabled(self.persona.mode is PersonaMode.ON)
+        self._start.setEnabled(bool(self._test_id) and self._model in self._models)
 
     # --- расстановка ---
 

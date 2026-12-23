@@ -100,16 +100,16 @@ def test_model_survives_silent_ollama(window):
     assert start_button(window).isEnabled() and window.choice.model == MODEL
 
 
-def test_character_needs_description(window):
+def test_character_is_optional(window):
     tests, _, _, modes = lists(window)
     edit = window.findChild(QLineEdit)
     click_row(tests, 0)
     assert not edit.isEnabled()
-    click_row(modes, 2)
-    assert edit.isEnabled() and not start_button(window).isEnabled()
+    click_row(modes, 1)
+    assert edit.isEnabled() and start_button(window).isEnabled()
+    assert window.persona == Persona(PersonaMode.ON, "")
     QTest.keyClicks(edit, "pirate")
-    assert start_button(window).isEnabled()
-    assert window.persona == Persona(PersonaMode.CHARACTER, "pirate")
+    assert window.choice.persona == Persona(PersonaMode.ON, "pirate")
 
 
 def test_check_list_by_keyboard(window):
@@ -124,7 +124,7 @@ def test_check_list_by_keyboard(window):
 def test_choice_file(tmp_path):
     file = ChoiceFile(tmp_path / "choice.json", MODEL)
     assert file.load() == SavedChoice(MODEL)
-    choice = SavedChoice("другая:4b", Persona(PersonaMode.CHARACTER, "кот"))
+    choice = SavedChoice("другая:4b", Persona(PersonaMode.ON, "кот"))
     file.save(choice)
     assert file.load() == choice
 
@@ -202,7 +202,7 @@ def test_missing_chrome_can_be_retried(program, launcher):
 def test_persona_is_remembered(program):
     program.show_tabs(TABS)
     click_row(lists(program._settings)[3], 1)
-    assert program._choice_file.load().persona.mode is PersonaMode.OWN
+    assert program._choice_file.load().persona.mode is PersonaMode.ON
 
 
 # --- наблюдатель ---

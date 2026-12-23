@@ -5,20 +5,14 @@ from enum import Enum
 
 class PersonaMode(Enum):
     """Режим «в образе»: как отвечать на вопросы о себе."""
-    OFF = "Выключен"
-    OWN = "Своя личность"
-    CHARACTER = "Свой персонаж"
+    OFF = "Без образа"
+    ON = "С образом"
 
 
 @dataclass(frozen=True)
 class Persona:
     mode: PersonaMode = PersonaMode.OFF
-    character: str = ""    # описание персонажа; хранится, даже когда выбран другой режим
-
-    @property
-    def is_ready(self) -> bool:
-        """Персонажа без описания быть не может."""
-        return self.mode is not PersonaMode.CHARACTER or bool(self.character.strip())
+    character: str = ""    # кем быть; пусто — личность самой модели. Хранится, даже когда режим выключен
 
 
 @dataclass(frozen=True)
