@@ -1,0 +1,169 @@
+"""Ход теста без браузера: память об ответах, номера вопросов, поиск, кнопки и неудачные ответы."""
+import asyncio
+from typing import Any
+
+import pytest
+
+from solver.answers import WRITER_CLASSES, AnswerError
+from solver.notes import Reference
+from solver.page import PageButton, PageSnapshot, TestPage
+from solver.questions import Question, QuestionRules, QuestionType
+from solver.session.answer_book import AnswerBook
+from solver.session.answerer import Answerer
+from solver.session.navigator import Navigator
+from solver.session.numbering import find_by_number
+from solver.session.search_hints import SearchHints
+from solver.session.search_planner import SearchPlanner
+from solver.session.subject import TestSubject
+
+
+def choice(text: str, *options: str) -> Question:
+    question = Question.from_page({"type": "single", "text": text,
+                                   "options": [{"id": f"o{i}", "text": option} for i, option in enumerate(options)]})
+    question.key = question.make_key()
+    return question
+
+
+def test_every_question_type_has_one_writer() -> None:
+    types = [question_type for writer in WRITER_CLASSES for question_type in writer.types]
+    assert sorted(types, key=lambda t: t.value) == sorted(QuestionType, key=lambda t: t.value)
+
+
+class TestAnswerBook:
+    def test_failed_question_is_not_answered(self) -> None:
+        book, question = AnswerBook(), choice("Столица?", "Рим", "Осло")
+        question.is_answered = True   # часть галочек встала, и на странице вопрос выглядит отвеченным
+        assert [book.add_fail(question) for _ in range(3)] == [False, False, True]
+        assert not book.is_answered(question)
+        book.add_answer(question, ["Рим"], was_searched=False)
+        assert book.is_answered(question)
+
+    def test_skipped_question_returns_if_site_does_not_let_go(self) -> None:
+        book, question = AnswerBook(), choice("Столица?", "Рим", "Осло")
+        snapshot = PageSnapshot([question])
+        book.skip(question)
+        book.return_skipped(snapshot)
+        assert book.is_answered(question)       # на первый раз даём странице уйти дальше
+        book.return_skipped(snapshot)
+        assert not book.is_answered(question) and question.key in book.stuck
+
+    def test_leaving_is_refused_twice(self) -> None:
+        book, question = AnswerBook(), choice("Столица?", "Рим")
+        assert [book.may_leave(question) for _ in range(3)] == [False, False, True]
+
+    def test_unseen_question_number(self) -> None:
+        book, question = AnswerBook(), choice("Столица?", "Рим")
+        question.site_number = "3"
+        book.add_answer(question, ["Рим"], was_searched=False)
+        assert book.unseen_number(PageSnapshot(counter="4")) == "4"
+        assert book.unseen_number(PageSnapshot(counter="3")) == ""
+
+
+class TestNumbering:
+    def test_number_from_site(self) -> None:
+        questions = [choice("12. Столица Италии?", "Рим"), choice("13. Столица Норвегии?", "Осло")]
+        assert [find_by_number(questions, n) for n in (2, 13, 40)] == [2, 2, None]
+
+    def test_answer_to_next_question_is_rejected(self) -> None:
+        questions = [choice("Столица Италии?", "Рим", "Осло")]
+        assert find_by_number(questions, 5, ["Рим"]) == 1
+        assert find_by_number(questions, 5, ["фотосинтез"]) is None
+
+
+class TestSearchPlanner:
+    @staticmethod
+    def planner(**subject: Any) -> SearchPlanner:
+        return SearchPlanner(TestSubject(**subject), QuestionRules(), Reference())
+
+    def test_topic_helps_only_short_question(self) -> None:
+        planner = self.planner(topic="Химия оксиды")
+        assert planner.query(choice("3. Какой амфотерный?", "ZnO", "CaO")) == "Химия оксиды Какой амфотерный? ZnO CaO"
+        assert planner.query(choice("Когда архиепископ Варлаам умер?", "1500")).startswith("Когда")
+
+    def test_opinion_and_calculation_are_not_searched(self) -> None:
+        assert self.planner(is_opinion=True).required_query(choice("Любимый цвет?", "красный", "синий")) is None
+        assert self.planner().required_query(choice("Сколько будет 12 + 30?", "42", "43")) is None
+
+    def test_stress_has_own_query(self) -> None:
+        assert self.planner().required_query(choice("Где верно ударение?", "квАртал", "квартАл")) == "ударение в слове квартал"
+
+
+def test_search_confirms_stress() -> None:
+    hints, question = SearchHints(QuestionRules()), choice("Где верно ударение?", "квАртал", "квартАл")
+    assert "«квартАл»" in hints.read([question], "Правильно: кварта́л, ударение на второй слог")
+    assert hints.confirmed_stress(question) == "квартАл"
+
+
+class FakeReader:
+    """Вместо чтения страницы: отдаёт снимки по очереди, последний повторяет."""
+
+    def __init__(self, *snapshots: PageSnapshot) -> None:
+        self._snapshots = list(snapshots)
+
+    async def read(self) -> PageSnapshot:
+        return self._snapshots.pop(0) if len(self._snapshots) > 1 else self._snapshots[0]
+
+
+class FakeWaiter:
+    def button_pressed(self) -> None:
+        pass
+
+    def answer_given(self) -> None:
+        pass
+
+
+class FakeMouse:
+    def __init__(self) -> None:
+        self.clicked: list[str] = []
+
+    async def click(self, frame: Any, element_id: str) -> str:
+        self.clicked.append(element_id)
+        return ""
+
+
+def test_navigator_never_presses_final_button() -> None:
+    question = choice("Столица?", "Рим")
+    question.is_answered = True
+    last = PageSnapshot([question], final_buttons=[PageButton("Сдать тест", "final")])
+    mouse, book = FakeMouse(), AnswerBook()
+    navigator = Navigator(TestPage(), FakeReader(last), FakeWaiter(), mouse, book)
+    assert "видна финальная кнопка «Сдать тест»" in asyncio.run(navigator.go_on(question, last))
+    assert not mouse.clicked
+
+
+class FakeWriter:
+    """Принимает только перечисленные варианты."""
+    types = (QuestionType.SINGLE,)
+
+    def __init__(self, *accepted: str) -> None:
+        self._accepted = accepted
+
+    async def write(self, question: Question, values: list[str]) -> None:
+        if values[0] not in self._accepted:
+            raise AnswerError(f"Вариант «{values[0]}» не найден.")
+
+
+class FakeNavigator:
+    async def go_on(self, question: Question, before: PageSnapshot) -> str:
+        return ""
+
+
+class TestAnswerer:
+    @staticmethod
+    def answerer(question: Question, book: AnswerBook, *accepted: str) -> Answerer:
+        return Answerer(TestPage(), FakeReader(PageSnapshot([question])), FakeWaiter(), [FakeWriter(*accepted)],
+                        FakeNavigator(), book, SearchHints(QuestionRules()))
+
+    @pytest.mark.parametrize("value", ["Аполлона", "Аполона", "]}**Аполлона**"])
+    def test_forgives_typo_and_broken_json(self, value: str) -> None:
+        question, book = choice("Чей храм?", "Аполлона", "Зевса"), AnswerBook()
+        accepted = ("Аполлона", "**Аполлона")
+        result = asyncio.run(self.answerer(question, book, *accepted).answer(1, question, [value]))
+        assert not result.error and question.key in book.answers
+
+    def test_gives_up_after_three_fails(self) -> None:
+        question, book = choice("Чей храм?", "Аполлона", "Зевса"), AnswerBook()
+        answerer = self.answerer(question, book)
+        errors = [asyncio.run(answerer.answer(1, question, ["чепуха"])).error for _ in range(3)]
+        assert "НЕ поставлен" in errors[0] and "пропустил этот вопрос" in errors[2]
+        assert book.is_answered(question) and question.key not in book.answers

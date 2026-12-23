@@ -1,0 +1,74 @@
+"""Конец теста: можно ли его заканчивать."""
+import logging
+
+from ..page import PageSnapshot, ProgressCounter, QuestionWaiter, ResultReader, TestPage
+from .answer_book import AnswerBook
+from .navigator import Navigator
+
+_EMPTY_STEPS = 3   # столько шагов подряд нет ни вопросов, ни кнопок — тест закончен
+
+
+class FinishGuard:
+    """Не даёт модели закончить раньше времени и замечает, что тест уже закончен."""
+
+    def __init__(self, tab: TestPage, waiter: QuestionWaiter, result: ResultReader, navigator: Navigator,
+                 book: AnswerBook) -> None:
+        self._tab = tab
+        self._waiter = waiter
+        self._result = result
+        self._navigator = navigator
+        self._book = book
+        self._progress = ProgressCounter(tab)
+        self._empty_steps = 0
+        self._counter_refusals = 0   # сколько раз отказали из-за счётчика «7 из 10»
+        self._unseen_refusals = 0    # сколько раз отказали из-за нераспознанного вопроса
+
+    async def look_at_counter(self) -> None:
+        """Запоминает счётчик на этом шаге: в конце теста его на странице может уже не быть."""
+        await self._progress.update()
+
+    async def is_over(self, snapshot: PageSnapshot) -> bool:
+        """На экране результат, или страница пуста уже несколько шагов подряд. Вызывать один раз за шаг."""
+        everything_answered = bool(self._book.answers) and not self._book.unanswered(snapshot)
+        if everything_answered:   # возможно, на экране итог: запоминаем его сразу
+            await self._result.notice_score()
+        self._count_empty_step(snapshot)
+        return everything_answered and (self._empty_steps >= _EMPTY_STEPS or await self._result.is_result_page())
+
+    def _count_empty_step(self, snapshot: PageSnapshot) -> None:
+        is_empty = bool(self._book.answers) and not (
+            snapshot.questions or snapshot.final_buttons or snapshot.active_next_buttons)
+        self._empty_steps = self._empty_steps + 1 if is_empty else 0
+        if self._empty_steps == _EMPTY_STEPS:
+            logging.info("Вопросов и кнопок нет уже 3 шага подряд — считаю тест законченным.")
+
+    async def refusal(self) -> str | None:
+        """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
+        await self._tab.close_popups()
+        snapshot = await self._waiter.wait(timeout=8, force=True)
+        left = len(self._book.unanswered(snapshot))
+        if not left and self._book.unseen_number(snapshot) and self._unseen_refusals < 3:
+            self._unseen_refusals += 1
+            return (f"на экране вопрос {self._book.unseen_number(snapshot)}, на него ещё не отвечали, а скрипт его не "
+                    "распознал. Сделай screenshot и ответь через click / input / drag_and_drop, потом нажми «Ответить»")
+        if not left and await self._navigator.press_continue():
+            snapshot = await self._waiter.wait(timeout=8, force=True)
+            left = len(self._book.unanswered(snapshot))
+        if left:
+            return f"на странице есть неотвеченные вопросы ({left}) — ответь на них"
+        return await self._counter_refusal(snapshot)
+
+    async def _counter_refusal(self, snapshot: PageSnapshot) -> str | None:
+        """Вопросов не осталось, но счётчик на странице говорит, что тест не кончился."""
+        await self._result.wait_counting()
+        is_result = await self._result.is_result_page()
+        if is_result:
+            await self._result.notice_score()
+        if snapshot.final_buttons or self._empty_steps >= _EMPTY_STEPS or is_result:
+            return None   # видна финальная кнопка или уже страница результата — счётчик («7 из 10» в разборе) не важен
+        progress = await self._progress.update()
+        if not progress or progress[0] >= progress[1] or self._counter_refusals >= 2:
+            return None
+        self._counter_refusals += 1
+        return (f"по счётчику на странице это вопрос {progress[0]} из {progress[1]}. Если есть кнопка перехода "
+                "дальше (Далее / Продолжить / Следующий) — нажми её через click, иначе wait")

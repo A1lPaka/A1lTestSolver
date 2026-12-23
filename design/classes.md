@@ -68,30 +68,37 @@ flowchart TD
 | `PageDescriber`, `PageView` | собирает весь блок «ВОПРОСЫ НА СТРАНИЦЕ» | `describer.py` |
 | `ResultReader`, `ScoreText` | узнаёт страницу результата и находит в тексте балл | `result.py` |
 
-### Ход теста (этап 5.4)
+### Ход теста: `solver/session/` (этап 5.4, готово)
 
-| Класс | Что делает | Откуда |
+| Класс | Что делает | Файл |
 |---|---|---|
-| `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `_press_nav`, `press_continue` |
-| `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_check` |
-| `TestSession` | бригадир: помнит, что отвечено и пропущено, и зовёт остальных | всё остальное от `QuizDriver` |
+| `TestSession` | бригадир: решает, чья очередь, и зовёт остальных | `session.py` |
+| `TestSubject` | о чём тест: тема, произведение, опрос ли это | `subject.py` |
+| `AnswerBook` | память: что отвечено, что не получилось, что пропущено | `answer_book.py` |
+| `Answerer` | один ответ модели: прощает опечатки, ставит, записывает | `answerer.py` |
+| `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `navigator.py` |
+| `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_guard.py` |
+| `SearchPlanner` | нужен ли поиск по вопросу и какой запрос | `search_planner.py` |
+| `SearchHints` | какой вариант подтверждает выдача поиска | `search_hints.py` |
 
-### Ответы: `solver/answers/` (этап 5.4)
+`SearchPlanner`, `SearchHints`, `AnswerBook`, `Answerer` и `TestSubject` добавлены к первому плану: без них `TestSession` остался бы слишком большим.
 
-Общий класс `AnswerWriter` с методом `write(вопрос, значения)`. На каждый способ ответа свой наследник:
+### Ответы: `solver/answers/` (этап 5.4, готово)
 
-| Класс | Вид вопроса | Откуда |
+Общий класс `AnswerWriter` с методом `write(вопрос, значения)`. Не вышло — он сообщает об этом ошибкой `AnswerError`, её текст читает модель. На каждый способ ответа свой наследник:
+
+| Класс | Вид вопроса | Файл |
 |---|---|---|
-| `SingleChoiceWriter` | один вариант | `_do_single` |
-| `MultiChoiceWriter` | несколько вариантов | `_do_multi` |
-| `TextWriter` | ввод текста и ползунок | `_do_text`, `_set_slider` |
-| `DropdownWriter` | выпадающие списки, обычные и самодельные | `_do_rows`, `_choose_*` |
-| `GridWriter` | таблица | `_do_grid` |
-| `OrderWriter` | расставить по порядку | `_do_order` |
-| `PairClickWriter` | соединить пары кликами | `_do_pairs` |
-| `CardDragWriter` | перетащить карточки на места | `_do_match_drag` |
+| `SingleChoiceWriter` | один вариант | `choice.py` |
+| `MultiChoiceWriter` | несколько вариантов | `choice.py` |
+| `GridWriter` | таблица | `choice.py` |
+| `TextWriter` | ввод текста и ползунок | `text.py` |
+| `DropdownWriter` | выпадающие списки, обычные и самодельные | `dropdown.py` |
+| `OrderWriter` | расставить по порядку | `order.py` |
+| `PairClickWriter` | соединить пары кликами | `pairs.py` |
+| `CardDragWriter` | перетащить карточки на места | `cards.py` |
 
-Сама мышь — отдельный класс `Mouse` (клик и перетаскивание): им пользуются несколько наследников.
+Сама мышь — отдельный класс `Mouse` (клик и перетаскивание): им пользуются почти все наследники и `Navigator`.
 
 ### Источники: `solver/sources/` (этап 5.5)
 
@@ -138,7 +145,7 @@ flowchart TD
 | `DRIVER` | `TestSession`, его создаёт `TestRun` и передаёт действиям и модели |
 | `REF`, `REF_WORK` | `ReferenceLibrary` и `TestTitle` |
 | `SEARCH_STATE` | счётчик внутри `WebSearch` |
-| `LAST_ACTION` | состояние в `TestSession` |
+| `LAST_ACTION` | состояние в `AnswerBook` |
 | настройки из `config.py` | `Settings` |
 
 Пока этапы не закончены, старые имена временно остаются там, где ими ещё пользуется непеределанный код. Последние исчезают на 5.6.

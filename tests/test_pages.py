@@ -12,7 +12,7 @@ import pytest
 from playwright.async_api import async_playwright
 
 from page_player import PagePlayer, Playthrough
-from solver import driver as new_driver
+from solver import session as new_agent
 
 PAGES = Path(__file__).resolve().parent / "pages"
 # Самая долгая страница стоит первой: так параллельный запуск заканчивается раньше.
@@ -35,7 +35,7 @@ async def _play_both(original: ModuleType, name: str, steps: int) -> tuple[Playt
         browser = await playwright.chromium.launch(args=[OFFLINE])
         player = PagePlayer(browser, (PAGES / f"{name}.html").as_uri(), steps)
         old, script = await player.record(original)
-        new = await player.repeat(new_driver, script, len(old.seen))
+        new = await player.repeat(new_agent, script, len(old.seen))
         await browser.close()
     return old, new
 

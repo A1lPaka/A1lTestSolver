@@ -25,6 +25,7 @@ class TestPage:
         self.browser = None
         self.page = None
         self.test_frame = None   # фрейм, где был последний ответ, то есть сам тест
+        self.has_moved_on = False   # за этот шаг страница сменилась: вопросы, которые видела модель, уже не те
 
     # --- подключение ---
     async def attach(self, ws_url: str, target_id: str) -> None:

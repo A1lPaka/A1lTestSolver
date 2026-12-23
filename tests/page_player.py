@@ -85,7 +85,7 @@ class PageAgent(Protocol):
 
 
 class DriverAgent:
-    """Общее у старого и нового QuizDriver: показать вопросы и поставить ответ."""
+    """Общее у старого QuizDriver и нового TestSession: показать вопросы и поставить ответ."""
 
     def __init__(self, driver: Any) -> None:
         self._driver = driver
@@ -115,7 +115,7 @@ class SolverAgent(DriverAgent):
     """Переходник к новому агенту: страницей владеет TestPage."""
 
     def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        super().__init__(module.QuizDriver())
+        super().__init__(module.TestSession())
         self._driver.tab.browser, self._driver.tab.page = browser, page
 
 

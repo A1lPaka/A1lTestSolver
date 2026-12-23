@@ -1,0 +1,121 @@
+"""Что искать в интернете и когда поиск обязателен."""
+import re
+
+from ..config import VERIFY_ALL_KNOWLEDGE
+from ..notes import _LIT_ANALYSIS_RE, _TROPE_RE, Reference
+from ..questions import Question, QuestionRules, QuestionType, StressQuestion, without_site_number
+from ..text import _REF_STOP, _stems
+from .subject import TestSubject
+
+# служебные хвосты сайта («Выберите один из 6 вариантов ответа:») — шум для поисковика
+_SITE_PHRASES_RE = re.compile(
+    r"\s*(?:Выберите\s+(?:один|несколько)\s+из\s+\d+\s+вариант\w*\s+ответ\w*|"
+    r"Можно\s+выбрать\s+несколько\s+вариантов|Варианты\s+ответов|Запишите\s+ответ|Введите\s+ответ)\s*:?\s*", re.I)
+_NAME_INSIDE_RE = re.compile(r"(?<=[а-яёa-z,]\s)[А-ЯЁA-Z][а-яёa-z]{2,}")   # имя собственное в середине вопроса
+_NOT_CHECKED = (QuestionType.GRID, QuestionType.ORDER, QuestionType.MATCH_DRAG)   # для них запрос не составить
+
+
+class SearchPlanner:
+    """Решает, нужно ли проверить вопрос поиском, и составляет запрос."""
+
+    def __init__(self, subject: TestSubject, rules: QuestionRules, library: Reference) -> None:
+        self._subject = subject
+        self._rules = rules
+        self._library = library
+
+    def is_opinion(self, question: Question) -> bool:
+        """Вопрос о самом проходящем (тесты-личности, опросы): «Какой твой любимый цвет?»."""
+        return self._subject.is_opinion or self._rules.is_opinion(question)
+
+    def needs_no_search(self, question: Question) -> bool:
+        """Опрос или расчёт: в интернете ответа нет."""
+        return self.is_opinion(question) or self._rules.is_calculation(question)
+
+    def is_in_notes(self, question: Question) -> bool:
+        """Вопрос по теме конспекта, который модель получила целиком. Посторонние вопросы (тест на эрудицию
+        с чужим конспектом) сюда не попадают — для них поиск в интернете остаётся обязательным."""
+        if not self._subject.has_whole_notes:
+            return False
+        stems = {stem for stem in _stems(without_site_number(question.text)) if stem not in _REF_STOP}
+        found = sum(1 for stem in stems if self._library.df.get(stem))
+        return bool(stems) and found >= min(2, len(stems)) and found >= len(stems) * 0.5
+
+    def required_query(self, question: Question) -> str | None:
+        """Запрос для обязательной проверки или None, если она не нужна."""
+        if question.picture.holds_question:
+            return None   # искать нечего: слов вопроса скрипт не знает, их видит только модель на снимке
+        stress = StressQuestion(question)
+        if stress.is_about_stress:
+            return stress.search_query
+        return self.query(question) if self._must_check(question) else None
+
+    def _must_check(self, question: Question) -> bool:
+        if self._rules.asks_spelling(question):
+            return True
+        if self.is_opinion(question) or self._rules.is_registration_form(question):
+            return False   # опрос и форма регистрации — искать нечего
+        if self._is_about_meaning(question):
+            return True    # «тема», «почему ушёл», «что символизирует» — в тексте прямо не сказано
+        if self.is_in_notes(question):
+            return False   # весь конспект уже у модели; если темы там нет, она вызовет поиск сама
+        if question.passages and question.passages_have_answer:
+            return False   # деталь сюжета — ответ в отрывках из текста
+        return self._is_risky(question)
+
+    def _is_about_meaning(self, question: Question) -> bool:
+        """Смысл произведения. Не про приёмы (метафора, эпитет): их видно в самом тексте."""
+        is_trope = _TROPE_RE.search(question.text + " " + " ".join(question.option_texts))
+        return bool(self._subject.literary and _LIT_ANALYSIS_RE.search(question.text) and not is_trope)
+
+    def _is_risky(self, question: Question) -> bool:
+        """Вопросы, где модель уверенно ошибается."""
+        # любой вопрос на знание (кроме расчётов) сверяем с интернетом
+        if VERIFY_ALL_KNOWLEDGE and question.type not in _NOT_CHECKED and not self._rules.is_calculation(question):
+            return True
+        # варианты-картинки: модель выбирает по памяти и легко путает (Хрущёв ↔ Брежнев)
+        if question.options_are_pictures or self._rules.asks_date(question):
+            return True
+        # тест по произведению, а текста нет: детали сюжета модель выдумывает
+        return bool(self._subject.literary) and (question.is_choice or question.type is QuestionType.TEXT)
+
+    # --- запрос ---
+    def query(self, question: Question) -> str | None:
+        """Запрос для поиска: текст вопроса и варианты."""
+        text = without_site_number(question.text.lstrip("…").replace("*", " ")).strip()
+        text = _SITE_PHRASES_RE.sub(" ", text).strip()
+        options = self._option_words(question)
+        if self._is_empty_title(question, text):
+            text += " " + self._row_words(question)
+            options = options or [item.text for item in question.rows[0].items]
+        if len(text) > 180:
+            text = text[-180:].split(" ", 1)[-1]   # не с середины слова («е нашей страны…»)
+        # варианты-номера («1», «2») поисковику пусты — их смысл («18 лет», «Лебезятников») в легенде
+        parts = [self._context(text), text, *(question.legend.get(option, option) for option in options[:5])]
+        return re.sub(r"\s+", " ", " ".join(parts)).strip()[:250] or None
+
+    @staticmethod
+    def _is_empty_title(question: Question, text: str) -> bool:
+        """Заголовок сопоставления («Описание», «Герой романа») для поисковика пуст — суть в строках."""
+        return question.type is QuestionType.MATCH and bool(question.rows) and len(_stems(text)) < 4
+
+    @staticmethod
+    def _row_words(question: Question) -> str:
+        """Короткие строки (имена, термины) — все сразу; длинные (описания) — только первая."""
+        labels = question.row_labels
+        return " ".join(labels) if all(len(label) <= 40 for label in labels) else labels[0][:120]
+
+    @staticmethod
+    def _option_words(question: Question) -> list[str]:
+        if question.options_are_pictures:
+            return []   # варианты «Картинка N» в запросе бесполезны — только суть вопроса
+        return question.pairs.left if question.type is QuestionType.PAIRS else question.option_texts
+
+    def _context(self, text: str) -> str:
+        """Произведение или тема, если без них запрос ищет что попало («Какой из них амфотерный?»)."""
+        if self._subject.literary and self._subject.literary.lower() not in text.lower():
+            return self._subject.literary
+        stems = _stems(text)
+        is_clear = (set(_stems(self._subject.topic)) & set(stems)
+                    or len([stem for stem in stems if stem not in _REF_STOP]) >= 7   # длинный вопрос сам себя описывает
+                    or _NAME_INSIDE_RE.search(text))                                 # «архиепископ Варлаам» — точный запрос
+        return "" if is_clear else self._subject.topic

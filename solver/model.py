@@ -55,7 +55,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
     shown = DRIVER.shown if DRIVER.ready else []
     if not shown:
         return False, "вопросов на экране нет — навигация"
-    real = [(n, q) for n, q in enumerate(shown, 1) if not DRIVER.is_opinion(n)]
+    real = [(n, q) for n, q in enumerate(shown, 1) if not DRIVER.planner.is_opinion(q)]
     if not real:
         if PERSONA:
             return True, "тест-личность — обдумываю ответ в образе персонажа"
@@ -69,7 +69,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
             return True, f"В{n} — условие на картинке: прочитать и решить по шагам"
     if ("Результаты поиска" not in recent and VERIFY_BY_SEARCH and SEARCH_ENABLED
             and SEARCH_STATE["since_answer"] == 0 and SEARCH_STATE["total"] < MAX_SEARCHES_PER_TEST
-            and any(DRIVER.verify_query(n) for n, _ in real)):
+            and any(DRIVER.planner.required_query(q) for _, q in real)):
         # скрипт всё равно заменит ответ поиском — размышлять до поиска бесполезно (лишние 5–50 сек)
         return False, "сначала поиск в интернете, размышления — после него"
     for n, q in real:
@@ -83,7 +83,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
         if any(q.type is QuestionType.MULTI for _, q in real):
             return True, "несколько верных — сверяю каждый вариант с найденным"
         return False, "ответ берётся из найденного в интернете"
-    if all(DRIVER.in_notes(q) or (DRIVER.notes_whole and q.type in (QuestionType.ORDER, QuestionType.MATCH_DRAG)) for _, q in real):
+    if all(DRIVER.planner.is_in_notes(q) or (DRIVER.subject.has_whole_notes and q.type in (QuestionType.ORDER, QuestionType.MATCH_DRAG)) for _, q in real):
         # найти место в конспекте модель может и сразу; думать — где надо сопоставить даты, посчитать, проверить варианты
         if any(q.type in (QuestionType.ORDER, QuestionType.MULTI, QuestionType.MATCH_DRAG) or re.search(r"\d", without_site_number(q.text)) for _, q in real):
             return True, "собираю ответ по конспекту"
@@ -254,8 +254,8 @@ class TestOllama(ChatOllama):
         if not DRIVER.ready or len(DRIVER.shown) != 1:
             return out
         q = DRIVER.shown[0]
-        if q.type is not QuestionType.TEXT or len(q.fields) != 1 or q.key in DRIVER.click_hint:
-            return out   # click_hint: answer уже не сработал — печатать напрямую разрешено
+        if q.type is not QuestionType.TEXT or len(q.fields) != 1 or q.key in DRIVER.book.stuck:
+            return out   # answer уже не сработал — печатать напрямую разрешено
         typed = [getattr(getattr(a, "root", a), "input", None) for a in out.action]
         texts = [p.text.strip() for p in typed if p is not None and (p.text or "").strip()]
         # «напечатать ответ + нажать Далее/Завершить» — тоже сюда: кнопку после ответа нажмёт сам скрипт
@@ -306,18 +306,19 @@ class TestOllama(ChatOllama):
                 p = getattr(getattr(a, "root", a), "answer", None)
                 if p is None:
                     continue
-                key = DRIVER.key_of(p.question)
-                if key is None or key in DRIVER.verified:
+                q = DRIVER.find_question(p.question)
+                if q is None or q.key in DRIVER.hints.checked:
                     continue
                 if i == 0 and SEARCH_STATE["since_answer"] >= 1:
-                    DRIVER.verified.add(key)   # только что искали — это ответ по найденному
+                    DRIVER.hints.checked.add(q.key)   # только что искали — это ответ по найденному
                     continue
-                query = DRIVER.verify_query(DRIVER._map_number(p.question) or p.question)
+                query = DRIVER.planner.required_query(q)
                 if not query:
                     continue
-                DRIVER.verified.add(key)
+                DRIVER.hints.checked.add(q.key)
                 logging.info("Вопрос из тех, где модель часто ошибается — сначала проверяю поиском: %s", query)
-                DRIVER.remember_prior(p.question, list(p.values or []))
+                if named := DRIVER.question(p.question):
+                    DRIVER.hints.remember_first_answer(named, list(p.values or []))
                 data = out.model_dump(exclude_none=True)
                 data["action"] = data["action"][:i] + [{"web_search": {"query": query}}]
                 return output_format.model_validate(data)
@@ -328,9 +329,10 @@ class TestOllama(ChatOllama):
         memory = getattr(out, "memory", "") or ""
         if not _is_hesitant(memory):
             return None
-        if answers and DRIVER.is_opinion(answers[0].question):
+        first = DRIVER.question(answers[0].question) if answers else None
+        if first and DRIVER.planner.is_opinion(first):
             return None  # «кто ты из Винкс»: правильного ответа нет — искать бесполезно
-        query = (DRIVER.query_for(answers[0].question) if answers else None) or _question_query(memory)
+        query = (DRIVER.planner.query(first) if first else None) or _question_query(memory)
         if not query:
             return None
         logging.info("Модель не уверена в ответе — вместо клика наугад ищу: %s", query)
@@ -383,7 +385,7 @@ class TestOllama(ChatOllama):
             if clean(p.values[0]).startswith(clean(d)):
                 continue   # в memory ответ обрезан (кавычка, многоточие) — полный вариант в answer вернее
             q = DRIVER.shown[p.question - 1]
-            old = {clean(str(v)) for k, vals in DRIVER.answered.items() if k != q.key for v in vals}
+            old = {clean(str(v)) for k, vals in DRIVER.book.answers.items() if k != q.key for v in vals}
             if clean(d) in old and clean(p.values[0]) not in old:
                 logging.info("В memory осталась запись прошлого вопроса («%s») — беру ответ из answer: «%s».", d, p.values[0])
                 continue
@@ -472,13 +474,7 @@ async def create_agent(ws_url: str, task: str, test_target_id: str):
     await browser.event_bus.dispatch(SwitchTabEvent(target_id=test_target_id))
 
     # Отдельное подключение Playwright к той же вкладке: распознавание вопросов и ответы
-    lit_keep, topic_keep, op_keep = DRIVER.literary, DRIVER.topic, DRIVER.opinion_test
-    notes_keep = getattr(DRIVER, "notes_whole", False)
-    DRIVER.__init__()
-    DRIVER.literary = lit_keep   # название произведения определено до запуска — нужно для поисковых запросов
-    DRIVER.topic = topic_keep
-    DRIVER.opinion_test = op_keep
-    DRIVER.notes_whole = notes_keep
+    DRIVER.__init__(DRIVER.subject)   # память прошлого теста не нужна, а тема уже определена до запуска
     try:
         await DRIVER.tab.attach(ws_url, test_target_id)
     except Exception as e:

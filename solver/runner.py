@@ -125,10 +125,10 @@ async def extract_materials(ws_url: str, target_ids: list[str]) -> str:
     for tid in found:   # целиком — в справочный текст: к вопросам пойдут подходящие отрывки
         REF.add(texts[tid][0], texts[tid][1])
     total = sum(len(" ".join(texts[tid][1].split())) for tid in found)
-    DRIVER.notes_whole = total <= WHOLE_NOTES_CHARS
-    if DRIVER.notes_whole:
+    DRIVER.subject.has_whole_notes = total <= WHOLE_NOTES_CHARS
+    if DRIVER.subject.has_whole_notes:
         print(f"  📒 Конспект короткий ({total} симв.) — модель получит его целиком.")
-    per_tab = WHOLE_NOTES_CHARS if DRIVER.notes_whole else MAX_MATERIALS_CHARS // len(found)
+    per_tab = WHOLE_NOTES_CHARS if DRIVER.subject.has_whole_notes else MAX_MATERIALS_CHARS // len(found)
     blocks = []
     for tid in found:
         title, text = texts[tid]
@@ -221,7 +221,7 @@ def build_task(test_page: dict, materials: str) -> str:
         "8. memory пиши по-русски и коротко: одна строка на вопрос, без рассуждений о работе скрипта "
         "и без фраз вроде «Следующий шаг — отправить ответ»."
     )
-    if materials and DRIVER.notes_whole:
+    if materials and DRIVER.subject.has_whole_notes:
         return (f"{rules}\n\nНиже ВЕСЬ конспект. Если вопрос по его теме, отвечай ПО НЕМУ, даже если в жизни иначе: сначала "
                 f"найди в нём нужное место (слова могут быть другими), даты и числа бери оттуда. web_search — только если "
                 f"темы вопроса в конспекте действительно нет.\n{materials}")
@@ -267,15 +267,15 @@ async def main():
         print(f"Не удалось прочитать материалы ({e}), продолжаю без них.")
         materials = ""
     lit = ref_query_from_title(test_page.get("title", ""), await page_description(ws_url, test_page["id"]))
-    DRIVER.topic = test_topic(test_page.get("title", ""))
-    DRIVER.opinion_test = is_opinion_test(test_page.get("title", ""))
-    if DRIVER.opinion_test:
+    DRIVER.subject.topic = test_topic(test_page.get("title", ""))
+    DRIVER.subject.is_opinion = is_opinion_test(test_page.get("title", ""))
+    if DRIVER.subject.is_opinion:
         print("Это опрос / тест-личность: правильных ответов нет, поиск в интернете не нужен.")
     if PERSONA:
         print("🎭 Режим «в образе»: на вопросы о себе отвечаю " +
               ("своей личностью (без архетипа)" if _PERSONA_STD else f"как {PERSONA}"))
     if lit:
-        DRIVER.literary = lit.replace("читать полный текст", "").strip()
+        DRIVER.subject.literary = lit.replace("читать полный текст", "").strip()
     if REF_AUTO and (q := lit):
         print(f"Ищу текст произведения для справки: {q} ...")
         try:
@@ -311,7 +311,7 @@ async def main():
     finally:
         elapsed = time.perf_counter() - start_time
         history = history or getattr(agent, "history", None)
-        short, full = build_report(history, DRIVER.log)
+        short, full = build_report(history, DRIVER.book.log)
         try:
             score = await asyncio.wait_for(DRIVER.result.final_score(), 25)
         except Exception:
@@ -321,7 +321,7 @@ async def main():
         full = header + full
         history_add({"Дата": time.strftime("%d.%m.%Y"), "Время": time.strftime("%H:%M"),
                      "Тест": test_page.get("title", ""), "Ссылка": test_url, "Результат": score,
-                     "Ответов": len(DRIVER.log), "Длительность, с": f"{elapsed:.0f}", "Лог": os.path.basename(log_path)})
+                     "Ответов": len(DRIVER.book.log), "Длительность, с": f"{elapsed:.0f}", "Лог": os.path.basename(log_path)})
 
         print("\n" + "=" * 40)
         print(f"ГОТОВО ЗА {elapsed:.1f} СЕК. ОТВЕТЫ ПО ВОПРОСАМ:")
