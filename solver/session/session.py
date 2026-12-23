@@ -6,12 +6,12 @@ from browser_use import ActionResult
 
 from ..answers import WRITER_CLASSES, DropdownWriter, Mouse
 from ..config import MAX_SHOWN_QUESTIONS
-from ..notes import REF
 from ..page import (
     PageDescriber, PageSnapshot, PageView, PassagePicker, PictureLabels, PictureReader, QuestionDescriber, QuestionReader,
     QuestionWaiter, ResultReader, TestPage,
 )
 from ..questions import Question, QuestionRules
+from ..sources import ImageSearch, ReferenceLibrary, WebSearch
 from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
@@ -27,8 +27,11 @@ class TestSession:
 
     __test__ = False   # имя начинается с Test, но это не проверка pytest
 
-    def __init__(self, subject: TestSubject | None = None) -> None:
+    def __init__(self, subject: TestSubject | None = None, library: ReferenceLibrary | None = None,
+                 search: WebSearch | None = None) -> None:
         self.subject = subject or TestSubject()
+        self.library = library or ReferenceLibrary()   # конспекты и текст произведения
+        self.search = search or WebSearch()
         self.rules = QuestionRules()
         self.shown: list[Question] = []   # вопросы, показанные модели на этом шаге (В1, В2, ...)
         self.images: list[str] = []       # снимки вопросов с картинками для этого шага
@@ -37,12 +40,12 @@ class TestSession:
         self.tab = TestPage()
         self.book = AnswerBook()
         self.hints = SearchHints(self.rules)
-        self.planner = SearchPlanner(self.subject, self.rules, REF)
+        self.planner = SearchPlanner(self.subject, self.rules, self.library)
         self.result = ResultReader(self.tab)
         self._reader = QuestionReader(self.tab)
         self._waiter = QuestionWaiter(self.tab, self._reader, self.book.is_answered)
-        self._pictures = PictureReader(PictureLabels(self.tab, self.rules))
-        self._passages = PassagePicker(REF, self.rules)
+        self._pictures = PictureReader(PictureLabels(self.tab, self.rules, ImageSearch()))
+        self._passages = PassagePicker(self.library, self.rules)
         self._describer = PageDescriber(QuestionDescriber(self.rules))
 
         mouse = Mouse(self.tab)
@@ -50,7 +53,8 @@ class TestSession:
         self._dropdowns = next(writer for writer in writers if isinstance(writer, DropdownWriter))
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
-        self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints)
+        self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
+                                  self.search)
 
     @property
     def ready(self) -> bool:

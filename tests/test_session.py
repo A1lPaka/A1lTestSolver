@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 
 from solver.answers import WRITER_CLASSES, AnswerError
-from solver.notes import Reference
 from solver.page import PageButton, PageSnapshot, TestPage
 from solver.questions import Question, QuestionRules, QuestionType
 from solver.session.answer_book import AnswerBook
@@ -15,6 +14,7 @@ from solver.session.numbering import find_by_number
 from solver.session.search_hints import SearchHints
 from solver.session.search_planner import SearchPlanner
 from solver.session.subject import TestSubject
+from solver.sources import ReferenceLibrary, WebSearch
 
 
 def choice(text: str, *options: str) -> Question:
@@ -73,7 +73,7 @@ class TestNumbering:
 class TestSearchPlanner:
     @staticmethod
     def planner(**subject: Any) -> SearchPlanner:
-        return SearchPlanner(TestSubject(**subject), QuestionRules(), Reference())
+        return SearchPlanner(TestSubject(**subject), QuestionRules(), ReferenceLibrary())
 
     def test_topic_helps_only_short_question(self) -> None:
         planner = self.planner(topic="Химия оксиды")
@@ -152,7 +152,7 @@ class TestAnswerer:
     @staticmethod
     def answerer(question: Question, book: AnswerBook, *accepted: str) -> Answerer:
         return Answerer(TestPage(), FakeReader(PageSnapshot([question])), FakeWaiter(), [FakeWriter(*accepted)],
-                        FakeNavigator(), book, SearchHints(QuestionRules()))
+                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch())
 
     @pytest.mark.parametrize("value", ["Аполлона", "Аполона", "]}**Аполлона**"])
     def test_forgives_typo_and_broken_json(self, value: str) -> None:

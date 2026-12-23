@@ -39,7 +39,7 @@ flowchart TD
 | `Option`, `InputField`, `Row`, `Card`, `Place`, `Picture`, `PairColumns`, `Table` | части вопроса: вариант, поле, строка со списком, карточка, место для неё, картинка, столбцы пар, таблица | `question.py` |
 | `QuestionCleaner` | убирает лишнее, что сайт показал рядом с вопросами: кнопки, экран результата, повторы | `cleaner.py` |
 | `QuestionTextCleaner` | убирает из текста вопроса шапку сайта и подписи | `cleaner.py` |
-| `QuestionRules` | о чём вопрос: опрос, расчёт, дата, правописание | `rules.py` |
+| `QuestionRules` | о чём вопрос: опрос, расчёт, дата, правописание, смысл текста | `rules.py` |
 | `QuestionDifficulty` | почему вопрос сложный и модели нужно подумать | `difficulty.py` |
 | `OptionMatcher` | находит вариант по тексту модели, даже с опечаткой | `matching.py` |
 | `SearchEvidence` | что выдача поиска говорит о каждом варианте | `evidence.py` |
@@ -100,18 +100,26 @@ flowchart TD
 
 Сама мышь — отдельный класс `Mouse` (клик и перетаскивание): им пользуются почти все наследники и `Navigator`.
 
-### Источники: `solver/sources/` (этап 5.5)
+### Источники: `solver/sources/` (этап 5.5, готово)
 
-| Класс | Что делает | Откуда |
+Откуда программа берёт сведения для ответа. О странице теста и о модели эти классы ничего не знают.
+
+| Класс | Что делает | Файл |
 |---|---|---|
-| `Chrome` | список вкладок, поиск и показ нужной | `get_tabs_info`, `activate_tab` |
-| `NotesReader` | читает конспекты из вкладок | `extract_materials` |
-| `PdfReader` | достаёт текст из PDF | `_pdf_text`, `_read_pdf_tab` |
-| `ReferenceLibrary` | хранит тексты и находит отрывки к вопросу | `Reference`, `REF` |
-| `TestTitle` | что понятно из заголовка: тема, произведение, опрос | `test_topic`, `ref_query_from_title`, `REF_WORK` |
-| `BookFinder` | ищет полный текст произведения | `fetch_reference` |
-| `WebSearch` | поиск в интернете, считает лимит | `search_in_background_tab`, `SEARCH_STATE` |
-| `ImageSearch` | поиск по картинке | `image_search` |
+| `Chrome`, `ChromeTab` | список вкладок, описание страницы и показ нужной вкладки | `chrome.py` |
+| `BackgroundTabs` | открывает и закрывает фоновые вкладки | `background_tabs.py` |
+| `NotesReader`, `Notes` | читает конспекты из вкладок и готовит из них часть задания | `notes_reader.py` |
+| `PdfReader` | достаёт текст из PDF | `pdf_reader.py` |
+| `ReferenceLibrary`, `Passage` | хранит тексты и находит отрывки к вопросу | `library.py` |
+| `TestTitle` | что понятно из заголовка: тема, произведение, опрос | `test_title.py` |
+| `LiteraryWork` | произведение: название, автор и тот ли текст скачан | `test_title.py` |
+| `BookFinder`, `BookText` | ищет полный текст произведения | `book_finder.py` |
+| `WebSearch`, `SearchResult` | поиск в интернете, считает лимит | `web_search.py` |
+| `ImageSearch`, `ImageLabel` | поиск по картинке | `image_search.py` |
+
+К первому плану добавлены `BackgroundTabs` (фоновые вкладки нужны трём видам поиска) и `LiteraryWork` (вместо общей переменной `REF_WORK`). `ChromeTab`, `Notes`, `Passage`, `BookText`, `SearchResult`, `ImageLabel` — просто данные, без своей работы.
+
+JavaScript для этих страниц лежит рядом, в `page_scripts.py`. Подключение к Chrome и поиск вкладки по id — функции в `chrome.py`: памяти у них нет.
 
 ### Модель: `solver/model/` (этап 5.6)
 
@@ -136,15 +144,15 @@ flowchart TD
 
 ## Что останется функциями
 
-Маленькие действия без памяти: сравнение текстов (`text.py`) и JavaScript для страниц (`page_js.py`). Класс там ничего бы не упростил.
+Маленькие действия без памяти: сравнение текстов (`text.py`) и JavaScript для страниц (`page_js.py`, `sources/page_scripts.py`). Класс там ничего бы не упростил.
 
 ## Куда денутся глобальные переменные
 
 | Сейчас | Потом |
 |---|---|
 | `DRIVER` | `TestSession`, его создаёт `TestRun` и передаёт действиям и модели |
-| `REF`, `REF_WORK` | `ReferenceLibrary` и `TestTitle` |
-| `SEARCH_STATE` | счётчик внутри `WebSearch` |
+| `REF`, `REF_WORK` | готово: `ReferenceLibrary` (создаёт `TestSession`) и `LiteraryWork` |
+| `SEARCH_STATE` | готово: счётчик внутри `WebSearch` |
 | `LAST_ACTION` | состояние в `AnswerBook` |
 | настройки из `config.py` | `Settings` |
 

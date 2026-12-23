@@ -4,7 +4,7 @@ import logging
 
 from ..config import IMAGE_SEARCH, IMAGE_SEARCH_PARALLEL, IMAGE_SEARCH_TIMEOUT, MAX_IMAGE_SEARCHES
 from ..questions import Question, QuestionRules
-from ..search import image_search
+from ..sources import ImageLabel, ImageSearch
 from .test_page import TestPage
 
 _MAX_FAILS = 2   # столько неудач подряд (обычно капча) — и поиск по картинкам выключается
@@ -13,10 +13,11 @@ _MAX_FAILS = 2   # столько неудач подряд (обычно кап
 class PictureLabels:
     """Узнаёт в Яндексе, что на картинке. Ищет только когда это поможет: число поисков за тест ограничено."""
 
-    def __init__(self, tab: TestPage, rules: QuestionRules) -> None:
+    def __init__(self, tab: TestPage, rules: QuestionRules, search: ImageSearch) -> None:
         self._tab = tab
+        self._search = search
         self._rules = rules
-        self._labels: dict[str, str | None] = {}   # адрес картинки → подпись; None — искали и не нашли
+        self._labels: dict[str, str] = {}   # адрес картинки → подпись; пусто — искали и не нашли
         self._searched: set[str] = set()           # вопросы, для картинок которых поиск уже был
         self._searches = 0
         self._fails = 0                            # сколько раз подряд ничего не нашлось
@@ -49,7 +50,7 @@ class PictureLabels:
             return
         if url not in self._labels:
             logging.info("🔍 В%d: ищу картинку из вопроса в Яндексе…", number)
-            self._labels[url], _ = await self._search(url)
+            self._labels[url] = (await self._find(url)).text
         if self._labels[url]:
             question.picture.search_hint = self._labels[url]
 
@@ -61,20 +62,19 @@ class PictureLabels:
             async with slots:
                 if self._fails >= _MAX_FAILS:
                     return
-                label, is_captcha = await self._search(url)
-                self._labels[url] = label
-                self._fails = 0 if label else self._fails + 1
-                if is_captcha:
+                label = await self._find(url)
+                self._labels[url] = label.text
+                self._fails = 0 if label.text else self._fails + 1
+                if label.is_captcha:
                     logging.info("🔍 Яндекс показал капчу — пройдите её один раз на yandex.ru/images.")
 
         await asyncio.gather(*(search_one(url) for url in dict.fromkeys(urls)))
         if self._fails >= _MAX_FAILS:
             logging.info("🔍 Поиск по картинке не даёт результатов — дальше отвечаю по снимку.")
 
-    async def _search(self, url: str) -> tuple[str | None, bool]:
-        """(подпись или None, показал ли Яндекс капчу)."""
+    async def _find(self, url: str) -> ImageLabel:
         self._searches += 1
         try:
-            return await asyncio.wait_for(image_search(self._tab.browser, url), IMAGE_SEARCH_TIMEOUT)
+            return await asyncio.wait_for(self._search.find(self._tab.browser, url), IMAGE_SEARCH_TIMEOUT)
         except Exception:
-            return None, False
+            return ImageLabel()

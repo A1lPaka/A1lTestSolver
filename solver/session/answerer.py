@@ -7,7 +7,7 @@ from browser_use import ActionResult
 from ..answers import AnswerError, AnswerWriter
 from ..page import QuestionReader, QuestionWaiter, TestPage
 from ..questions import OptionMatcher, Question
-from ..search import SEARCH_STATE
+from ..sources import WebSearch
 from ..state import LAST_ACTION
 from ..text import clean, short
 from .answer_book import AnswerBook
@@ -23,7 +23,7 @@ class Answerer:
     """Ставит ответ, прощает мелкие ошибки модели и записывает результат."""
 
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, writers: list[AnswerWriter],
-                 navigator: Navigator, book: AnswerBook, hints: SearchHints) -> None:
+                 navigator: Navigator, book: AnswerBook, hints: SearchHints, search: WebSearch) -> None:
         self._tab = tab
         self._reader = reader
         self._waiter = waiter
@@ -31,6 +31,7 @@ class Answerer:
         self._navigator = navigator
         self._book = book
         self._hints = hints
+        self._search = search
         self._inexact: dict[str, int] = {}   # сколько раз модель написала вариант неточно
 
     async def answer(self, number: int, shown: Question, values: list[str]) -> ActionResult:
@@ -119,8 +120,8 @@ class Answerer:
         return True
 
     def _record(self, number: int, question: Question, values: list[str]) -> dict:
-        was_searched = SEARCH_STATE["since_answer"] > 0
-        SEARCH_STATE["since_answer"] = 0
+        was_searched = self._search.was_used
+        self._search.answer_given()
         self._tab.test_frame = question.frame
         self._waiter.answer_given()
         logging.info("✍️  В%d [%s] «%s» → %s", number, question.type.value, short(question.text), _listed(values))

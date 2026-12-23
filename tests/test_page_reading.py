@@ -127,7 +127,7 @@ class TestDescriber:
 
 class FakeLibrary:
     """Конспект из одного отрывка: как отрывки ищутся в большом тексте, здесь не важно."""
-    chunks = ["отрывок"]
+    is_empty = False
 
     def find(self, text: str, all_words: str) -> list[str]:
         return ["Проводники тока: медь, графит, алюминий и серебро."]

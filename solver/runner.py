@@ -2,26 +2,19 @@
 import asyncio
 import logging
 import os
-import re
 import time
 
 from browser_use.dom.serializer.serializer import DOMTreeSerializer
 from browser_use.dom.views import NodeType, SimplifiedNode
-from playwright.async_api import async_playwright
 
-from .browser import activate_tab, get_tabs_info
 from .config import (
-    MAX_MATERIALS_CHARS, MAX_STEPS, MODEL, PERSONA, PORT, PRESS_FINAL_BUTTON, REF_AUTO, REF_CRAWL_SECONDS,
-    REG_NAME, REG_SCHOOL, REPORT_FILE, VISION_ON_DEMAND, WHOLE_NOTES_CHARS, _PERSONA_STD,
+    MAX_STEPS, MODEL, PERSONA, PORT, PRESS_FINAL_BUTTON, REF_AUTO, REF_CRAWL_SECONDS, REG_NAME, REG_SCHOOL,
+    REPORT_FILE, VISION_ON_DEMAND, _PERSONA_STD,
 )
 from .driver import DRIVER
 from .model import close_browser, create_agent, unload_model
-from .notes import (
-    REF, _read_embedded_pdf, _read_pdf_tab, _tab_name, fetch_reference, page_description, ref_query_from_title,
-    test_topic,
-)
-from .questions import is_opinion_test
 from .report import attach_full_log, build_report, history_add, history_runs, setup_full_log
+from .sources import BookFinder, Chrome, ChromeTab, LiteraryWork, NotesReader, PdfReader, TestTitle
 
 
 def _is_single_visible_char(dom_node) -> bool:
@@ -68,79 +61,7 @@ os.environ["ANONYMIZED_TELEMETRY"] = "false"
 logging.basicConfig(level=logging.INFO)
 
 
-_TEXT_JS = "() => (document.body ? document.body.innerText : '')"
-
-
-async def extract_materials(ws_url: str, target_ids: list[str]) -> str:
-    """Читает текст вкладок (включая iframe), сопоставляя их по targetId, а не по порядку."""
-    if not target_ids:
-        return ""
-
-    texts: dict[str, tuple[str, str]] = {}
-    pdfs: set[str] = set()   # о пустых PDF предупреждение уже напечатано при чтении
-    async with async_playwright() as p:
-        browser = await p.chromium.connect_over_cdp(ws_url)
-        try:
-            wanted = set(target_ids)
-            for ctx in browser.contexts:
-                for page in ctx.pages:
-                    session = await ctx.new_cdp_session(page)
-                    try:
-                        info = await session.send("Target.getTargetInfo")
-                    finally:
-                        await session.detach()
-                    tid = info["targetInfo"]["targetId"]
-                    if tid not in wanted:
-                        continue
-
-                    pdf = await _read_pdf_tab(ctx, page)
-                    if pdf is None:
-                        pdf = await _read_embedded_pdf(page)   # без меню и подвала сайта
-                    if pdf is not None:
-                        texts[tid] = (_tab_name(await page.title(), page.url), pdf)
-                        pdfs.add(tid)
-                        continue
-                    parts = []
-                    for frame in page.frames:  # главный фрейм идёт первым
-                        try:
-                            t = (await frame.evaluate(_TEXT_JS)).strip()
-                        except Exception:
-                            continue
-                        if t:
-                            parts.append(t)
-                    texts[tid] = (await page.title(), "\n".join(parts))
-        finally:
-            await browser.close()  # для connect_over_cdp это только отключение, Chrome не закрывается
-
-    # Делим общий лимит поровну между найденными вкладками
-    found = [tid for tid in target_ids if tid in texts]
-    if not found:
-        return ""
-    for tid in found:
-        if tid not in pdfs and len(texts[tid][1].strip()) < 300:
-            print(f"  ⚠️ «{texts[tid][0]}»: текста во вкладке почти нет, как конспект она не поможет.")
-    found = [tid for tid in found if texts[tid][1].strip()]
-    if not found:
-        return ""
-    for tid in found:   # целиком — в справочный текст: к вопросам пойдут подходящие отрывки
-        REF.add(texts[tid][0], texts[tid][1])
-    total = sum(len(" ".join(texts[tid][1].split())) for tid in found)
-    DRIVER.subject.has_whole_notes = total <= WHOLE_NOTES_CHARS
-    if DRIVER.subject.has_whole_notes:
-        print(f"  📒 Конспект короткий ({total} симв.) — модель получит его целиком.")
-    per_tab = WHOLE_NOTES_CHARS if DRIVER.subject.has_whole_notes else MAX_MATERIALS_CHARS // len(found)
-    blocks = []
-    for tid in found:
-        title, text = texts[tid]
-        text = " ".join(text.split())  # схлопываем пробелы/переносы — экономия токенов
-        if len(text) > per_tab:
-            cut = text.rfind(" ", 0, per_tab)
-            text = text[: cut if cut > 0 else per_tab] + " …"
-        blocks.append(f"--- МАТЕРИАЛ ({title}) ---\n{text}")
-    return "\n\n".join(blocks)
-
-
-def ask_tabs(pages: list[dict]) -> tuple[int, list[int]] | None:
+def ask_tabs(pages: list[ChromeTab]) -> tuple[int, list[int]] | None:
     """Интерактивный выбор вкладки с тестом и вкладок с материалами."""
     n = len(pages)
     raw = input("\nВведите номер вкладки с тестом (1, 2, 3...) и нажмите Enter: ").strip()
@@ -166,13 +87,13 @@ def ask_tabs(pages: list[dict]) -> tuple[int, list[int]] | None:
     return test_idx, extra
 
 
-def build_task(test_page: dict, materials: str) -> str:
+def build_task(test_page: ChromeTab, materials: str) -> str:
     final_rule = (
         "нажми её через click (index и text), затем вызови finish_test." if PRESS_FINAL_BUTTON
         else "НЕ нажимай её, а вызови finish_test (у него нет параметров)."
     )
     rules = (
-        f"Ты решаешь тест на текущей вкладке «{test_page.get('title', '')}». Вкладки не переключай.\n"
+        f"Ты решаешь тест на текущей вкладке «{test_page.title}». Вкладки не переключай.\n"
         "Каждый шаг в конце ты получаешь блок «ВОПРОСЫ НА СТРАНИЦЕ»: скрипт сам находит вопросы, "
         "их тип и варианты (В1, В2, ...).\n"
         "Правила:\n"
@@ -230,12 +151,29 @@ def build_task(test_page: dict, materials: str) -> str:
     return rules
 
 
+async def add_book(ws_url: str, work: LiteraryWork) -> None:
+    """Находит текст произведения и кладёт его к конспектам. Не нашёлся — работаем без него."""
+    print(f"Ищу текст произведения для справки: {work.query} ...")
+    try:
+        for book in await asyncio.wait_for(BookFinder(ws_url, work).find(), REF_CRAWL_SECONDS + 60):
+            if DRIVER.library.add(book.url, book.text):
+                print(f"  📖 взял текст: {book.url} ({len(book.text)} символов)")
+            else:
+                print(f"  📖 {book.url}: тот же текст уже есть во вкладке-конспекте — не дублирую")
+    except Exception as e:
+        print(f"  не удалось найти текст ({e}) — продолжаю без него.")
+    if not DRIVER.library.sources:
+        print("  текст не найден — модель будет отвечать по памяти и поиску.")
+
+
 async def main():
     log_path = setup_full_log()
     print(f"Полный лог этого запуска: {log_path}")
     print(f"Модель: {MODEL}")
+    chrome = Chrome(PORT)
     try:
-        ws_url, pages = get_tabs_info(PORT)
+        chrome.connect()
+        pages = chrome.tabs()
     except Exception as e:
         print(f"Ошибка подключения к Chrome (порт {PORT}): {e}")
         return
@@ -245,15 +183,15 @@ async def main():
 
     print(f"\nНайдено вкладок: {len(pages)}")
     for idx, p in enumerate(pages, start=1):
-        print(f"  {idx}. {_tab_name(p.get('title') or '', p.get('url') or '')}")
+        print(f"  {idx}. {p.name}")
 
     choice = await asyncio.to_thread(ask_tabs, pages)
     if choice is None:
         return
     test_idx, extra_indices = choice
     test_page = pages[test_idx - 1]
-    test_url = test_page.get("url", "")
-    print(f"\nТест: {test_page.get('title', '')}\nСсылка: {test_url}")
+    test_url = test_page.url
+    print(f"\nТест: {test_page.title}\nСсылка: {test_url}")
     past = history_runs(test_url)
     if past:
         print(f"⚠️  Этот тест уже проходили {len(past)} раз(а):")
@@ -262,41 +200,32 @@ async def main():
 
     print("\nСчитываю конспекты и активирую вкладку с тестом...")
     try:
-        materials = await extract_materials(ws_url, [pages[i - 1]["id"] for i in extra_indices])
+        notes = await NotesReader(chrome.ws_url, PdfReader(), DRIVER.library).read([pages[i - 1].id for i in extra_indices])
+        materials, DRIVER.subject.has_whole_notes = notes.text, notes.is_whole
     except Exception as e:
         print(f"Не удалось прочитать материалы ({e}), продолжаю без них.")
         materials = ""
-    lit = ref_query_from_title(test_page.get("title", ""), await page_description(ws_url, test_page["id"]))
-    DRIVER.subject.topic = test_topic(test_page.get("title", ""))
-    DRIVER.subject.is_opinion = is_opinion_test(test_page.get("title", ""))
+    title = TestTitle(test_page.title)
+    work = title.work(await chrome.description(test_page))
+    DRIVER.subject.topic = title.topic
+    DRIVER.subject.is_opinion = title.is_opinion
     if DRIVER.subject.is_opinion:
         print("Это опрос / тест-личность: правильных ответов нет, поиск в интернете не нужен.")
     if PERSONA:
         print("🎭 Режим «в образе»: на вопросы о себе отвечаю " +
               ("своей личностью (без архетипа)" if _PERSONA_STD else f"как {PERSONA}"))
-    if lit:
-        DRIVER.subject.literary = lit.replace("читать полный текст", "").strip()
-    if REF_AUTO and (q := lit):
-        print(f"Ищу текст произведения для справки: {q} ...")
-        try:
-            words = re.findall(r"[А-Яа-яЁё]{4,}", q.replace("читать полный текст", ""))
-            for url, text in await asyncio.wait_for(fetch_reference(ws_url, q, words), REF_CRAWL_SECONDS + 60):
-                if REF.add(url, text):
-                    print(f"  📖 взял текст: {url} ({len(text)} символов)")
-                else:
-                    print(f"  📖 {url}: тот же текст уже есть во вкладке-конспекте — не дублирую")
-        except Exception as e:
-            print(f"  не удалось найти текст ({e}) — продолжаю без него.")
-        if not REF.sources:
-            print("  текст не найден — модель будет отвечать по памяти и поиску.")
-    activate_tab(test_page["id"])
+    if work:
+        DRIVER.subject.literary = work.name
+    if REF_AUTO and work:
+        await add_book(chrome.ws_url, work)
+    chrome.show(test_page)
 
     task = build_task(test_page, materials)
 
     print("Запускаю агента...")
     start_time = time.perf_counter()
     try:
-        agent, browser = await create_agent(ws_url, task, test_page["id"])
+        agent, browser = await create_agent(chrome.ws_url, task, test_page.id)
     except Exception as e:
         print(f"Не удалось подключить агента к вкладке с тестом: {e}")
         return
@@ -316,11 +245,11 @@ async def main():
             score = await asyncio.wait_for(DRIVER.result.final_score(), 25)
         except Exception:
             score = ""
-        header = (f"Тест: {test_page.get('title', '')}\nСсылка: {test_url}\n"
+        header = (f"Тест: {test_page.title}\nСсылка: {test_url}\n"
                   f"Дата: {time.strftime('%d.%m.%Y %H:%M')}\nРезультат на странице: {score or 'не найден'}\n\n")
         full = header + full
         history_add({"Дата": time.strftime("%d.%m.%Y"), "Время": time.strftime("%H:%M"),
-                     "Тест": test_page.get("title", ""), "Ссылка": test_url, "Результат": score,
+                     "Тест": test_page.title, "Ссылка": test_url, "Результат": score,
                      "Ответов": len(DRIVER.book.log), "Длительность, с": f"{elapsed:.0f}", "Лог": os.path.basename(log_path)})
 
         print("\n" + "=" * 40)

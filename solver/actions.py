@@ -6,10 +6,8 @@ import re
 from browser_use import ActionResult, Browser, Tools
 from pydantic import BaseModel, ConfigDict, Field
 
-from .config import MAX_SEARCHES_PER_TEST, PRESS_FINAL_BUTTON, SEARCH_ENABLED, VISION_ON_DEMAND
+from .config import PRESS_FINAL_BUTTON, SEARCH_ENABLED, VISION_ON_DEMAND
 from .driver import DRIVER
-from .notes import REF
-from .search import SEARCH_STATE, search_in_background_tab
 from .state import LAST_ACTION
 from .text import _EDGE, _is_nav_text, _norm, short
 
@@ -136,7 +134,7 @@ def build_tools() -> Tools:
         result = await click_by_index(params, browser_session)
         LAST_ACTION["failed"] = bool(result.error)
         if not result.error and not _is_nav_text(params.text):
-            SEARCH_STATE["since_answer"] = 0  # ответ дан — по следующему вопросу снова можно искать
+            DRIVER.search.answer_given()  # ответ дан — по следующему вопросу снова можно искать
         return result
 
     @tools.registry.action(
@@ -198,32 +196,27 @@ def build_tools() -> Tools:
             terminates_sequence=True,  # сначала прочитать выдачу, потом кликать
         )
         async def web_search(params: WebSearchAction, browser_session: Browser):
-            if SEARCH_STATE["total"] >= MAX_SEARCHES_PER_TEST:
+            if DRIVER.search.is_limit_reached:
                 return ActionResult(error="Лимит поиска на этот тест исчерпан — отвечай сам.")
-            if SEARCH_STATE["since_answer"] >= 1:
+            if DRIVER.search.was_used:
                 return ActionResult(error="По этому вопросу ты уже искал — теперь выбери ответ.")
-            SEARCH_STATE["total"] += 1
-            SEARCH_STATE["since_answer"] += 1
-            logging.info("🔎 Поиск (%d/%d): %s", SEARCH_STATE["total"], MAX_SEARCHES_PER_TEST, params.query)
+            DRIVER.search.count(params.query)
             evidence = DRIVER.hints.evidence(DRIVER.shown, params.query) if DRIVER.ready else None
             try:
-                engine, text = await search_in_background_tab(
-                    browser_session.cdp_url, params.query,
-                    evidence.has_answer if evidence else None,    # есть ли в выдаче ответ
-                    evidence.paragraphs if evidence else None)    # абзацы страницы про этот вопрос
+                found = await DRIVER.search.find(browser_session.cdp_url, params.query, evidence)
             except Exception as e:
                 return ActionResult(error=f"Поиск не удался ({e}). Отвечай сам.")
-            if not text:
+            if not found.text:
                 return ActionResult(error="Поиск ничего не дал. Отвечай сам.")
-            hint = DRIVER.hints.read(DRIVER.shown, text) if DRIVER.ready else ""
+            hint = DRIVER.hints.read(DRIVER.shown, found.text) if DRIVER.ready else ""
             if hint:
                 logging.info("%s", hint)
             return ActionResult(
-                extracted_content=f"Результаты поиска ({engine}) по «{params.query}»:\n{text}" + (f"\n{hint}" if hint else "")
+                extracted_content=f"Результаты поиска ({found.engine}) по «{params.query}»:\n{found.text}" + (f"\n{hint}" if hint else "")
                 + "\nСверь ответ с найденным: если найденное противоречит тому, что ты думал, — выбирай ПО НАЙДЕННОМУ. "
                   "В memory напиши, что именно нашёл."
                 + (" Но если у вопроса есть отрывок из конспекта с прямым ответом — конспект главнее интернета."
-                   if REF.chunks and not (DRIVER.ready and DRIVER.subject.literary) else ""),
+                   if not DRIVER.library.is_empty and not (DRIVER.ready and DRIVER.subject.literary) else ""),
                 long_term_memory=f"Искал в интернете: {params.query}",
                 include_extracted_content_only_once=True,  # не таскать выдачу в следующие шаги
             )

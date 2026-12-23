@@ -7,11 +7,11 @@ from typing import Any
 
 from playwright.async_api import async_playwright
 
-from ..browser import _wait_page_by_target
 from ..page_js import (
     _AD_FRAME_RE, _CLOSE_POPUPS_JS, _IMAGES_LOADING_JS, _OPEN_DETAILS_JS, _REVEAL_JS, _SCROLL_DOWN_JS,
 )
 from ..questions import Question
+from ..sources import wait_page
 
 
 class TestPage:
@@ -31,7 +31,7 @@ class TestPage:
     async def attach(self, ws_url: str, target_id: str) -> None:
         self._playwright = await async_playwright().start()
         self.browser = await self._playwright.chromium.connect_over_cdp(ws_url)
-        self.page = await _wait_page_by_target(self.browser, target_id)
+        self.page = await wait_page(self.browser, target_id)
         if self.page is None:
             raise RuntimeError("Playwright не нашёл вкладку с тестом")
         self.page.on("dialog", self._accept_dialog)

@@ -2,8 +2,8 @@
 import re
 
 from ..config import VERIFY_ALL_KNOWLEDGE
-from ..notes import _LIT_ANALYSIS_RE, _TROPE_RE, Reference
 from ..questions import Question, QuestionRules, QuestionType, StressQuestion, without_site_number
+from ..sources import ReferenceLibrary
 from ..text import _REF_STOP, _stems
 from .subject import TestSubject
 
@@ -18,7 +18,7 @@ _NOT_CHECKED = (QuestionType.GRID, QuestionType.ORDER, QuestionType.MATCH_DRAG) 
 class SearchPlanner:
     """Решает, нужно ли проверить вопрос поиском, и составляет запрос."""
 
-    def __init__(self, subject: TestSubject, rules: QuestionRules, library: Reference) -> None:
+    def __init__(self, subject: TestSubject, rules: QuestionRules, library: ReferenceLibrary) -> None:
         self._subject = subject
         self._rules = rules
         self._library = library
@@ -37,7 +37,7 @@ class SearchPlanner:
         if not self._subject.has_whole_notes:
             return False
         stems = {stem for stem in _stems(without_site_number(question.text)) if stem not in _REF_STOP}
-        found = sum(1 for stem in stems if self._library.df.get(stem))
+        found = sum(1 for stem in stems if self._library.knows(stem))
         return bool(stems) and found >= min(2, len(stems)) and found >= len(stems) * 0.5
 
     def required_query(self, question: Question) -> str | None:
@@ -64,8 +64,8 @@ class SearchPlanner:
 
     def _is_about_meaning(self, question: Question) -> bool:
         """Смысл произведения. Не про приёмы (метафора, эпитет): их видно в самом тексте."""
-        is_trope = _TROPE_RE.search(question.text + " " + " ".join(question.option_texts))
-        return bool(self._subject.literary and _LIT_ANALYSIS_RE.search(question.text) and not is_trope)
+        return bool(self._subject.literary and self._rules.asks_meaning(question)
+                    and not self._rules.is_about_tropes(question))
 
     def _is_risky(self, question: Question) -> bool:
         """Вопросы, где модель уверенно ошибается."""

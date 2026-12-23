@@ -1,0 +1,239 @@
+"""Источники: вкладки, конспекты, PDF, заголовок теста, книги и поиск. Chrome и сайты придуманные."""
+import asyncio
+
+import pytest
+
+from fake_chrome import FakeChrome, FakePage, install
+from solver.config import MAX_SEARCHES_PER_TEST, SEARCH_ENGINES
+from solver.page import PassagePicker
+from solver.questions import Question, QuestionRules, SearchEvidence
+from solver.sources import (
+    BookFinder, Chrome, ChromeTab, ImageSearch, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle, WebSearch,
+)
+from solver.sources.page_scripts import (
+    BOOK_CHAPTERS_JS, BOOK_LINKS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS, RESULT_LINKS_JS,
+    RESULTS_TEXT_JS, WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
+)
+
+ENGINES = [address.split("{q}")[0] for _, address, _ in SEARCH_ENGINES]
+LAMP = "Мастер Тихон зажигал фонарь на старой мельнице каждый вечер. "
+FILLER = "Погода стояла ясная, дорога вела через широкое поле к далёкому лесу. " * 8
+# Много разных отрывков: редкое слово видно только в большом тексте
+WORDS = "озеро ветер парус берег чайка песок лодка камень туман сосна причал якорь маяк волна".split()
+BOOK = "\n".join(f"{' '.join(word + str(i) for word in WORDS)}. ".translate(str.maketrans("0123456789", "абвгдежзик")) * 4
+                 for i in range(30))
+QUESTION = Question.from_page({"type": "single", "text": "Кто зажигал фонарь на мельнице?",
+                               "options": [{"id": "a", "text": "Тихон"}, {"id": "b", "text": "Прохор"}]})
+
+
+def make_pdf(*pages: list[str]) -> bytes:
+    """Маленький PDF. Буквы латинские: для русских пришлось бы вкладывать шрифт."""
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(len(pages)))
+    objects = ["<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Kids[{kids}]/Count {len(pages)}>>",
+               "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    for i, lines in enumerate(pages):
+        text = "BT /F1 12 Tf 14 TL 50 700 Td " + " ".join(f"({line}) Tj T*" for line in lines) + " ET"
+        objects += [f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents {5 + 2 * i} 0 R"
+                    "/Resources<</Font<</F1 3 0 R>>>>>>", f"<</Length {len(text)}>>stream\n{text}\nendstream"]
+    body, places = "%PDF-1.4\n", []
+    for number, content in enumerate(objects, 1):
+        places.append(len(body))
+        body += f"{number} 0 obj\n{content}\nendobj\n"
+    table = "".join(f"{place:010} 00000 n \n" for place in places)
+    return (f"{body}xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}"
+            f"trailer<</Size {len(objects) + 1}/Root 1 0 R>>\nstartxref\n{len(body)}\n%%EOF").encode()
+
+
+def test_chrome_lists_only_ordinary_tabs(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = {"/json/version": {"webSocketDebuggerUrl": "ws://chrome"},
+               "/json": [{"id": "1", "type": "page", "title": "Untitled", "url": "file:///C:/%D0%A2%D0%B5%D0%BC%D0%B0.pdf"},
+                         {"id": "2", "type": "page", "title": "Панель", "url": "devtools://x"},
+                         {"id": "3", "type": "iframe", "title": "Реклама", "url": "https://ads.test"}]}
+    monkeypatch.setattr(Chrome, "_get", lambda self, path: answers[path])
+    chrome = Chrome()
+    chrome.connect()
+    assert chrome.ws_url == "ws://chrome"
+    assert [tab.name for tab in chrome.tabs()] == ["Тема.pdf"]
+
+
+class TestLibrary:
+    def test_finds_passage_with_rare_words(self) -> None:
+        library = ReferenceLibrary()
+        assert library.is_empty and library.add("Конспект", BOOK + LAMP + BOOK)
+        found = library.find("Кто зажигал фонарь на мельнице?")
+        assert found and "Тихон" in found[0]
+        assert library.find("Чему равна скорость света?") == []
+        assert library.knows("фонар") and not library.knows("скоро")
+
+    def test_same_text_is_added_once(self) -> None:
+        library = ReferenceLibrary()
+        assert [library.add(name, LAMP + FILLER) for name in ("Вкладка", "Викитека")] == [True, False]
+        assert library.sources == ["Вкладка"]
+
+    def test_short_text_is_not_added(self) -> None:
+        assert not ReferenceLibrary().add("Меню", "Войти")
+
+    def test_picker_marks_question_answered_in_notes(self) -> None:
+        library = ReferenceLibrary()
+        library.add("Конспект", BOOK + LAMP + BOOK)
+        question = Question.from_page({"type": "single", "text": QUESTION.text, "options": [{"id": "a", "text": "Тихон"}]})
+        PassagePicker(library, QuestionRules()).pick([question], is_literary=False)
+        assert question.passages and question.passages_have_answer
+
+
+class TestTitles:
+    @pytest.mark.parametrize("title, topic", [
+        ("Тест по химии: оксиды - Онлайн тест | Сайт", "химии оксиды"),
+        ("Большой тест", ""), ("Большой взрыв", "Большой взрыв"), ("Demo Learning System", ""),
+    ])
+    def test_topic(self, title: str, topic: str) -> None:
+        assert TestTitle(title).topic == topic
+
+    def test_opinion(self) -> None:
+        assert TestTitle("Кто ты из героев?").is_opinion and not TestTitle("Тест по химии").is_opinion
+
+    def test_work_and_author(self) -> None:
+        work = TestTitle("Тест по сказке «Старая мельница», Ветров А. Б. - Пройти онлайн тест").work()
+        assert work == LiteraryWork("Старая мельница", "Ветров")
+        assert work.query == "Ветров Старая мельница читать полный текст"
+
+    def test_author_from_description(self) -> None:
+        assert TestTitle("Тест по сказу «Старая мельница»").work("по сказу А.Б. Ветрова") == LiteraryWork("Старая мельница", "Ветров")
+
+    def test_quotes_are_not_always_a_book(self) -> None:
+        assert TestTitle("Тест «Кто ты из героев»").work() is None
+
+    def test_text_of_the_work(self) -> None:
+        work = LiteraryWork("Старая мельница")
+        assert work.is_in("Жили они у старой мельницы.") and not work.is_in("Старая дорога и новая мельница.")
+
+
+class TestPdf:
+    def test_page_headers_are_removed(self) -> None:
+        text, count = PdfReader().extract(make_pdf(*(["Chapter 1", f"page {n}", f"Fact {n} here", "a", "b"] for n in range(1, 5))))
+        assert count == 4 and "Fact 3 here" in text and "Chapter" not in text and "page" not in text
+
+    def test_file_from_link(self, capsys: pytest.CaptureFixture) -> None:
+        page = FakePage("https://site.test/notes.pdf", file=make_pdf(["The lamp was lit by Tikhon every single evening"]))
+        FakeChrome(tabs=[page])
+        assert "Tikhon" in asyncio.run(PdfReader().read(page))
+        assert "notes.pdf: страниц 1" in capsys.readouterr().out
+
+    def test_broken_file_is_reported(self, capsys: pytest.CaptureFixture) -> None:
+        page = FakePage("https://site.test/notes.pdf")
+        FakeChrome(tabs=[page])
+        assert asyncio.run(PdfReader().read(page)) == ""
+        assert "сайт ответил 404" in capsys.readouterr().out
+
+    def test_viewer_on_page(self) -> None:
+        page = FakePage("https://site.test/book", scripts={PDF_VIEWER_TEXT_JS: {"pages": 2, "text": "푎11 " + FILLER}})
+        assert asyncio.run(PdfReader().read(page)).startswith("a11 ")
+
+
+class TestNotes:
+    @staticmethod
+    def read(monkeypatch: pytest.MonkeyPatch, *texts: str) -> tuple:
+        chrome = install(monkeypatch, FakeChrome(tabs=[FakePage(title=f"Лекция {i}", scripts={PAGE_TEXT_JS: text})
+                                                       for i, text in enumerate(texts, 1)]))
+        library = ReferenceLibrary()
+        ids = [page.id for page in chrome.pages]
+        return asyncio.run(NotesReader("ws://chrome", PdfReader(), library).read(ids)), library
+
+    def test_short_notes_go_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        notes, library = self.read(monkeypatch, LAMP + FILLER, "")
+        assert notes.is_whole and notes.text.startswith("--- МАТЕРИАЛ (Лекция 1) ---\nМастер Тихон")
+        assert library.sources == ["Лекция 1"]
+
+    def test_long_notes_are_cut(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        notes, _ = self.read(monkeypatch, LAMP + FILLER * 40)
+        assert not notes.is_whole and notes.text.endswith(" …") and len(notes.text) < 2600
+
+
+class TestWebSearch:
+    GOOD = "Фонарь на мельнице зажигал Тихон, это знали все. " * 10
+    EMPTY = "Фонарь и мельница: купить недорого, доставка по городу. " * 10
+
+    @staticmethod
+    def results(text: str, *links: str) -> FakePage:
+        return FakePage(scripts={RESULTS_TEXT_JS: text, RESULT_LINKS_JS: list(links)})
+
+    @staticmethod
+    def find(monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
+        chrome = install(monkeypatch, FakeChrome(sites))
+        return asyncio.run(WebSearch().find("ws://chrome", QUESTION.text, SearchEvidence(QUESTION))), chrome
+
+    def test_captcha_moves_to_next_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        found, chrome = self.find(monkeypatch, {ENGINES[0]: self.results("Подтвердите, что вы не робот. " + self.GOOD),
+                                                ENGINES[1]: self.results(self.GOOD)})
+        assert found.engine == SEARCH_ENGINES[1][0] and "Тихон" in found.text
+        assert len(chrome.opened) == 2 and not chrome.pages
+
+    def test_no_answer_in_results_opens_sites(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        site = FakePage(scripts={"() => document.body ? document.body.innerText : ''": self.GOOD})
+        found, chrome = self.find(monkeypatch, {
+            ENGINES[0]: self.results(self.EMPTY, "https://youtube.com/1", "https://mill.test/a"),
+            ENGINES[1]: self.results(self.EMPTY), "https://mill.test": site})
+        assert found.engine.endswith(" + страницы") and "[Страница mill.test]" in found.text
+        assert "https://youtube.com/1" not in chrome.opened and not chrome.pages
+
+    def test_nothing_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        found, chrome = self.find(monkeypatch, {})
+        assert not found.text and len(chrome.opened) == len(ENGINES)
+
+    def test_limits(self) -> None:
+        search = WebSearch()
+        for _ in range(MAX_SEARCHES_PER_TEST):
+            assert not search.is_limit_reached
+            search.count("запрос")
+            assert search.was_used
+            search.answer_given()
+        assert search.is_limit_reached and not search.was_used
+
+
+class TestImageSearch:
+    @staticmethod
+    def find(text: str, *titles: str) -> tuple:
+        chrome = FakeChrome({"https://yandex.ru/images": FakePage(scripts={IMAGE_RESULTS_JS: {"text": text, "titles": list(titles)}})})
+        return asyncio.run(ImageSearch().find(chrome, "https://site.test/1.png")), chrome
+
+    def test_most_frequent_name(self) -> None:
+        label, chrome = self.find("Картинка", "Иван Ветров: портрет", "художник Иван Ветров", "Скачать Обои Даром")
+        assert "чаще всего: Иван Ветров" in label.text and not chrome.pages
+
+    def test_captcha(self) -> None:
+        label, _ = self.find("Подтвердите, что вы не робот")
+        assert label.is_captcha and not label.text
+
+
+class TestBookFinder:
+    WORK = LiteraryWork("Старая мельница", "Ветров")
+    TEXT = "Ветров. Старая мельница. " + LAMP * 50
+    WIKISOURCE = "https://ru.wikisource.org/w/"
+
+    def find(self, monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
+        chrome = install(monkeypatch, FakeChrome(sites))
+        return [book.url for book in asyncio.run(BookFinder("ws://chrome", self.WORK).find())], chrome
+
+    @staticmethod
+    def book(text: str, **scripts: object) -> FakePage:
+        return FakePage(scripts={BOOK_CHAPTERS_JS: {"text": text, "pages": 1, "seconds": 0}, MAIN_TEXT_JS: text, **scripts})
+
+    def test_wikisource_comes_first(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        url = "https://ru.wikisource.org/wiki/mill"
+        found, chrome = self.find(monkeypatch, {self.WIKISOURCE: FakePage(scripts={WIKISOURCE_RESULT_JS: [url]}),
+                                                url: self.book(self.TEXT)})
+        assert found == [url] and len(chrome.opened) == 2 and not chrome.pages
+
+    def test_fork_page_leads_to_author(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fork, right = "https://ru.wikisource.org/wiki/Старая_мельница", "https://ru.wikisource.org/wiki/2"
+        links = [["https://ru.wikisource.org/wiki/3", "Мельницы"], [right, "Старая мельница (Ветров)"]]
+        found, _ = self.find(monkeypatch, {self.WIKISOURCE: FakePage(scripts={WIKISOURCE_RESULT_JS: [fork]}),
+                                           fork: self.book("", **{WIKISOURCE_LINKS_JS: links}), right: self.book(self.TEXT)})
+        assert found == [right]
+
+    def test_other_book_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        links = ["https://a.test/other", "https://b.test/right"]
+        found, _ = self.find(monkeypatch, {ENGINES[0]: FakePage(scripts={BOOK_LINKS_JS: links}),
+                                           links[0]: self.book("Ветров. Старая плотина и мельница. " + FILLER * 5),
+                                           links[1]: self.book(self.TEXT)})
+        assert found == [links[1]]

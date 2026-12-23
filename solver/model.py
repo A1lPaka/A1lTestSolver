@@ -10,13 +10,11 @@ from browser_use.llm.messages import ContentPartImageParam, ContentPartTextParam
 
 from .actions import build_tools
 from .config import (
-    LLM_TIMEOUT, LLM_TIMEOUT_THINK, LOG_THINKING_CHARS, MAX_SEARCHES_PER_TEST, MAX_SHOWN_QUESTIONS, MODEL,
+    LLM_TIMEOUT, LLM_TIMEOUT_THINK, LOG_THINKING_CHARS, MAX_SHOWN_QUESTIONS, MODEL,
     NUM_CTX, NUM_PREDICT, NUM_PREDICT_THINK, PERSONA, SEARCH_ENABLED, THINK, VERIFY_BY_SEARCH, VISION_ON_DEMAND,
 )
 from .driver import DRIVER
-from .notes import _LIT_ANALYSIS_RE
 from .questions import OptionMatcher, QuestionType, without_site_number
-from .search import SEARCH_STATE
 from .solvers import MatrixSolver
 from .state import LAST_ACTION
 from .text import _is_nav_text, _norm, _same_answer, clean
@@ -68,7 +66,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
         if q.picture.holds_question or q.picture.holds_codes or q.picture.was_read:
             return True, f"В{n} — условие на картинке: прочитать и решить по шагам"
     if ("Результаты поиска" not in recent and VERIFY_BY_SEARCH and SEARCH_ENABLED
-            and SEARCH_STATE["since_answer"] == 0 and SEARCH_STATE["total"] < MAX_SEARCHES_PER_TEST
+            and not DRIVER.search.was_used and not DRIVER.search.is_limit_reached
             and any(DRIVER.planner.required_query(q) for _, q in real)):
         # скрипт всё равно заменит ответ поиском — размышлять до поиска бесполезно (лишние 5–50 сек)
         return False, "сначала поиск в интернете, размышления — после него"
@@ -78,7 +76,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
             # пишет «все верны»; с размышлениями проверяет каждый вариант по отдельности
             return True, f"В{n} — найти ошибку / лишнее: проверить каждый вариант"
     if "Результаты поиска" in recent:
-        if any(_LIT_ANALYSIS_RE.search(q.text) for _, q in real):
+        if any(DRIVER.rules.asks_meaning(q) for _, q in real):
             return True, "смысловой вопрос — сверяю найденное с вариантами"
         if any(q.type is QuestionType.MULTI for _, q in real):
             return True, "несколько верных — сверяю каждый вариант с найденным"
@@ -93,7 +91,7 @@ def _think_decision(messages) -> tuple[bool | str, str]:
         if why:
             return True, f"В{n} — {why}"
     for n, q in real:
-        if _LIT_ANALYSIS_RE.search(q.text):
+        if DRIVER.rules.asks_meaning(q):
             return True, f"В{n} — анализ текста (смысл / приём)"
     calc = sum(1 for _, q in real if DRIVER.rules.is_calculation(q))
     if calc >= 2:
@@ -290,7 +288,7 @@ class TestOllama(ChatOllama):
         в рассуждениях — вместо клика запускаем поиск по вопросу. Только если лимиты позволяют."""
         if not SEARCH_ENABLED:
             return None
-        if SEARCH_STATE["total"] >= MAX_SEARCHES_PER_TEST:
+        if DRIVER.search.is_limit_reached:
             return None
         clicks = [getattr(getattr(a, "root", a), "click", None) for a in out.action]
         answers = [p for a in out.action if (p := getattr(getattr(a, "root", a), "answer", None)) is not None]
@@ -309,7 +307,7 @@ class TestOllama(ChatOllama):
                 q = DRIVER.find_question(p.question)
                 if q is None or q.key in DRIVER.hints.checked:
                     continue
-                if i == 0 and SEARCH_STATE["since_answer"] >= 1:
+                if i == 0 and DRIVER.search.was_used:
                     DRIVER.hints.checked.add(q.key)   # только что искали — это ответ по найденному
                     continue
                 query = DRIVER.planner.required_query(q)
@@ -322,7 +320,7 @@ class TestOllama(ChatOllama):
                 data = out.model_dump(exclude_none=True)
                 data["action"] = data["action"][:i] + [{"web_search": {"query": query}}]
                 return output_format.model_validate(data)
-        if SEARCH_STATE["since_answer"] >= 1:
+        if DRIVER.search.was_used:
             return None
         if not answers and not any(c is not None and not _is_nav_text(c.text or "") for c in clicks):
             return None
@@ -466,7 +464,6 @@ async def create_agent(ws_url: str, task: str, test_target_id: str):
         wait_between_actions=0.3,
     )
     browser = Browser(cdp_url=ws_url, browser_profile=profile)
-    SEARCH_STATE.update(total=0, since_answer=0)  # лимиты поиска — на каждый запуск заново
 
     # browser-use при подключении берёт ПЕРВУЮ вкладку, а не активную — переключаем явно.
     # Повторный start() внутри agent.run() переподключение пропускает.
@@ -474,7 +471,8 @@ async def create_agent(ws_url: str, task: str, test_target_id: str):
     await browser.event_bus.dispatch(SwitchTabEvent(target_id=test_target_id))
 
     # Отдельное подключение Playwright к той же вкладке: распознавание вопросов и ответы
-    DRIVER.__init__(DRIVER.subject)   # память прошлого теста не нужна, а тема уже определена до запуска
+    # память прошлого теста не нужна, и лимиты поиска начинаются заново, а тема и конспекты уже готовы до запуска
+    DRIVER.__init__(DRIVER.subject, DRIVER.library)
     try:
         await DRIVER.tab.attach(ws_url, test_target_id)
     except Exception as e:
