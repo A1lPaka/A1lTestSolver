@@ -89,6 +89,26 @@ class TestWaiter:
         assert tab.reads == reads + 1
 
 
+class TestWaitBeforeFinish:
+    @staticmethod
+    def reads(final: list[dict], is_waited: bool) -> int:
+        """Сколько раз прочитана страница перед концом теста. Один раз — значит, не ждали."""
+        tab = FakeTab(page() | {"final": final})
+        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
+        waiter.answer_given()
+        if is_waited:
+            asyncio.run(waiter.wait(timeout=0.1))
+        before = tab.reads
+        asyncio.run(waiter.wait_before_finish(timeout=0.1))
+        return tab.reads - before
+
+    def test_waits_once(self) -> None:
+        final = [{"text": "Сдать тест", "id": "f", "disabled": False}]
+        assert self.reads(final, is_waited=True) == 1
+        assert self.reads(final, is_waited=False) > 1   # на этой странице ещё не ждали
+        assert self.reads([], is_waited=True) > 1       # кнопки сдачи нет: вопрос ещё может появиться
+
+
 def test_progress_keeps_furthest_counter() -> None:
     progress = ProgressCounter(FakeTab([7, 10], [1, 5], None))
     assert [asyncio.run(progress.update()) for _ in range(3)] == [(7, 10)] * 3

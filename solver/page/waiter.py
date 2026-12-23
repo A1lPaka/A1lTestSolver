@@ -56,6 +56,14 @@ class QuestionWaiter:
             self._waited_in_vain = self._look(snapshot)
         return snapshot
 
+    async def wait_before_finish(self, timeout: float = 8) -> PageSnapshot:
+        """Перед концом теста ждёт обязательно: вопросы могут появиться ниже. Не ждёт второй раз, если на этой же
+        странице уже дождались только кнопки «Сдать тест»."""
+        snapshot = await self._reader.read()
+        if snapshot.final_buttons and self._look(snapshot) == self._waited_in_vain:
+            return snapshot
+        return await self.wait(timeout, force=True)
+
     def _has_unanswered(self, snapshot: PageSnapshot) -> bool:
         return any(not self._is_answered(question) for question in snapshot.questions)
 

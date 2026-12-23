@@ -4,6 +4,8 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+import ollama
 import pytest
 from browser_use import ActionResult, ChatOllama
 from browser_use.agent.views import AgentOutput
@@ -11,6 +13,7 @@ from browser_use.llm.messages import UserMessage
 
 from solver.model import AgentActions, QuizModel
 from solver.model.elements import ElementDragger
+from solver.model.model_check import check_model
 from solver.model.reply import ReplyMemory, allows_only_done
 from solver.model.reply_fixer import ReplyFixer
 from solver.model.thinking import ThinkingPolicy
@@ -294,3 +297,17 @@ class TestActions:
         session.finish_refusal = refusal
         result, _ = self.run(session, "finish_test")
         assert "остались вопросы" in result.error and not result.is_done
+
+
+@pytest.mark.parametrize("problem, text", [
+    (ConnectionError("refused"), "Ollama не отвечает"),
+    (httpx.ReadTimeout("slow"), "Ollama не отвечает"),
+    (ollama.ResponseError("not found", 404), "ollama pull qwen3.5:9b"),
+])
+def test_model_problem_is_explained(monkeypatch: pytest.MonkeyPatch, problem: Exception, text: str) -> None:
+    def show(self: ollama.Client, model: str) -> None:
+        raise problem
+
+    monkeypatch.setattr(ollama.Client, "show", show)
+    with pytest.raises(RuntimeError, match=text):
+        check_model("qwen3.5:9b")

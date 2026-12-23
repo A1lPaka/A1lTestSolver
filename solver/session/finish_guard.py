@@ -45,7 +45,7 @@ class FinishGuard:
     async def refusal(self) -> str | None:
         """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
         await self._tab.close_popups()
-        snapshot = await self._waiter.wait(timeout=8, force=True)
+        snapshot = await self._waiter.wait_before_finish()
         left = len(self._book.unanswered(snapshot))
         if not left and self._book.unseen_number(snapshot) and self._unseen_refusals < 3:
             self._unseen_refusals += 1

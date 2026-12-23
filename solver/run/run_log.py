@@ -25,13 +25,21 @@ class _ConsoleCopy:
 
     def write(self, text: str) -> int:
         if self._console is not None:
-            self._console.write(text)
+            self._write_to_console(text)
         try:
             self._file.write(_COLORS_RE.sub("", text))
             self._file.flush()
         except Exception:
             pass
         return len(text)
+
+    def _write_to_console(self, text: str) -> None:
+        """Вывод, перенаправленный в файл или другую программу, часто не знает значков вроде 🙋: ставим вместо них «?»."""
+        try:
+            self._console.write(text)
+        except UnicodeEncodeError:
+            encoding = self._console.encoding
+            self._console.write(text.encode(encoding, "replace").decode(encoding))
 
     def flush(self) -> None:
         if self._console is not None:
@@ -48,23 +56,39 @@ class RunLog:
         self._level = logging.DEBUG if settings.is_debug_log else logging.INFO
         self.path: Path = settings.log_dir / time.strftime("run_%Y-%m-%d_%H-%M-%S.log")
         self._handler: logging.Handler | None = None
+        self._file: TextIO | None = None
+        self._console: tuple[Any, Any] = (None, None)   # stdout и stderr, какими они были до start
 
     def start(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        file = open(self.path, "a", encoding="utf-8", buffering=1)
-        self._handler = logging.StreamHandler(file)
+        self._file = open(self.path, "a", encoding="utf-8", buffering=1)
+        self._handler = logging.StreamHandler(self._file)
         self._handler.setFormatter(_PlainFormatter("%(asctime)s %(levelname)-7s [%(name)s] %(message)s", "%H:%M:%S"))
         self._handler.setLevel(self._level)
         self.attach()
-        sys.stdout = _ConsoleCopy(sys.stdout, file)
-        sys.stderr = _ConsoleCopy(sys.stderr, file)
+        self._console = sys.stdout, sys.stderr
+        sys.stdout = _ConsoleCopy(sys.stdout, self._file)
+        sys.stderr = _ConsoleCopy(sys.stderr, self._file)
+
+    def stop(self) -> None:
+        """Закрывает файл. Нужно окну: оно проводит несколько тестов подряд, и у каждого должен быть свой лог."""
+        if self._file is None:
+            return
+        sys.stdout, sys.stderr = self._console
+        for logger in self._loggers():
+            logger.removeHandler(self._handler)
+        self._file.close()
+        self._file = self._handler = None
 
     def attach(self) -> None:
         """Подключает файл ко всем логам программы. Повторить после создания агента: browser-use заводит новые."""
         if self._handler is None:
             return
-        separate = [logger for logger in logging.root.manager.loggerDict.values()
-                    if isinstance(logger, logging.Logger) and not logger.propagate]
-        for logger in [logging.getLogger(), *separate]:
-            if self._handler not in logger.handlers:
+        for logger in self._loggers():
+            if self._handler not in logger.handlers and (logger is logging.root or not logger.propagate):
                 logger.addHandler(self._handler)
+
+    @staticmethod
+    def _loggers() -> list[logging.Logger]:
+        named = logging.root.manager.loggerDict.values()
+        return [logging.root, *(logger for logger in named if isinstance(logger, logging.Logger))]

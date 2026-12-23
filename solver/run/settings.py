@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-PROJECT_DIR = Path(__file__).resolve().parents[2]   # A1lTestSolver: логи и журнал лежат здесь, а не в solver/
+PROJECT_DIR = Path(__file__).resolve().parents[2]   # A1lTestSolver: логи, отчёт и журнал лежат здесь, а не в solver/
 
 _OWN_PERSONA = ("standard", "стандарт", "1")
 
@@ -88,7 +88,7 @@ class Settings:
     )
 
     # ---------- Файлы ----------
-    report_file: Path = Path("report.txt")                    # в текущей папке
+    report_file: Path = PROJECT_DIR / "report.txt"            # отчёт о последнем прогоне
     log_dir: Path = PROJECT_DIR / "logs"                      # полный лог каждого запуска
     history_file: Path = PROJECT_DIR / "tests_history.csv"    # журнал всех прогонов, открывается в Excel
     is_debug_log: bool = False                                # писать в лог и самые мелкие подробности

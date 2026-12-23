@@ -59,6 +59,11 @@ class TestPage:
     def is_ready(self) -> bool:
         return self.page is not None and not self.page.is_closed()
 
+    @property
+    def is_closed(self) -> bool:
+        """Вкладка была подключена, но её закрыли. Не подключалась вовсе — это не «закрыта»."""
+        return self.page is not None and self.page.is_closed()
+
     # --- фреймы ---
     @property
     def live_test_frame(self) -> Any:

@@ -64,9 +64,19 @@ class QuizAgent:
             tools=AgentActions(self._settings, self._session).tools,
         )
 
-    async def run(self) -> Any:
-        """Решает тест до конца. Возвращает журнал шагов."""
-        return await self._agent.run(max_steps=self._settings.max_steps)
+    async def run(self) -> None:
+        """Решает тест до конца. Не дошёл до конца — будет ошибка: сам browser-use в этом случае просто останавливается."""
+        await self._agent.run(max_steps=self._settings.max_steps, on_step_start=self._check_tab)
+        await self._check_tab()
+        if not self._agent.history.is_successful():
+            errors = [error for error in self._agent.history.errors() if error]
+            reason = f" ({errors[-1].splitlines()[0][:200]})" if errors else ""
+            raise RuntimeError(f"агент остановился, не закончив тест{reason}")
+
+    async def _check_tab(self, _: Agent | None = None) -> None:
+        """Перед каждым шагом. Если вкладку закрыли, browser-use переходит на другую и стал бы нажимать там."""
+        if self._session.tab.is_closed:
+            raise RuntimeError("закрыта вкладка с тестом или сам Chrome")
 
     def stop(self) -> None:
         """Не начинать следующий шаг. Текущий прерывает TestRun."""

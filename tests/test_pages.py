@@ -56,14 +56,15 @@ def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
     return old
 
 
+# Идёт 45 секунд, поэтому стоит раньше остальных: начнётся последней — все будут её ждать.
+def test_done_button_is_left_to_human(original: ModuleType) -> None:
+    _check_page(original, "04c_pary_drag", FULL_STEPS)
+
+
 @pytest.mark.parametrize("name", QUICK)
 def test_quick_pages(original: ModuleType, name: str) -> None:
     old = _check_page(original, name, QUICK_STEPS)
     assert old.accepted, "ни один ответ не поставлен: проверка ничего не проверила"
-
-
-def test_done_button_is_left_to_human(original: ModuleType) -> None:
-    _check_page(original, "04c_pary_drag", FULL_STEPS)
 
 
 @pytest.mark.slow

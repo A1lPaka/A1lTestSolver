@@ -152,9 +152,11 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `QuizAgent` | агент browser-use, подключённый к вкладке с тестом | `quiz_agent.py` |
 | `Report` | отчёт об ответах | `report.py` |
 | `RunHistory`, `RunRecord` | журнал прогонов и одна его строка | `history.py` |
-| `RunLog` | полный лог запуска | `run_log.py` |
+| `RunLog` | полный лог запуска: `start` и `stop`, свой файл у каждого теста | `run_log.py` |
 
 К первому плану добавлены `TestPreparation` и `QuizAgent`: иначе `TestRun` делал бы всё сам. Ещё добавлен `AnswerRecord` в `session/answer_book.py` — один поставленный ответ, раньше это был словарь.
+
+Проверка, что Ollama работает и модель в ней есть, — функция `check_model` в `model/model_check.py`. `TestRun` вызывает её первой.
 
 Подготовка библиотеки browser-use (заплатка для текста из одного символа, лог) — функция `set_up_browser_use` в `browser_use_setup.py`. Её вызывает `__main__.py` после всех импортов.
 

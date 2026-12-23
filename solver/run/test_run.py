@@ -3,8 +3,8 @@ import asyncio
 import logging
 import time
 
-from ..events import ErrorHappened, Finished, Listener, Note, Outcome, Stage, StageStarted
-from ..model import QuizModel
+from ..events import ErrorHappened, Event, Finished, Listener, Note, Outcome, Stage, StageStarted
+from ..model import QuizModel, check_model
 from ..session import TestSession
 from ..sources import Chrome, ChromeTab
 from .history import RunHistory, RunRecord
@@ -36,8 +36,8 @@ class TestRun:
         self._chrome = chrome
         self._log = log
         self._history = history
-        self._tell = tell
-        self._preparation = TestPreparation(settings, chrome, tell)
+        self._listener = tell
+        self._preparation = TestPreparation(settings, chrome, self._tell)
         self._session: TestSession | None = None
         self._model: QuizModel | None = None
         self._agent: QuizAgent | None = None
@@ -59,6 +59,13 @@ class TestRun:
             await self._release()
         self._tell(Finished(outcome, report.summary, report.score, report.seconds) if report else Finished(outcome))
         return outcome
+
+    def _tell(self, event: Event) -> None:
+        """Сообщает о событии. Окно уже закрыто или не справилось — это не повод бросать тест и не выгружать модель."""
+        try:
+            self._listener(event)
+        except Exception:
+            logging.exception("Событие %s не доставлено", type(event).__name__)
 
     def stop(self) -> None:
         """Прерывает работу, даже посреди размышлений модели. Можно вызывать из другого потока, например из окна."""
@@ -102,6 +109,7 @@ class TestRun:
 
     async def _solve(self, test_tab: ChromeTab, note_tabs: list[ChromeTab]) -> None:
         self._start_stage(Stage.PREPARING)
+        await asyncio.to_thread(check_model, self._settings.model)
         await self._preparation.prepare(test_tab, note_tabs)
         self._chrome.show(test_tab)
         self._start_stage(Stage.CONNECTING)
