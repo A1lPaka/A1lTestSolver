@@ -201,9 +201,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | Класс | За что отвечает | Файл |
 |---|---|---|
 | `Win98Theme` | весь вид: цвета, размеры, шрифт, увеличение точки | `theme.py` |
-| `TextFont` | что холсту нужно от любого шрифта | `text_font.py` |
-| `SmoothFont` | шрифт текста MS W98 UI из `ui/fonts` | `smooth_font.py` |
-| `BitmapFont` | точечный шрифт заголовка из файла Windows | `bitmap_font.py` |
+| `SmoothFont` | шрифт MS W98 UI из `ui/fonts`: обычный для текста, жирный для заголовка | `smooth_font.py` |
 | `fit_to_screen()` | размер точки под масштаб Windows | `screen_fit.py` |
 | `Area` | движок расстановки: от свободного места отрезают куски под детали | `area.py` |
 | `Canvas` | рисует рамки, текст и значки | `canvas.py` |

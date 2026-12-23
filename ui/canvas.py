@@ -9,7 +9,7 @@ from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter
 
 from ui.area import Area
 from ui.pictures import Rows, picture_from_rows
-from ui.text_font import TextFont
+from ui.smooth_font import SmoothFont
 from ui.theme import Win98Theme
 
 
@@ -84,7 +84,7 @@ class Canvas:
         self.text(area, text, self._theme.colors.shadow, align)
 
     def title(self, area: Area, text: str, color: str) -> None:
-        """Название в заголовке: жирное, из таких же точек, как рамки."""
+        """Название в заголовке: тот же шрифт, но жирный."""
         self._write(area, text, color, self._theme.title_font, TextAlign.LEFT)
 
     def glyph(self, area: Area, rows: Rows, color: str) -> None:
@@ -98,7 +98,7 @@ class Canvas:
 
     # --- внутреннее ---
 
-    def _write(self, area: Area, text: str, color: str, font: TextFont, align: TextAlign, shift: int = 0) -> None:
+    def _write(self, area: Area, text: str, color: str, font: SmoothFont, align: TextAlign, shift: int = 0) -> None:
         """Пишет в пикселях экрана. Не помещается — в конце многоточие. shift — сдвиг вправо и вниз для тени."""
         zoom = self._theme.zoom
         width, height = area.width * zoom, area.height * zoom

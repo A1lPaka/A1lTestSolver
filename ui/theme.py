@@ -6,9 +6,7 @@
 import math
 from dataclasses import dataclass, field
 
-from ui.bitmap_font import load_font
 from ui.smooth_font import SmoothFont, load_smooth_font
-from ui.text_font import TextFont
 
 
 @dataclass(frozen=True)
@@ -70,9 +68,7 @@ class Win98Theme:
     zoom: int = 2
     font_file: str = "MSW98UI-Regular.ttf"    # шрифт текста, лежит в ui/fonts
     font_size: float = 8.372           # в точках рисунка: 16,7 пикселя при обычном масштабе, как на сайте шрифта
-    title_file: str = "smaller.fon"    # Small Fonts: название в заголовке. Лежит в папке шрифтов Windows
-    title_points: int = 7              # в файле есть 2-7
-    spare_title_file: str = "MSW98UI-Bold.ttf"    # из ui/fonts: если в Windows нет title_file
+    title_font_file: str = "MSW98UI-Bold.ttf"    # он же, но жирный: название в заголовке
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
@@ -81,12 +77,8 @@ class Win98Theme:
         return load_smooth_font(self.font_file, self.font_size * self.zoom)
 
     @property
-    def title_font(self) -> TextFont:
-        """Шрифт названия. На чужом компьютере нужного файла может не быть, тогда берётся запасной."""
-        try:
-            return load_font(self.title_file, self.title_points, self.zoom, thick=True)
-        except OSError:
-            return load_smooth_font(self.spare_title_file, self.font_size * self.zoom, is_bold=True)
+    def title_font(self) -> SmoothFont:
+        return load_smooth_font(self.title_font_file, self.font_size * self.zoom, is_bold=True)
 
     def text_width(self, text: str) -> int:
         """Сколько точек рисунка займёт обычный текст, с округлением вверх."""

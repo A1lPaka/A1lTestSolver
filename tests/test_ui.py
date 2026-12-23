@@ -10,10 +10,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
-from ui.bitmap_font import load_font
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
-from ui.smooth_font import SmoothFont
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
 from ui.window import Win98Window
@@ -77,17 +75,6 @@ def test_rows_follow_shares():
 
 # --- шрифты ---
 
-def test_title_font_knows_russian_letters():
-    font = load_font("smaller.fon", 7)
-    assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
-    assert len(font.rows("Жук")[0]) == font.width("Жук")
-
-
-def test_title_font_survives_unknown_letter():
-    font = load_font("smaller.fon", 7)
-    assert font.rows("\N{GRINNING FACE}") == font.rows("?")
-
-
 def drawn(font, text, dots_per_meter=3780):
     """Строка, написанная на мониторе с такой плотностью точек."""
     image = QImage(200, 60, QImage.Format.Format_RGB32)
@@ -125,10 +112,9 @@ def test_text_font_grows_with_window(application):
     assert big.width("Конспект") == pytest.approx(small.width("Конспект") * 2, rel=0.05)    # буквы идут по целым пикселям
 
 
-def test_window_opens_without_windows_font(application):
-    window = ShowcaseWindow(Win98Theme(title_file="no_such_file.fon"))
-    assert isinstance(window.theme.title_font, SmoothFont)
-    assert not window.grab().isNull()
+def test_title_is_bold(application):
+    theme = Win98Theme(zoom=PIXEL)
+    assert theme.title_font.width("A1lTestSolver") > theme.font.width("A1lTestSolver")
 
 
 def test_font_shortens_long_text(application):

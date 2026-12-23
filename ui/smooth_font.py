@@ -9,16 +9,15 @@ from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPaintDevice, QPainter
 
-from ui.text_font import TextFont
-
 FONTS_FOLDER = Path(__file__).parent / "fonts"
+ELLIPSIS = "..."
 POINTS_PER_INCH = 72
 DOTS_PER_METER = 3780        # обычная плотность, 96 точек на дюйм
 LETTER_SPACING = 0.02        # промежуток между буквами, доля от размера шрифта: как на сайте
 
 
-class SmoothFont(TextFont):
-    """Гладкий шрифт из файла в папке fonts."""
+class SmoothFont:
+    """Гладкий шрифт одного размера из папки fonts. Все размеры — в пикселях экрана."""
 
     def __init__(self, family: str, size: float, is_bold: bool = False) -> None:
         """size — размер в пикселях, можно дробный."""
@@ -29,12 +28,21 @@ class SmoothFont(TextFont):
         self._metrics = QFontMetricsF(self._font_for(ruler), ruler)
         self._baseline = round(self._metrics.ascent()) + 1     # строка, на которой стоят буквы
         self.capital_height = round(self._metrics.capHeight())
-        self.top_gap = self._baseline - self.capital_height
+        self.top_gap = self._baseline - self.capital_height    # пусто над заглавной буквой
 
     def width(self, text: str) -> int:
         return math.ceil(self._metrics.horizontalAdvance(text))
 
+    def shorten(self, text: str, width: int) -> str:
+        """Текст, который помещается в width. Если обрезан, в конце многоточие."""
+        if self.width(text) <= width:
+            return text
+        while text and self.width(text + ELLIPSIS) > width:
+            text = text[:-1]
+        return text.rstrip() + ELLIPSIS
+
     def draw(self, painter: QPainter, x: int, y: int, text: str, color: str) -> None:
+        """Пишет строку. x, y — её левый верхний угол."""
         painter.setFont(self._font_for(painter.device()))
         painter.setPen(QColor(color))
         painter.drawText(x, y + self._baseline, text)
