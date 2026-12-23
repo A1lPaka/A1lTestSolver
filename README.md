@@ -11,5 +11,3 @@
 ## Автор
 
 [A1lPaka](https://github.com/A1lPaka): идея, дизайн и иконки. Код пишется вместе с Claude Code.
-
-Шрифт в окне — [MS W98 UI](https://martyr.shop/fonts/ms-w98-ui/): Microsoft, Lev Leontev, martyr—. Подробнее о нём и об авторах картинок — в [IMAGE_CREDITS.md](tests/pages/IMAGE_CREDITS.md).
