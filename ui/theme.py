@@ -69,6 +69,7 @@ class Win98Theme:
     font_file: str = "MSW98UI-Regular.ttf"    # шрифт текста, лежит в ui/fonts
     font_size: float = 8.372           # в точках рисунка: 16,7 пикселя при обычном масштабе, как на сайте шрифта
     title_font_file: str = "MSW98UI-Bold.ttf"    # он же, но жирный: название в заголовке
+    title_stretch: int = 125           # ширина букв названия в процентах, высота от неё не зависит
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
@@ -78,7 +79,8 @@ class Win98Theme:
 
     @property
     def title_font(self) -> SmoothFont:
-        return load_smooth_font(self.title_font_file, self.font_size * self.zoom, is_bold=True)
+        return load_smooth_font(self.title_font_file, self.font_size * self.zoom, is_bold=True,
+                                stretch=self.title_stretch)
 
     def text_width(self, text: str) -> int:
         """Сколько точек рисунка займёт обычный текст, с округлением вверх."""

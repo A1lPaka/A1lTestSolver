@@ -117,6 +117,12 @@ def test_title_is_bold(application):
     assert theme.title_font.width("A1lTestSolver") > theme.font.width("A1lTestSolver")
 
 
+def test_title_stretch_changes_only_width(application):
+    usual, wide = Win98Theme(title_stretch=100).title_font, Win98Theme(title_stretch=125).title_font
+    assert wide.width("A1lTestSolver") > usual.width("A1lTestSolver")
+    assert wide.capital_height == usual.capital_height
+
+
 def test_font_shortens_long_text(application):
     font = Win98Theme(zoom=PIXEL).font
     short = font.shorten("Очень длинное название вкладки", 120)

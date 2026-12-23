@@ -19,11 +19,12 @@ LETTER_SPACING = 0.02        # промежуток между буквами, �
 class SmoothFont:
     """Гладкий шрифт одного размера из папки fonts. Все размеры — в пикселях экрана."""
 
-    def __init__(self, family: str, size: float, is_bold: bool = False) -> None:
-        """size — размер в пикселях, можно дробный."""
+    def __init__(self, family: str, size: float, is_bold: bool = False, stretch: int = 100) -> None:
+        """size — размер в пикселях, можно дробный. stretch — ширина букв в процентах, высота не меняется."""
         self._family = family
         self._size = size
         self._is_bold = is_bold
+        self._stretch = stretch
         ruler = self._ruler()
         self._metrics = QFontMetricsF(self._font_for(ruler), ruler)
         self._baseline = round(self._metrics.ascent()) + 1     # строка, на которой стоят буквы
@@ -52,6 +53,7 @@ class SmoothFont:
         font = QFont(self._family)
         font.setPointSizeF(self._size * POINTS_PER_INCH / device.logicalDpiY())
         font.setBold(self._is_bold)
+        font.setStretch(self._stretch)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, self._size * LETTER_SPACING)
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
@@ -67,9 +69,9 @@ class SmoothFont:
 
 
 @lru_cache
-def load_smooth_font(file_name: str, size: float, is_bold: bool = False) -> SmoothFont:
+def load_smooth_font(file_name: str, size: float, is_bold: bool = False, stretch: int = 100) -> SmoothFont:
     """Шрифт нужного размера из папки fonts. Прочитанное запоминается."""
-    return SmoothFont(_family(file_name), size, is_bold)
+    return SmoothFont(_family(file_name), size, is_bold, stretch)
 
 
 @lru_cache
