@@ -7,7 +7,7 @@ from ui.theme import Win98Theme
 from ui.widgets import Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 207
+CONTENT_WIDTH = 207     # при масштабе 100 %
 
 
 class StartWindow(Win98Window):
@@ -16,7 +16,7 @@ class StartWindow(Win98Window):
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__(theme, "A1lTestSolver")
-        self._launch = Win98Button(self, "Запустить браузер", browser_stub())
+        self._launch = Win98Button(self, "Запустить браузер", browser_stub)
         self._launch.clicked.connect(self.launch_clicked)
         self.fit_to_content()
 
@@ -25,7 +25,7 @@ class StartWindow(Win98Window):
         return self.theme.sizes.tight_padding
 
     def content_size(self) -> Size:
-        return Size(CONTENT_WIDTH, self._launch.preferred_size().height)
+        return Size(self.theme.scaled(CONTENT_WIDTH), self._launch.preferred_size().height)
 
     def arrange_content(self, area: Area) -> None:
         self._launch.place(area)

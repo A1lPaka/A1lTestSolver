@@ -25,7 +25,7 @@ def application():
 
 @pytest.fixture
 def window(application):
-    window = Win98Window(Win98Theme(pixel=PIXEL), "Проверка")
+    window = Win98Window(Win98Theme(scale=100, pixel=PIXEL), "Проверка")
     window.resize(400, 400)
     window.show()
     yield window
@@ -174,7 +174,7 @@ def test_title_bar_moves_window(window):
 
 
 def test_start_window_gives_way_to_next(application):
-    showcase = Showcase(Win98Theme(pixel=PIXEL))
+    showcase = Showcase(Win98Theme(scale=100, pixel=PIXEL))
     showcase.start.show()
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
@@ -182,8 +182,8 @@ def test_start_window_gives_way_to_next(application):
 
 
 def test_showcase_draws_and_changes_scale(application):
-    window = ShowcaseWindow(Win98Theme(pixel=2))
-    size = window.size()
-    window.apply_theme(Win98Theme(pixel=3))
-    assert window.width() * 2 == size.width() * 3
+    window = ShowcaseWindow(Win98Theme(scale=100))
+    width = window.width()
+    window.apply_theme(Win98Theme(scale=150))
+    assert width * 1.4 < window.width() < width * 1.6
     assert not window.grab().isNull()

@@ -13,13 +13,13 @@ def create_application() -> QApplication:
     """Создаёт приложение Qt. Вызвать один раз, до первого окна.
 
     Масштаб Windows отключён нарочно: при 125 % или 150 % точки вышли бы разной ширины.
-    Вместо него screen_theme() подбирает целое увеличение.
+    Вместо него screen_theme() сама меняет размер деталей.
     """
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     return QApplication(sys.argv)
 
 
 def screen_theme(application: QApplication) -> Win98Theme:
-    """Вид с увеличением под масштаб экрана: 100 % — 1, как в настоящей Windows 98, 200 % — 2."""
-    scale = application.primaryScreen().logicalDotsPerInch() / NORMAL_DPI
-    return Win98Theme(pixel=max(1, round(scale)))
+    """Вид с увеличением под масштаб экрана: при 125 % детали рисуются в 1,25 раза крупнее."""
+    screen_scale = application.primaryScreen().logicalDotsPerInch() / NORMAL_DPI
+    return Win98Theme(scale=round(Win98Theme().scale * screen_scale))
