@@ -5,6 +5,7 @@ import re
 from browser_use import ActionResult
 
 from ..answers import AnswerError, AnswerWriter
+from ..events import AnswerGiven, HelpNeeded, Listener
 from ..page import QuestionReader, QuestionWaiter, TestPage
 from ..questions import OptionMatcher, Question
 from ..sources import WebSearch
@@ -22,7 +23,8 @@ class Answerer:
     """Ставит ответ, прощает мелкие ошибки модели и записывает результат."""
 
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, writers: list[AnswerWriter],
-                 navigator: Navigator, book: AnswerBook, hints: SearchHints, search: WebSearch) -> None:
+                 navigator: Navigator, book: AnswerBook, hints: SearchHints, search: WebSearch,
+                 tell: Listener) -> None:
         self._tab = tab
         self._reader = reader
         self._waiter = waiter
@@ -31,6 +33,7 @@ class Answerer:
         self._book = book
         self._hints = hints
         self._search = search
+        self._tell = tell
         self._inexact: dict[str, int] = {}   # сколько раз модель написала вариант неточно
 
     async def answer(self, number: int, shown: Question, values: list[str]) -> ActionResult:
@@ -104,6 +107,7 @@ class Answerer:
 
     def _skip(self, number: int, question: Question) -> ActionResult:
         self._book.skip(question)
+        self._tell(HelpNeeded(f"Не получилось ответить на «{short(question.text)}». Ответьте на этот вопрос сами."))
         self._tab.has_moved_on = True
         logging.info("⏭️  В%d не удаётся ответить 3 раза подряд — пропускаю его и иду дальше.", number)
         return ActionResult(error=f"Ответ на В{number} поставить не удалось 3 раза — скрипт пропустил этот вопрос. "
@@ -118,6 +122,7 @@ class Answerer:
         if not nearest or await self._write(question, nearest):
             return None
         logging.info("🎯 В%d: 3 раза не удалось — поставил ближайший вариант «%s».", number, _listed(nearest))
+        self._tell(HelpNeeded(f"Ответ на «{short(question.text)}» — догадка: «{_listed(nearest)}». Проверьте его."))
         return nearest
 
     def _record(self, number: int, question: Question, values: list[str]) -> AnswerRecord:
@@ -126,4 +131,5 @@ class Answerer:
         self._tab.test_frame = question.frame
         self._waiter.answer_given()
         logging.info("✍️  В%d [%s] «%s» → %s", number, question.type.value, short(question.text), _listed(values))
+        self._tell(AnswerGiven(question.text, values))
         return self._book.add_answer(question, values, was_searched)

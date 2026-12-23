@@ -34,7 +34,7 @@ SUM = choice("Сколько будет 12 + 30?", "42", "43")
 
 def make_session(*shown: Question, settings: Settings = Settings(), **subject: Any) -> TestSession:
     """Сессия, подключённая к вкладке, на которой уже показаны вопросы."""
-    session = TestSession(settings, TestSubject(**subject), ReferenceLibrary(settings))
+    session = TestSession(settings, TestSubject(**subject), ReferenceLibrary(settings), lambda event: None)
     session.tab.page = SimpleNamespace(is_closed=lambda: False)
     session.shown = list(shown)
 

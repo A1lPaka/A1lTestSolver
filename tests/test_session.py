@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from solver.answers import WRITER_CLASSES, AnswerError
+from solver.events import AnswerGiven, HelpNeeded, Listener
 from solver.page import PageButton, PageSnapshot, TestPage
 from solver.page_js import _PROGRESS_JS
 from solver.questions import Question, QuestionRules, QuestionType
@@ -192,9 +193,9 @@ class FakeNavigator:
 
 class TestAnswerer:
     @staticmethod
-    def answerer(question: Question, book: AnswerBook, *accepted: str) -> Answerer:
+    def answerer(question: Question, book: AnswerBook, *accepted: str, tell: Listener = lambda event: None) -> Answerer:
         return Answerer(TestPage(), FakeReader(PageSnapshot([question])), FakeWaiter(), [FakeWriter(*accepted)],
-                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch(Settings()))
+                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch(Settings()), tell)
 
     @pytest.mark.parametrize("value", ["Аполлона", "Аполона", "]}**Аполлона**"])
     def test_forgives_typo_and_broken_json(self, value: str) -> None:
@@ -212,8 +213,10 @@ class TestAnswerer:
 
     def test_nearest_option_after_three_fails_is_counted(self) -> None:
         question, book = choice("Чей храм?", "Аполлона", "Зевса"), AnswerBook()
-        answerer = self.answerer(question, book, "Аполлона")
+        events = []
+        answerer = self.answerer(question, book, "Аполлона", tell=events.append)
         results = [asyncio.run(answerer.answer(1, question, ["храм бога Аполл"])) for _ in range(3)]
         assert [bool(result.error) for result in results] == [True, True, False]
         assert "Аполлона" in results[2].extracted_content and not book.last_action_failed
         assert book.is_answered(question) and [record.values for record in book.log] == [["Аполлона"]]
+        assert isinstance(events[0], HelpNeeded) and events[1:] == [AnswerGiven("Чей храм?", ["Аполлона"])]

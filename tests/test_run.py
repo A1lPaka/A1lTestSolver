@@ -2,8 +2,11 @@
 import asyncio
 import builtins
 import logging
+import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,19 +15,21 @@ from browser_use.dom.serializer.serializer import DOMTreeSerializer
 from browser_use.dom.views import NodeType
 
 from fake_chrome import FakeChrome, FakePage, install
+from solver.events import ErrorHappened, Event, Finished, Note, Outcome, Stage, StageStarted
 from solver.model import QuizModel
 from solver.page import ResultReader
-from solver.questions import QuestionType
+from solver.questions import Question, QuestionType
 from solver.run import test_run
 from solver.run.browser_use_setup import set_up_browser_use
 from solver.run.console_app import ConsoleApp
+from solver.run.event_printer import EventPrinter
 from solver.run.history import RunHistory, RunRecord
 from solver.run.report import Report
 from solver.run.run_log import RunLog
 from solver.run.settings import PROJECT_DIR, Settings
 from solver.run.task_text import TaskText
-from solver.session import AnswerRecord, TestSubject
-from solver.sources import Chrome, ChromeTab
+from solver.session import AnswerRecord, TestSession, TestSubject
+from solver.sources import Chrome, ChromeTab, ReferenceLibrary
 from solver.sources.page_scripts import PAGE_TEXT_JS
 
 RECORD = AnswerRecord(QuestionType.SINGLE, "Столица Италии?", ["Рим"], was_searched=True, after="Скрипт нажал «Далее»")
@@ -113,60 +118,192 @@ def test_single_char_text_is_shown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class FakeAgent:
-    """Вместо browser-use: «решает» тест одним ответом."""
+    """Вместо browser-use: «решает» тест одним ответом. Меняют поведение: connect_problem, problem и act."""
+    connect_problem: Exception | None = None
     problem: Exception | None = None
+    act: Callable[[], None] | None = None   # что сделать посреди решения; после этого агент «думает» и сам не закончит
+    last: "FakeAgent | None" = None
 
     def __init__(self, settings: Settings, session: Any, model: Any) -> None:
         self.session = session
         self.steps = None
+        self.is_closed = self.is_stopped = False
+        FakeAgent.last = self
 
     async def connect(self, ws_url: str, tab_id: str, task: str) -> None:
-        FakeAgent.last, self.task = self, task
+        self.task = task
+        if self.connect_problem:
+            raise self.connect_problem
 
     async def run(self) -> None:
         self.session.book.log.append(RECORD)
         if self.problem:
             raise self.problem
+        if FakeAgent.act:
+            FakeAgent.act()
+            await asyncio.sleep(30)
+
+    def stop(self) -> None:
+        self.is_stopped = True
 
     async def close(self) -> None:
         self.is_closed = True
 
 
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_logging: None) -> SimpleNamespace:
+    """Придуманные Chrome, агент и модель. unloaded — сколько раз выгрузили модель."""
+    notes = "Мастер Тихон зажигал фонарь на старой мельнице каждый вечер. " * 8
+    chrome = install(monkeypatch, FakeChrome(tabs=[FakePage(TAB.url, TAB.title),
+                                                   FakePage("https://site.test/notes", "Лекция", {PAGE_TEXT_JS: notes})]))
+    pages = {"/json/version": {"webSocketDebuggerUrl": "ws://chrome"},
+             "/json": [{"id": page.id, "type": "page", "title": page._title, "url": page.url} for page in chrome.pages]}
+    found = SimpleNamespace(settings=Settings(log_dir=tmp_path / "logs", history_file=tmp_path / "history.csv"),
+                            folder=tmp_path, unloaded=0)
+
+    def unload(self: QuizModel) -> None:
+        found.unloaded += 1
+
+    async def score(self: ResultReader) -> str:
+        return "8 из 10"
+
+    monkeypatch.setattr(Chrome, "_get", lambda self, path: pages.get(path))
+    monkeypatch.setattr(test_run, "QuizAgent", FakeAgent)
+    monkeypatch.setattr(QuizModel, "unload", unload)
+    monkeypatch.setattr(ResultReader, "final_score", score)
+    monkeypatch.setattr(FakeAgent, "last", None)
+    monkeypatch.chdir(tmp_path)
+    return found
+
+
+class TestTestRun:
+    """Запуск без консоли: так им будет пользоваться окно."""
+
+    @staticmethod
+    def start(world: SimpleNamespace, listen: Callable[[test_run.TestRun, Event], None] = lambda run, event: None) -> list[Event]:
+        """Проводит тест и возвращает все события. listen может вмешаться, получив событие."""
+        chrome, events = Chrome(9223), []
+        chrome.connect()
+        test_tab, note_tab = chrome.tabs()
+
+        def tell(event: Event) -> None:
+            events.append(event)
+            listen(run, event)
+
+        run = test_run.TestRun(world.settings, chrome, RunLog(world.settings), RunHistory(world.settings.history_file), tell)
+        outcome = asyncio.run(run.run(test_tab, [note_tab]))
+        assert [event for event in events if isinstance(event, Finished)] == [events[-1]] and events[-1].outcome is outcome
+        return events
+
+    @staticmethod
+    def stages(events: list[Event]) -> list[Stage]:
+        return [event.stage for event in events if isinstance(event, StageStarted)]
+
+    def test_events_in_order(self, world: SimpleNamespace, capsys: pytest.CaptureFixture) -> None:
+        events = self.start(world)
+        assert self.stages(events) == list(Stage) and events[-1].outcome is Outcome.DONE
+        assert events[-1].score == "8 из 10" and "ОТВЕТ: Рим" in events[-1].summary
+        assert world.unloaded == 1 and FakeAgent.last.is_closed
+        assert capsys.readouterr().out == ""   # сам запуск ничего не печатает
+
+    def test_stop_from_other_thread(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        runs = []
+        monkeypatch.setattr(FakeAgent, "act", lambda: Thread(target=runs[0].stop).start())
+        events = self.start(world, lambda run, event: runs.append(run))
+        assert events[-1].outcome is Outcome.STOPPED and "ОТВЕТ: Рим" in events[-1].summary
+        assert world.unloaded == 1 and FakeAgent.last.is_stopped and FakeAgent.last.is_closed
+        assert not any(isinstance(event, ErrorHappened) for event in events)
+
+    def test_stop_before_agent(self, world: SimpleNamespace) -> None:
+        events = self.start(world, lambda run, event: run.stop() if event == StageStarted(Stage.PREPARING) else None)
+        assert events[-1] == Finished(Outcome.STOPPED) and FakeAgent.last is None
+        assert not (world.folder / "report.txt").exists()
+
+    @pytest.mark.parametrize("problem", [RuntimeError("сбой"), asyncio.CancelledError()])
+    def test_agent_failed(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, problem: BaseException) -> None:
+        monkeypatch.setattr(FakeAgent, "problem", problem)
+        events = self.start(world)
+        assert events[-1].outcome is Outcome.FAILED and "ОТВЕТ: Рим" in events[-1].summary
+        assert sum(isinstance(event, ErrorHappened) for event in events) == 1
+        assert world.unloaded == 1 and FakeAgent.last.is_closed
+
+    def test_not_connected(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(FakeAgent, "connect_problem", RuntimeError("вкладка закрыта"))
+        events = self.start(world)
+        assert ErrorHappened("Не удалось подключить агента к вкладке с тестом: вкладка закрыта") in events
+        assert events[-1] == Finished(Outcome.FAILED) and world.unloaded == 1 and FakeAgent.last.is_closed
+
+    def test_model_is_unloaded_if_files_are_busy(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        def busy(*_: Any) -> None:
+            raise PermissionError("файл открыт в Excel")
+
+        monkeypatch.setattr(RunHistory, "add", busy)
+        monkeypatch.setattr(Report, "save", busy)
+        events = self.start(world)
+        assert events[-1].outcome is Outcome.DONE and "ОТВЕТ: Рим" in events[-1].summary and world.unloaded == 1
+        assert sum("Excel" in event.text for event in events if isinstance(event, Note)) == 2
+
+    def test_model_is_unloaded_if_report_is_broken(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        def broken(self: Report) -> str:
+            raise ValueError("испорченный журнал шагов")
+
+        monkeypatch.setattr(Report, "summary", property(broken))
+        with pytest.raises(ValueError):
+            self.start(world)
+        assert world.unloaded == 1 and FakeAgent.last.is_closed
+
+
+def test_new_question_is_told_once() -> None:
+    events, settings = [], Settings()
+    session = TestSession(settings, TestSubject(), ReferenceLibrary(settings), events.append)
+    questions = [Question.from_page({"type": "text", "text": text}) for text in ("Столица Италии?", "Столица Норвегии?")]
+    for question in questions:
+        question.key = question.make_key()
+    for question in (questions[0], questions[0], questions[1]):
+        asyncio.run(session._show([question]))
+        if question is questions[0]:
+            session.book.answers[question.key] = ["Рим"]
+    assert [event.text for event in events] == ["Столица Италии?", "Столица Норвегии?"]
+    assert [event.number for event in events] == ["1", "2"]
+
+
+def test_log_works_without_console(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_logging: None) -> None:
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    log = RunLog(Settings(log_dir=tmp_path / "logs"))
+    log.start()
+    EventPrinter().tell(ErrorHappened("закрыт браузер"))
+    sys.stdout.flush()
+    assert "закрыт браузер" in log.path.read_text(encoding="utf-8")
+
+
 class TestConsole:
     @staticmethod
-    def run(monkeypatch: pytest.MonkeyPatch, folder: Path, *answers: str) -> None:
-        notes = "Мастер Тихон зажигал фонарь на старой мельнице каждый вечер. " * 8
-        chrome = install(monkeypatch, FakeChrome(tabs=[FakePage(TAB.url, TAB.title),
-                                                       FakePage("https://site.test/notes", "Лекция", {PAGE_TEXT_JS: notes})]))
-        pages = {"/json/version": {"webSocketDebuggerUrl": "ws://chrome"},
-                 "/json": [{"id": page.id, "type": "page", "title": page._title, "url": page.url} for page in chrome.pages]}
+    def run(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, *answers: str) -> None:
         typed = list(answers)
-        monkeypatch.setattr(Chrome, "_get", lambda self, path: pages.get(path))
         monkeypatch.setattr(builtins, "input", lambda _: typed.pop(0) if typed else "")
-        monkeypatch.setattr(test_run, "QuizAgent", FakeAgent)
-        monkeypatch.setattr(QuizModel, "unload", lambda self: print("модель выгружена"))
+        asyncio.run(ConsoleApp(world.settings).run())
 
-        async def score(self: ResultReader) -> str:
-            return "8 из 10"
-
-        monkeypatch.setattr(ResultReader, "final_score", score)
-        monkeypatch.chdir(folder)
-        asyncio.run(ConsoleApp(Settings(log_dir=folder / "logs", history_file=folder / "history.csv")).run())
-
-    @pytest.mark.parametrize("problem", [None, RuntimeError("сбой"), asyncio.CancelledError()])
-    def test_whole_run(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
-                       clean_logging: None, problem: Exception | None) -> None:
+    @pytest.mark.parametrize("problem, title", [(None, "ГОТОВО ЗА"), (RuntimeError("сбой"), "ПРЕРВАНО ОШИБКОЙ ЗА")])
+    def test_whole_run(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,
+                       problem: Exception | None, title: str) -> None:
         monkeypatch.setattr(FakeAgent, "problem", problem)
-        self.run(monkeypatch, tmp_path, "1", "1", "2", "")
+        self.run(world, monkeypatch, "1", "1", "2", "")
         printed = capsys.readouterr().out
-        assert printed.index("Не закрывайте окно") < printed.index("ГОТОВО ЗА")
-        assert "её нельзя добавить как материал" in printed and "ОТВЕТ: Рим" in printed and "модель выгружена" in printed
+        assert printed.index("Не закрывайте окно") < printed.index("Модель выгружена") < printed.index(title)
+        assert "её нельзя добавить как материал" in printed and "ОТВЕТ: Рим" in printed and world.unloaded == 1
         assert "Мастер Тихон" in FakeAgent.last.task and FakeAgent.last.is_closed
         assert FakeAgent.last.session.subject.topic == "химии оксиды" and not FakeAgent.last.session.library.is_empty
-        assert "8 из 10" in (tmp_path / "report.txt").read_text(encoding="utf-8")
-        assert RunHistory(tmp_path / "history.csv").runs_of(TAB.url)[0].answers == "1"
+        assert "8 из 10" in (world.folder / "report.txt").read_text(encoding="utf-8")
+        assert RunHistory(world.settings.history_file).runs_of(TAB.url)[0].answers == "1"
 
-    def test_wrong_number(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture,
-                          clean_logging: None) -> None:
-        self.run(monkeypatch, tmp_path, "7")
-        assert "Неверный номер" in capsys.readouterr().out and not (tmp_path / "report.txt").exists()
+    def test_ctrl_c_shows_report(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+                                 capsys: pytest.CaptureFixture) -> None:
+        monkeypatch.setattr(FakeAgent, "act", lambda: signal.raise_signal(signal.SIGINT))
+        self.run(world, monkeypatch, "1", "")
+        printed = capsys.readouterr().out
+        assert "ОСТАНОВЛЕНО ЗА" in printed and "ОТВЕТ: Рим" in printed and world.unloaded == 1
+
+    def test_wrong_number(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+        self.run(world, monkeypatch, "7")
+        assert "Неверный номер" in capsys.readouterr().out and not (world.folder / "report.txt").exists()

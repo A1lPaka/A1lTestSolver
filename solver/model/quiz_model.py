@@ -144,9 +144,6 @@ class QuizModel(ChatOllama):
 
     # --- конец ---
     def unload(self) -> None:
-        """Просит Ollama сразу убрать модель из памяти (иначе она висит там ещё несколько минут после теста)."""
-        try:
-            ollama.Client(timeout=15).generate(model=self._settings.model, keep_alive=0)
-            print("Модель выгружена, память освобождена.")
-        except Exception as error:
-            print(f"Не удалось выгрузить модель ({error}). Вручную: ollama stop {self._settings.model}")
+        """Просит Ollama сразу убрать модель из памяти (иначе она висит там ещё несколько минут после теста).
+        Не получилось — будет ошибка."""
+        ollama.Client(timeout=15).generate(model=self._settings.model, keep_alive=0)

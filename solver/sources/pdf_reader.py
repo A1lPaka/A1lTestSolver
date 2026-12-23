@@ -12,6 +12,7 @@ from urllib.request import url2pathname
 import pypdf
 from playwright.async_api import Page
 
+from ..events import Listener, Note
 from ..run.settings import Settings
 from .page_scripts import PDF_VIEWER_TEXT_JS
 
@@ -19,7 +20,8 @@ from .page_scripts import PDF_VIEWER_TEXT_JS
 class PdfReader:
     """Читает PDF целиком. Сканы и фотографии не читает: текста в них нет."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, tell: Listener) -> None:
+        self._tell = tell
         self._max_chars = settings.library_max_chars
 
     async def read(self, page: Page) -> str | None:
@@ -44,9 +46,9 @@ class PdfReader:
             text, page_count = await asyncio.to_thread(self.extract, data)
             text = self._fix_math_chars(text)
         except Exception as error:
-            print(f"  ⚠️ {name}: не удалось прочитать PDF ({error}).")
+            self._tell(Note(f"⚠️ {name}: не удалось прочитать PDF ({error})."))
             return ""
-        self._print_result(name, text, page_count)
+        self._tell_result(name, text, page_count)
         return text
 
     @staticmethod
@@ -68,13 +70,13 @@ class PdfReader:
             raise ValueError(f"сайт ответил {response.status}")
         return await response.body()
 
-    def _print_result(self, name: str, text: str, page_count: int) -> None:
+    def _tell_result(self, name: str, text: str, page_count: int) -> None:
         if len(text) < 40 * min(page_count, 20):
-            print(f"  ⚠️ {name}: в PDF почти нет текста (стр.: {page_count}) — похоже, это скан или фото. "
-                  "Такие я читать не умею.")
+            self._tell(Note(f"⚠️ {name}: в PDF почти нет текста (стр.: {page_count}) — похоже, это скан или фото. "
+                            "Такие я читать не умею."))
             return
-        print(f"  📄 {name}: страниц {page_count}, прочитано символов {len(text)}"
-              + (" — файл очень большой, взято только начало." if len(text) > self._max_chars else "."))
+        self._tell(Note(f"📄 {name}: страниц {page_count}, прочитано символов {len(text)}"
+                        + (" — файл очень большой, взято только начало." if len(text) > self._max_chars else ".")))
 
     # --- просмотрщик внутри страницы сайта ---
     async def _read_viewer(self, page: Page) -> str | None:
@@ -84,8 +86,8 @@ class PdfReader:
             except Exception:
                 continue
             if found and len(found["text"].strip()) > 200:
-                print(f"  📄 {await page.title()}: PDF на странице, прочитаны все страницы ({found['pages']}), "
-                      f"символов {len(found['text'])}.")
+                self._tell(Note(f"📄 {await page.title()}: PDF на странице, прочитаны все страницы ({found['pages']}), "
+                                f"символов {len(found['text'])}."))
                 return self._fix_math_chars(found["text"])
         return None
 

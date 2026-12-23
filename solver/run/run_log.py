@@ -17,13 +17,15 @@ class _PlainFormatter(logging.Formatter):
 
 
 class _ConsoleCopy:
-    """Всё, что печатается в консоль (print, input), — ещё и в файл лога."""
+    """Всё, что печатается в консоль (print, input), — ещё и в файл лога. У программы с окном консоли нет (None):
+    тогда только в файл."""
 
-    def __init__(self, console: TextIO, file: TextIO) -> None:
+    def __init__(self, console: TextIO | None, file: TextIO) -> None:
         self._console, self._file = console, file
 
     def write(self, text: str) -> int:
-        self._console.write(text)
+        if self._console is not None:
+            self._console.write(text)
         try:
             self._file.write(_COLORS_RE.sub("", text))
             self._file.flush()
@@ -32,10 +34,11 @@ class _ConsoleCopy:
         return len(text)
 
     def flush(self) -> None:
-        self._console.flush()
+        if self._console is not None:
+            self._console.flush()
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._console, name)
+        return getattr(self._file if self._console is None else self._console, name)
 
 
 class RunLog:

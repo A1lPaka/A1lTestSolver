@@ -2,17 +2,15 @@
 import asyncio
 
 from ..sources import Chrome, ChromeTab
+from .event_printer import EventPrinter
 from .history import RunHistory
-from .report import Report
 from .run_log import RunLog
 from .settings import Settings
 from .test_run import TestRun
 
-_LINE = "=" * 40
-
 
 class ConsoleApp:
-    """Спрашивает, какие вкладки взять, проводит тест и печатает ответы."""
+    """Спрашивает, какие вкладки взять, и запускает тест. Ход теста печатает EventPrinter."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -30,17 +28,9 @@ class ConsoleApp:
             return
         test_tab, note_tabs = choice
         self._print_test(test_tab)
-        run = TestRun(self._settings, self._chrome, self._log, self._history, test_tab)
-        print("\nСчитываю конспекты и активирую вкладку с тестом...")
-        await run.prepare(note_tabs)
-        print("Запускаю агента...")
-        try:
-            await run.start()
-        except Exception as error:
-            print(f"Не удалось подключить агента к вкладке с тестом: {error}")
-            return
-        self._show_report(await run.solve())
-        await self._finish(run)
+        run = TestRun(self._settings, self._chrome, self._log, self._history, EventPrinter().tell)
+        await run.run(test_tab, note_tabs)
+        await asyncio.to_thread(input, "\nПроверьте ответы во вкладке и нажмите Enter в консоли для завершения...")
 
     # --- вкладки ---
     def _find_tabs(self) -> list[ChromeTab]:
@@ -95,21 +85,3 @@ class ConsoleApp:
             print(f"⚠️  Этот тест уже проходили {len(past)} раз(а):")
             for run in past[-5:]:
                 print(f"   {run.date} {run.time} — результат: {run.score or 'не записан'}")
-
-    def _show_report(self, report: Report) -> None:
-        print("\n" + _LINE)
-        print(f"ГОТОВО ЗА {report.seconds:.1f} СЕК. ОТВЕТЫ ПО ВОПРОСАМ:")
-        print(_LINE)
-        print(report.summary)
-        print(f"\nТест: {report.tab.url}\nРезультат на странице: {report.shown_score}")
-        report.save(self._settings.report_file)
-        print(f"\nОтчёт сохранён в файл {self._settings.report_file}, полный лог — {self._log.path}")
-
-    @staticmethod
-    async def _finish(run: TestRun) -> None:
-        """Сначала освобождаем память, потом ждём человека: он проверяет ответы и сам сдаёт тест."""
-        await asyncio.to_thread(run.unload_model)
-        try:
-            await asyncio.to_thread(input, "\nПроверьте ответы во вкладке и нажмите Enter в консоли для завершения...")
-        finally:
-            await run.close()

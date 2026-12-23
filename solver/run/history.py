@@ -30,7 +30,7 @@ def _same_test_key(url: str | None) -> str:
 
 
 class RunHistory:
-    """Читает и дописывает журнал. Без журнала программа работает: ошибки файла её не останавливают."""
+    """Читает и дописывает журнал."""
 
     def __init__(self, path: Path) -> None:
         self._path = path
@@ -48,13 +48,11 @@ class RunHistory:
         return [RunRecord(**{field: row.get(column) for field, column in _COLUMNS.items()}) for row in rows]
 
     def add(self, record: RunRecord) -> None:
+        """Дописывает прогон. Файл занят (открыт в Excel) — будет ошибка."""
         is_new = not self._path.exists()
-        try:
-            # utf-8-sig только в начале нового файла: по этой метке Excel узнаёт русские буквы
-            with open(self._path, "a", encoding="utf-8-sig" if is_new else "utf-8", newline="") as file:
-                writer = csv.DictWriter(file, fieldnames=list(_COLUMNS.values()), delimiter=";")
-                if is_new:
-                    writer.writeheader()
-                writer.writerow({column: getattr(record, field) for field, column in _COLUMNS.items()})
-        except Exception as error:
-            print(f"Не удалось записать журнал прогонов ({error}).")
+        # utf-8-sig только в начале нового файла: по этой метке Excel узнаёт русские буквы
+        with open(self._path, "a", encoding="utf-8-sig" if is_new else "utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=list(_COLUMNS.values()), delimiter=";")
+            if is_new:
+                writer.writeheader()
+            writer.writerow({column: getattr(record, field) for field, column in _COLUMNS.items()})

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote_plus, unquote
 
+from ..events import Listener, Note
 from ..run.settings import Settings
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
@@ -27,10 +28,11 @@ class BookText:
 class BookFinder:
     """Ищет одно произведение в фоновых вкладках и читает 1–2 самых подходящих страницы."""
 
-    def __init__(self, ws_url: str, work: LiteraryWork, settings: Settings) -> None:
+    def __init__(self, ws_url: str, work: LiteraryWork, settings: Settings, tell: Listener) -> None:
         self._ws_url = ws_url
         self._work = work
         self._settings = settings
+        self._tell = tell
         self._tabs: BackgroundTabs | None = None
         self._found: list[BookText] = []
 
@@ -62,7 +64,7 @@ class BookFinder:
                     links = []
                 links = [link for link in links if link not in seen]
                 seen.update(links)
-                print(f"  🔎 {engine}: «{query}» — ссылок: {len(links)}")
+                self._tell(Note(f"🔎 {engine}: «{query}» — ссылок: {len(links)}"))
                 await self._read_links(links)
 
     # --- чтение страниц ---
@@ -79,19 +81,19 @@ class BookFinder:
                 try:
                     text = await self._main_text(url)
                 except Exception as error:
-                    print(f"  📖 {url[:80]}: не открылась ({type(error).__name__})")
+                    self._tell(Note(f"📖 {url[:80]}: не открылась ({type(error).__name__})"))
                     continue
             problem = self._problem(text)
             author_page = await self._author_page(url) if problem == _TOO_SHORT else None
             if author_page and author_page not in queue:
-                print(f"  📖 Викитека: страница-развилка — перехожу на «{unquote(author_page.rsplit('/wiki/', 1)[-1])[:60]}»")
+                self._tell(Note(f"📖 Викитека: страница-развилка — перехожу на «{unquote(author_page.rsplit('/wiki/', 1)[-1])[:60]}»"))
                 queue.insert(queue.index(url) + 1, author_page)
                 continue
             if problem:
-                print(f"  📖 {url[:80]}: {problem} — пропускаю")
+                self._tell(Note(f"📖 {url[:80]}: {problem} — пропускаю"))
                 continue
             if book.get("pages", 0) > 1:
-                print(f"  📚 собрал по главам: {book['pages']} стр., {len(text)} символов за {book['seconds']} с")
+                self._tell(Note(f"📚 собрал по главам: {book['pages']} стр., {len(text)} символов за {book['seconds']} с"))
             self._found.append(BookText(url, text))
             if sum(len(found.text) for found in self._found) > _ENOUGH_TEXT or len(self._found) >= 2:
                 return

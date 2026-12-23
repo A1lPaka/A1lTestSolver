@@ -4,6 +4,7 @@ import asyncio
 import pytest
 
 from fake_chrome import FakeChrome, FakePage, install
+from solver.run.event_printer import EventPrinter
 from solver.run.settings import Settings
 from solver.page import PassagePicker
 from solver.questions import Question, QuestionRules, SearchEvidence
@@ -110,24 +111,24 @@ class TestTitles:
 
 class TestPdf:
     def test_page_headers_are_removed(self) -> None:
-        text, count = PdfReader(Settings()).extract(make_pdf(*(["Chapter 1", f"page {n}", f"Fact {n} here", "a", "b"] for n in range(1, 5))))
+        text, count = PdfReader(Settings(), EventPrinter().tell).extract(make_pdf(*(["Chapter 1", f"page {n}", f"Fact {n} here", "a", "b"] for n in range(1, 5))))
         assert count == 4 and "Fact 3 here" in text and "Chapter" not in text and "page" not in text
 
     def test_file_from_link(self, capsys: pytest.CaptureFixture) -> None:
         page = FakePage("https://site.test/notes.pdf", file=make_pdf(["The lamp was lit by Tikhon every single evening"]))
         FakeChrome(tabs=[page])
-        assert "Tikhon" in asyncio.run(PdfReader(Settings()).read(page))
+        assert "Tikhon" in asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page))
         assert "notes.pdf: страниц 1" in capsys.readouterr().out
 
     def test_broken_file_is_reported(self, capsys: pytest.CaptureFixture) -> None:
         page = FakePage("https://site.test/notes.pdf")
         FakeChrome(tabs=[page])
-        assert asyncio.run(PdfReader(Settings()).read(page)) == ""
+        assert asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page)) == ""
         assert "сайт ответил 404" in capsys.readouterr().out
 
     def test_viewer_on_page(self) -> None:
         page = FakePage("https://site.test/book", scripts={PDF_VIEWER_TEXT_JS: {"pages": 2, "text": "푎11 " + FILLER}})
-        assert asyncio.run(PdfReader(Settings()).read(page)).startswith("a11 ")
+        assert asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page)).startswith("a11 ")
 
 
 class TestNotes:
@@ -137,7 +138,7 @@ class TestNotes:
                                                        for i, text in enumerate(texts, 1)]))
         library = ReferenceLibrary(Settings())
         ids = [page.id for page in chrome.pages]
-        return asyncio.run(NotesReader("ws://chrome", PdfReader(Settings()), library, Settings()).read(ids)), library
+        return asyncio.run(NotesReader("ws://chrome", PdfReader(Settings(), EventPrinter().tell), library, Settings(), EventPrinter().tell).read(ids)), library
 
     def test_short_notes_go_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
         notes, library = self.read(monkeypatch, LAMP + FILLER, "")
@@ -212,7 +213,7 @@ class TestBookFinder:
 
     def find(self, monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
         chrome = install(monkeypatch, FakeChrome(sites))
-        return [book.url for book in asyncio.run(BookFinder("ws://chrome", self.WORK, Settings()).find())], chrome
+        return [book.url for book in asyncio.run(BookFinder("ws://chrome", self.WORK, Settings(), EventPrinter().tell).find())], chrome
 
     @staticmethod
     def book(text: str, **scripts: object) -> FakePage:

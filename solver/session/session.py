@@ -5,6 +5,7 @@ import logging
 from browser_use import ActionResult
 
 from ..answers import WRITER_CLASSES, DropdownWriter, Mouse
+from ..events import HelpNeeded, Listener, QuestionShown
 from ..page import (
     PageDescriber, PageSnapshot, PageView, PassagePicker, PictureLabels, PictureReader, QuestionDescriber, QuestionReader,
     QuestionWaiter, ResultReader, TestPage,
@@ -27,9 +28,10 @@ class TestSession:
 
     __test__ = False   # имя начинается с Test, но это не проверка pytest
 
-    def __init__(self, settings: Settings, subject: TestSubject, library: ReferenceLibrary) -> None:
+    def __init__(self, settings: Settings, subject: TestSubject, library: ReferenceLibrary, tell: Listener) -> None:
         """subject и library готовы до начала теста, а память об ответах и счётчик поисков здесь начинаются с нуля."""
         self._settings = settings
+        self._tell = tell
         self.subject = subject
         self.library = library   # конспекты и текст произведения
         self.search = WebSearch(settings)
@@ -55,7 +57,8 @@ class TestSession:
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book, settings)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
-                                  self.search)
+                                  self.search, tell)
+        self._unknown_number = ""         # о каком нераспознанном вопросе уже сообщили
 
     @property
     def ready(self) -> bool:
@@ -126,12 +129,26 @@ class TestSession:
 
     async def _show(self, unanswered: list[Question]) -> None:
         """Выбирает вопросы для этого шага и собирает к ним всё, что поможет ответить."""
+        already_shown = {question.key for question in self.shown}
         self.shown = self._choose_shown(unanswered)
+        self._tell_new(already_shown)
         for number, question in enumerate(self.shown, 1):
             if question.picture.holds_question and not self._reader.is_picture_tried(question):
                 self._reader.remember_picture_text(question, await self._pictures.read_text(number, question))
         self._passages.pick(self.shown, bool(self.subject.literary))
         self.images = await self._pictures.take_snapshots(self.shown)
+
+    def _tell_new(self, already_shown: set[str]) -> None:
+        """Сообщает о вопросах, которых на прошлом шаге не было."""
+        for number, question in enumerate(self.shown, len(self.book.answers) + 1):
+            if question.key not in already_shown:
+                self._tell(QuestionShown(question.site_number or str(number), question.text))
+
+    def _tell_unknown(self, number: str) -> None:
+        """Нераспознанный вопрос остаётся на экране несколько шагов, а сообщить о нём нужно один раз."""
+        if number != self._unknown_number:
+            self._unknown_number = number
+            self._tell(HelpNeeded(f"Вопрос {number} необычного вида: модель попробует ответить сама. Проверьте его."))
 
     async def _describe(self, snapshot: PageSnapshot) -> str:
         unanswered = self.book.unanswered(snapshot)
@@ -142,6 +159,7 @@ class TestSession:
         unseen_number = self.book.unseen_number(snapshot)
         if unseen_number and has_answers and not unanswered:
             self.all_done = False
+            self._tell_unknown(unseen_number)
             return self._describer.describe_unknown_question(unseen_number)
         for question in self.shown:
             if question.has_lists and not question.rows[0].choices:

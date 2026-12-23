@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from playwright.async_api import Page
 
+from ..events import Listener, Note
 from ..run.settings import Settings
 from .chrome import ChromeTab, connected_browser, tab_id
 from .library import ReferenceLibrary
@@ -32,11 +33,13 @@ class _TabText:
 class NotesReader:
     """Читает вкладки с конспектами: целиком в справочный текст, начало (или всё, если коротко) — в задание."""
 
-    def __init__(self, ws_url: str, pdf: PdfReader, library: ReferenceLibrary, settings: Settings) -> None:
+    def __init__(self, ws_url: str, pdf: PdfReader, library: ReferenceLibrary, settings: Settings,
+                 tell: Listener) -> None:
         self._ws_url = ws_url
         self._pdf = pdf
         self._library = library
         self._settings = settings
+        self._tell = tell
 
     async def read(self, tab_ids: list[str]) -> Notes:
         if not tab_ids:
@@ -45,7 +48,7 @@ class NotesReader:
         tabs = [found[wanted] for wanted in tab_ids if wanted in found]
         for tab in tabs:
             if not tab.is_pdf and len(tab.text.strip()) < 300:   # о пустых PDF предупреждает сам PdfReader
-                print(f"  ⚠️ «{tab.name}»: текста во вкладке почти нет, как конспект она не поможет.")
+                self._tell(Note(f"⚠️ «{tab.name}»: текста во вкладке почти нет, как конспект она не поможет."))
         tabs = [tab for tab in tabs if tab.text.strip()]
         if not tabs:
             return Notes()
@@ -80,7 +83,7 @@ class NotesReader:
         total = sum(len(tab.one_line) for tab in tabs)
         is_whole = total <= self._settings.whole_notes_chars
         if is_whole:
-            print(f"  📒 Конспект короткий ({total} симв.) — модель получит его целиком.")
+            self._tell(Note(f"📒 Конспект короткий ({total} симв.) — модель получит его целиком."))
         limit = self._settings.whole_notes_chars if is_whole else self._settings.notes_in_task_chars // len(tabs)
         blocks = []
         for tab in tabs:
