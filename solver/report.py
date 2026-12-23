@@ -8,7 +8,8 @@ import time
 
 from .config import HISTORY_FILE, LOG_DIR
 from .page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
-from .questions import _RESULT_PAGE_RE, _SCORE_RE, _short
+from .page_phrases import RESULT_PAGE_RE, SCORE_RE
+from .text import short
 
 
 def build_report(history, answers_log: list[dict] | None = None) -> tuple[str, str]:
@@ -25,7 +26,7 @@ def build_report(history, answers_log: list[dict] | None = None) -> tuple[str, s
         elif "нажал" in e["nav"]:
             flags.append("нажата «Далее»")
         q = e["question"].lstrip("…")
-        q = _short(q)
+        q = short(q)
         rows.append(f"{i:>2}. [{names.get(e['type'], e['type'])}] {q}\n    ОТВЕТ: {' | '.join(e['answer'])}"
                     + (f"   ({', '.join(flags)})" if flags else ""))
     steps = []
@@ -38,9 +39,9 @@ def build_report(history, answers_log: list[dict] | None = None) -> tuple[str, s
         final = history.final_result()
         if final:
             rows.append(f"Итог: {final}")
-    short = "\n".join(rows) or "Ответов нет."
-    full = short + ("\n\n===== ХОД РЕШЕНИЯ ПО ШАГАМ =====\n\n" + "\n\n".join(steps) if steps else "")
-    return short, full
+    summary = "\n".join(rows) or "Ответов нет."
+    full = summary + ("\n\n===== ХОД РЕШЕНИЯ ПО ШАГАМ =====\n\n" + "\n\n".join(steps) if steps else "")
+    return summary, full
 
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -155,12 +156,12 @@ async def _read_score_once(driver) -> str:
             if frame.is_detached():
                 continue
             t = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
-            if not _SCORE_RE.search(t) or not _RESULT_PAGE_RE.search(t):
+            if not SCORE_RE.search(t) or not RESULT_PAGE_RE.search(t):
                 t += "\n" + await asyncio.wait_for(frame.evaluate(_DEEP_ALLTEXT_JS, 40000), 3)
         except Exception:
             continue
         per_q = re.findall(r"балл\w*\s*:?\s*(\d+(?:[.,]\d+)?)\s*из\s*(\d+(?:[.,]\d+)?)", t, re.I)
-        if not _RESULT_PAGE_RE.search(t) and len(per_q) < 2:
+        if not RESULT_PAGE_RE.search(t) and len(per_q) < 2:
             continue
         found = []
         # таблица итога: «Количество баллов (правильных ответов) 26 Максимально возможное количество баллов 28 Процент 92.86»
@@ -174,10 +175,10 @@ async def _read_score_once(driver) -> str:
             got = sum(float(a.replace(",", ".")) for a, _ in per_q)
             mx = sum(float(b.replace(",", ".")) for _, b in per_q)
             if 0 < mx and not any(re.search(r"\d+\s*из\s*\d+", s) and float(re.findall(r"из\s*(\d+)", s)[0]) >= mx
-                                  for s in [" ".join(x.group(0).split()) for x in _SCORE_RE.finditer(t)]):
+                                  for s in [" ".join(x.group(0).split()) for x in SCORE_RE.finditer(t)]):
                 found.append(f"{got:g} из {mx:g} баллов (сумма по вопросам)")
         near, other = [], []
-        for m in _SCORE_RE.finditer(t):
+        for m in SCORE_RE.finditer(t):
             s = " ".join(m.group(0).split())
             if re.fullmatch(r"\d+\s*балл\w*\s*из\s*1", s) or s in found or s in near or s in other:
                 continue   # «1 балл из 1» одного вопроса — не итог
@@ -187,7 +188,7 @@ async def _read_score_once(driver) -> str:
         found += near or other
         if found:
             return ", ".join(found[:3])
-        if _RESULT_PAGE_RE.search(t) or re.search(r"результат", t, re.I):
+        if RESULT_PAGE_RE.search(t) or re.search(r"результат", t, re.I):
             # тест-личность: итог — не баллы, а текст («Ваша идеология — либерализм», «Ты — Блум», «Ваш тип: …»)
             for m in re.finditer(r"(?<!\w)(?:ваш[аеи]?|тво[йяеи]|вы|ты)\s+(?:[а-яё\-]+\s+){0,2}?[—:–-]\s*([^\n.!?|]{2,80})", t, re.I):
                 if not re.search(r"имя|ответ|ошибк|email|почт|телефон|возраст|класс", m.group(0), re.I):

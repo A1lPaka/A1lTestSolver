@@ -7,6 +7,7 @@ from playwright.async_api import async_playwright
 
 from .browser import _wait_page_by_target
 from .config import REF_CRAWL_SECONDS, REF_MAX_CHARS, REF_PASSAGE_CHARS, REF_PASSAGES, SEARCH_ENGINES
+from .questions import Question
 from .text import _CAPTCHA_RE, _REF_STOP, _norm_ru, _stems
 
 
@@ -211,21 +212,21 @@ class Reference:
 REF = Reference()
 
 
-def _passage_relevant(p: str, q: dict) -> bool:
+def _passage_relevant(p: str, q: Question) -> bool:
     """Отрывок про этот вопрос: в нём есть один из вариантов или хотя бы 2 ключевых слова вопроса.
     Иначе это случайное совпадение («набрал» про турок вместо «Кокованя набрал камней»)."""
     low = p.lower().replace("ё", "е")
-    for o in q.get("options", []):
-        ot = o.get("text", "").lower().replace("ё", "е").strip(" .…;,")
+    for option in q.option_texts:
+        ot = option.lower().replace("ё", "е").strip(" .…;,")
         if len(ot) >= 3 and re.search(rf"(?<!\w){re.escape(ot[:max(3, len(ot) - 2)])}", low):
             return True
     # сопоставление / порядок: варианты лежат в строках и элементах — отрывок со словарём, где есть
     # хотя бы два из них («Трубник — мастер…, Ярыжка — чернорабочий»), про этот вопрос
-    parts = [r.get("label", "") for r in q.get("rows", [])] + [i.get("text", "") for i in q.get("items", [])]
+    parts = q.row_labels + [card.text for card in q.cards]
     parts = [t.lower().replace("ё", "е").strip(" .…;,") for t in parts if t]
     if sum(bool(len(t) >= 3 and re.search(rf"(?<!\w){re.escape(t[:max(3, len(t) - 2)])}", low)) for t in parts) >= 2:
         return True
-    key = {s for s in _stems(q.get("text", "")) if s not in _REF_STOP}
+    key = {s for s in _stems(q.text) if s not in _REF_STOP}
     return sum(s in low for s in key) >= 2
 
 

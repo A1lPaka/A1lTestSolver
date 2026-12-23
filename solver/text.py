@@ -2,6 +2,17 @@
 import re
 
 
+def short(text: str, limit: int = 90) -> str:
+    """Начало длинного текста: для лога, отчёта и сообщений модели."""
+    text = (text or "").lstrip("…").strip()
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def clean(text: str) -> str:
+    """Без лишних пробелов и кавычек по краям; регистр сохраняется."""
+    return " ".join((text or "").split()).strip(" '\"«»“”")
+
+
 def _norm(s: str | None) -> str:
     return " ".join((s or "").lower().replace("ё", "е").split())
 

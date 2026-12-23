@@ -15,13 +15,34 @@ from .config import (
 )
 from .driver import DRIVER
 from .notes import _LIT_ANALYSIS_RE
-from .questions import (
-    LAST_ACTION, _NEG_Q_RE, _NEXT_STEP_RE, _Q_NUM_RE, _clean, _closest_options, _hard_reason, _is_board_task,
-    _msg_text, _thinking_loops, _truncated_json,
-)
+from .questions import OptionMatcher, QuestionType, without_site_number
 from .search import SEARCH_STATE
-from .solvers import _matrix_facts
-from .text import _is_nav_text, _norm, _same_answer
+from .solvers import MatrixSolver
+from .state import LAST_ACTION
+from .text import _is_nav_text, _norm, _same_answer, clean
+
+_NEXT_STEP_RE = re.compile(r"\s*(следующ\w* шаг|далее нужно|теперь нужно)\s*[-—:–]?[^.\n]*\.?", re.I)
+
+
+def _msg_text(m) -> str:
+    c = getattr(m, "content", "")
+    if isinstance(c, str):
+        return c
+    return " ".join(getattr(p, "text", "") or "" for p in (c or []))
+
+
+def _truncated_json(e: Exception) -> bool:
+    s = str(e)
+    return "EOF while parsing" in s or ("json_invalid" in s and "Invalid JSON" in s)
+
+
+def _thinking_loops(text: str) -> bool:
+    """Модель повторяет один и тот же кусок рассуждений по кругу."""
+    t = " ".join(text[-6000:].split())
+    if len(t) < 900:
+        return False
+    tail = t[-90:]
+    return t.count(tail) >= 3
 
 
 def _think_decision(messages) -> tuple[bool | str, str]:
@@ -40,11 +61,11 @@ def _think_decision(messages) -> tuple[bool | str, str]:
             return True, "тест-личность — обдумываю ответ в образе персонажа"
         return False, "тест-личность — правильного ответа нет"
     for n, q in real:
-        if _matrix_facts(q["text"]) and not re.search(r"\bкак(?:им)?\b|способ|метод|помощ", q["text"], re.I):
+        if MatrixSolver().facts(q.text) and not re.search(r"\bкак(?:им)?\b|способ|метод|помощ", q.text, re.I):
             if len(real) == 1:
                 return False, "определитель и миноры уже посчитал скрипт"
             continue
-        if q.get("textimg") or q.get("codesimg") or q.get("pic_read"):
+        if q.picture.holds_question or q.picture.holds_codes or q.picture.was_read:
             return True, f"В{n} — условие на картинке: прочитать и решить по шагам"
     if ("Результаты поиска" not in recent and VERIFY_BY_SEARCH and SEARCH_ENABLED
             and SEARCH_STATE["since_answer"] == 0 and SEARCH_STATE["total"] < MAX_SEARCHES_PER_TEST
@@ -52,29 +73,29 @@ def _think_decision(messages) -> tuple[bool | str, str]:
         # скрипт всё равно заменит ответ поиском — размышлять до поиска бесполезно (лишние 5–50 сек)
         return False, "сначала поиск в интернете, размышления — после него"
     for n, q in real:
-        if _NEG_Q_RE.search(q["text"]) and q["type"] in ("single", "multi"):
+        if DRIVER.rules.asks_exception(q) and q.is_choice:
             # «В каком варианте ошибка / что лишнее / кроме…» — без размышлений модель пробегает глазами и
             # пишет «все верны»; с размышлениями проверяет каждый вариант по отдельности
             return True, f"В{n} — найти ошибку / лишнее: проверить каждый вариант"
     if "Результаты поиска" in recent:
-        if any(_LIT_ANALYSIS_RE.search(q["text"]) for _, q in real):
+        if any(_LIT_ANALYSIS_RE.search(q.text) for _, q in real):
             return True, "смысловой вопрос — сверяю найденное с вариантами"
-        if any(q["type"] == "multi" for _, q in real):
+        if any(q.type is QuestionType.MULTI for _, q in real):
             return True, "несколько верных — сверяю каждый вариант с найденным"
         return False, "ответ берётся из найденного в интернете"
-    if all(DRIVER.in_notes(q) or (DRIVER.notes_whole and q["type"] in ("order", "match_drag")) for _, q in real):
+    if all(DRIVER.in_notes(q) or (DRIVER.notes_whole and q.type in (QuestionType.ORDER, QuestionType.MATCH_DRAG)) for _, q in real):
         # найти место в конспекте модель может и сразу; думать — где надо сопоставить даты, посчитать, проверить варианты
-        if any(q["type"] in ("order", "multi", "match_drag") or re.search(r"\d", _Q_NUM_RE.sub("", q["text"])) for _, q in real):
+        if any(q.type in (QuestionType.ORDER, QuestionType.MULTI, QuestionType.MATCH_DRAG) or re.search(r"\d", without_site_number(q.text)) for _, q in real):
             return True, "собираю ответ по конспекту"
         return False, "ответ есть в конспекте"
     for n, q in real:
-        why = _hard_reason(q)
+        why = DRIVER.rules.difficulty.reason(q)
         if why:
             return True, f"В{n} — {why}"
     for n, q in real:
-        if _LIT_ANALYSIS_RE.search(q["text"]):
+        if _LIT_ANALYSIS_RE.search(q.text):
             return True, f"В{n} — анализ текста (смысл / приём)"
-    calc = sum(1 for _, q in real if DRIVER._is_calc(q))
+    calc = sum(1 for _, q in real if DRIVER.rules.is_calculation(q))
     if calc >= 2:
         # несколько задач за один ответ: без размышлений модель путается в арифметике (240/12 → «24»)
         return True, f"{calc} расчёта(ов) на шаге — считаю по шагам"
@@ -233,7 +254,7 @@ class TestOllama(ChatOllama):
         if not DRIVER.ready or len(DRIVER.shown) != 1:
             return out
         q = DRIVER.shown[0]
-        if q["type"] != "text" or len(q.get("fields") or []) != 1 or q["key"] in DRIVER.click_hint:
+        if q.type is not QuestionType.TEXT or len(q.fields) != 1 or q.key in DRIVER.click_hint:
             return out   # click_hint: answer уже не сработал — печатать напрямую разрешено
         typed = [getattr(getattr(a, "root", a), "input", None) for a in out.action]
         texts = [p.text.strip() for p in typed if p is not None and (p.text or "").strip()]
@@ -252,7 +273,7 @@ class TestOllama(ChatOllama):
         if think and getattr(self, "no_think", False):
             think, why = False, "модель не умеет размышлять"
         board = (think and DRIVER.ready and DRIVER.images and "gemma" not in MODEL.lower()
-                 and all(_is_board_task(q) for q in DRIVER.shown))   # проверено на qwen: мат и ходы считает верно
+                 and all(DRIVER.rules.difficulty.is_board_task(q) for q in DRIVER.shown))   # проверено на qwen: мат и ходы считает верно
         if think and DRIVER.ready and DRIVER.images and not board:
             # со снимком Gemma в размышлениях зацикливается («ТПО or ТПО or …») и тратит минуту впустую
             think, why = False, "к шагу приложен снимок — размышления со снимком зацикливаются"
@@ -355,22 +376,22 @@ class TestOllama(ChatOllama):
             d = declared.get(p.question) or only
             if not d or len(p.values) != 1 or not (1 <= p.question <= len(DRIVER.shown)):
                 continue
-            if DRIVER.shown[p.question - 1]["type"] not in ("single", "text", "select"):
+            if DRIVER.shown[p.question - 1].type not in (QuestionType.SINGLE, QuestionType.TEXT, QuestionType.SELECT):
                 continue
-            if _clean(p.values[0]) == _clean(d):
+            if clean(p.values[0]) == clean(d):
                 continue
-            if _clean(p.values[0]).startswith(_clean(d)):
+            if clean(p.values[0]).startswith(clean(d)):
                 continue   # в memory ответ обрезан (кавычка, многоточие) — полный вариант в answer вернее
             q = DRIVER.shown[p.question - 1]
-            old = {_clean(str(v)) for k, vals in DRIVER.answered.items() if k != q["key"] for v in vals}
-            if _clean(d) in old and _clean(p.values[0]) not in old:
+            old = {clean(str(v)) for k, vals in DRIVER.answered.items() if k != q.key for v in vals}
+            if clean(d) in old and clean(p.values[0]) not in old:
                 logging.info("В memory осталась запись прошлого вопроса («%s») — беру ответ из answer: «%s».", d, p.values[0])
                 continue
-            if q["type"] == "single" and q.get("options"):
-                texts = [o["text"] for o in q["options"]]
-                if any(_clean(p.values[0]) == _clean(t) for t in texts):
+            if q.type is QuestionType.SINGLE and q.options:
+                texts = q.option_texts
+                if any(clean(p.values[0]) == clean(t) for t in texts):
                     continue   # в answer точный вариант — это окончательный выбор (в memory бывают черновые колебания)
-                if not _closest_options([d], texts, 0.75):
+                if not OptionMatcher(texts).closest([d], 0.75):
                     continue   # в memory ответ не из этого вопроса (остался с прошлого) — верим answer
             logging.info("В memory ответ на В%d «%s», а в answer — «%s». Беру ответ из memory.",
                          p.question, d, p.values[0])

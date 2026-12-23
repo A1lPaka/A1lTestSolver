@@ -9,9 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from .config import MAX_SEARCHES_PER_TEST, PRESS_FINAL_BUTTON, SEARCH_ENABLED, VISION_ON_DEMAND
 from .driver import DRIVER
 from .notes import REF
-from .questions import LAST_ACTION, _short
 from .search import SEARCH_STATE, search_in_background_tab
-from .text import _EDGE, _is_nav_text, _norm
+from .state import LAST_ACTION
+from .text import _EDGE, _is_nav_text, _norm, short
 
 
 # Действия, которые агенту не нужны. Меньше действий — короче схема в промпте и меньше ошибок.
@@ -126,15 +126,15 @@ def build_tools() -> Tools:
             LAST_ACTION["failed"] = False
             return ActionResult(error=f"«{params.text}» НЕ нажата и не будет: её нажимает человек. Если в блоке есть вопросы "
                                       "без ответа — ответь на них через answer, если нет — вызови finish_test.")
-        left = [q for q in DRIVER.shown if not DRIVER.is_answered(q) and q["key"] not in DRIVER.click_hint] if DRIVER.ready else []
+        left = [q for q in DRIVER.shown if not DRIVER.is_answered(q) and q.key not in DRIVER.click_hint] if DRIVER.ready else []
         if left and (_is_nav_text(params.text) or _LEAVE_RE.search(params.text)):
-            k = "leave:" + left[0]["key"]
+            k = "leave:" + left[0].key
             DRIVER.leave_tries[k] = DRIVER.leave_tries.get(k, 0) + 1
             if DRIVER.leave_tries[k] <= 2:   # если вопрос распознан ошибочно, с третьего раза пропускаем
                 logging.info("✋ «%s» не нажимаю: на странице ещё есть вопросы без ответа.", params.text)
                 LAST_ACTION["failed"] = False
                 return ActionResult(error=f"«{params.text}» НЕ нажата: на странице ещё есть вопросы без ответа. Сначала answer "
-                                          f"на В1 «{_short(left[0]['text'])}», остальные появятся после него. Кнопку нажмёт скрипт.")
+                                          f"на В1 «{short(left[0].text)}», остальные появятся после него. Кнопку нажмёт скрипт.")
         result = await click_by_index(params, browser_session)
         LAST_ACTION["failed"] = bool(result.error)
         if not result.error and not _is_nav_text(params.text):

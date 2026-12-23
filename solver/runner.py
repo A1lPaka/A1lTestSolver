@@ -20,7 +20,7 @@ from .notes import (
     REF, _read_embedded_pdf, _read_pdf_tab, _tab_name, fetch_reference, page_description, ref_query_from_title,
     test_topic,
 )
-from .questions import _OPINION_TEST_RE
+from .questions import is_opinion_test
 from .report import attach_full_log, build_report, history_add, history_runs, read_score, setup_full_log
 
 
@@ -268,7 +268,7 @@ async def main():
         materials = ""
     lit = ref_query_from_title(test_page.get("title", ""), await page_description(ws_url, test_page["id"]))
     DRIVER.topic = test_topic(test_page.get("title", ""))
-    DRIVER.opinion_test = bool(_OPINION_TEST_RE.search(test_page.get("title", "")))
+    DRIVER.opinion_test = is_opinion_test(test_page.get("title", ""))
     if DRIVER.opinion_test:
         print("Это опрос / тест-личность: правильных ответов нет, поиск в интернете не нужен.")
     if PERSONA:
