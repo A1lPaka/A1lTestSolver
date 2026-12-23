@@ -6,17 +6,6 @@ from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 
 Rows = tuple[str, ...]
 
-MINIMIZE: Rows = (
-    "........",
-    "........",
-    "........",
-    "........",
-    "........",
-    "........",
-    ".######.",
-    ".######.",
-)
-
 CLOSE: Rows = (
     "##....##",
     ".##..##.",

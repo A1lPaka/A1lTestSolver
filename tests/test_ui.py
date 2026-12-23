@@ -13,7 +13,7 @@ from ui.area import Area
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
-from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
+from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, TitleButton, Win98Button
 from ui.window import Win98Window
 
 LEFT = Qt.MouseButton.LeftButton
@@ -247,25 +247,33 @@ def test_title_bar_moves_window(window):
     assert window.pos() == QPoint(80, 65)
 
 
-def test_start_window_gives_way_to_next(application):
+def corner_gap(window):
+    """Сколько пикселей от окна до правого и нижнего края свободного места."""
+    free, place = QApplication.primaryScreen().availableGeometry(), window.geometry()
+    return free.right() - place.right(), free.bottom() - place.bottom()
+
+
+def test_windows_open_above_tray(application):
+    """Даже если прошлое окно оттащили в сторону."""
     showcase = Showcase(Win98Theme(zoom=PIXEL))
-    showcase.start.show()
-    showcase.start.move(100, 600)
+    showcase.start.bring_to_front()
+    gap = 5 * PIXEL
+    assert corner_gap(showcase.start) == (gap, gap)
+    showcase.start.move(0, 0)
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
-    start, parts = showcase.start.geometry(), showcase.parts.geometry()
-    assert (parts.x(), parts.width(), parts.bottom()) == (start.x(), start.width(), start.bottom())
+    assert corner_gap(showcase.parts) == (gap, gap)
     showcase.parts.close()
 
 
-def test_next_window_stays_on_screen(application):
-    """Начальное окно у верхнего края: расти вверх некуда."""
-    showcase = Showcase(Win98Theme(zoom=PIXEL))
-    showcase.start.show()
-    showcase.start.move(100, 0)
-    showcase.parts.open_instead_of(showcase.start)
-    assert showcase.parts.y() == 0
-    showcase.parts.close()
+def test_close_hides_and_window_returns_to_corner(window):
+    window.move(0, 0)
+    title = window.findChild(TitleBar)
+    assert len(title.findChildren(TitleButton)) == 1
+    QTest.mouseClick(title.findChild(TitleButton), LEFT)
+    assert not window.isVisible()
+    window.bring_to_front()
+    assert window.isVisible() and corner_gap(window) == (5 * PIXEL, 5 * PIXEL)
 
 
 def test_showcase_draws_and_changes_scale(application):

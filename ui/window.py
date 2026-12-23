@@ -1,6 +1,7 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QShowEvent
+from PySide6.QtWidgets import QApplication
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
@@ -15,13 +16,10 @@ class Win98Window(PixelWidget):
 
     def __init__(self, theme: Win98Theme, title: str) -> None:
         super().__init__(None, theme)
-        # Подсказка про «минус» нужна, чтобы окно сворачивалось и щелчком по панели задач.
-        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
-                            | Qt.WindowType.WindowMinimizeButtonHint)
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(title)
         self._zoomed_for = self.screen()    # под какой монитор подобран размер
         self._title_bar = TitleBar(self, title)
-        self._title_bar.minimize_clicked.connect(self.showMinimized)
         self._title_bar.close_clicked.connect(self.close)
         self._title_bar.dropped.connect(self._fit_to_screen)
 
@@ -58,17 +56,24 @@ class Win98Window(PixelWidget):
     # --- показать ---
 
     def bring_to_front(self) -> None:
-        """Показывает окно поверх других, даже если оно спрятано или свёрнуто."""
+        """Показывает окно над треем и поверх других, даже если оно спрятано."""
+        self._move_above_tray()
         self.showNormal()
+        self._move_above_tray()    # при показе размер мог подстроиться под монитор
         self.raise_()
         self.activateWindow()
 
     def open_instead_of(self, other: "Win98Window") -> None:
-        """Встаёт на место другого окна: низ там же, рост вверх, но не выше края экрана. Плавности пока нет."""
-        self.show()    # сначала открыть: если закрыть единственное окно, витрина завершится
-        bottom = other.y() + other.height()
-        self.move(other.x(), max(other.screen().availableGeometry().top(), bottom - self.height()))
+        """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх. Плавности пока нет."""
+        self.bring_to_front()    # сначала открыть: если закрыть единственное окно, витрина завершится
         other.close()
+
+    def _move_above_tray(self) -> None:
+        """Правый нижний угол главного монитора, где часы. Место панели задач Windows уже вычла."""
+        free = QApplication.primaryScreen().availableGeometry()
+        margin = self.theme.sizes.screen_margin * self.theme.zoom
+        self.move(free.x() + free.width() - self.width() - margin,
+                  max(free.y(), free.y() + free.height() - self.height() - margin))
 
     def _fit_to_screen(self) -> None:
         """Окно перетащили на другой монитор: размеры и рамки подбираются заново."""

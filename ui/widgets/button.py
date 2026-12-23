@@ -55,7 +55,7 @@ class Win98Button(Clickable):
 
 
 class TitleButton(Clickable):
-    """Кнопка со значком в заголовке: «минус» или «крестик». Клавиатура на неё не переходит."""
+    """Кнопка со значком в заголовке, сейчас это «крестик». Клавиатура на неё не переходит."""
 
     def __init__(self, parent: PixelWidget, glyph: Rows) -> None:
         super().__init__(parent)

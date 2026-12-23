@@ -106,7 +106,7 @@ class Showcase:
 def main() -> int:
     application = create_application()
     showcase = Showcase(fit_to_screen(Win98Theme(), application.primaryScreen()))
-    showcase.start.show()
+    showcase.start.bring_to_front()
     return application.exec()
 
 
