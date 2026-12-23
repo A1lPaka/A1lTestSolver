@@ -5,12 +5,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появ
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
 from ui.bitmap_font import load_font
-from ui.compact_font import CompactFont
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
@@ -74,30 +74,60 @@ def test_rows_follow_shares():
     assert [row.height for row in Area(0, 0, 10, 30).rows(2, 1)] == [20, 10]
 
 
-# --- точечный шрифт ---
+# --- шрифты ---
 
-def test_font_knows_russian_letters():
-    font = load_font("sserifer.fon", 8)
+def test_title_font_knows_russian_letters():
+    font = load_font("smaller.fon", 7)
     assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
     assert len(font.rows("Жук")[0]) == font.width("Жук")
 
 
-def test_compact_font_keeps_lines_thick():
-    big = load_font("sserifer.fon", 8, zoom=2)
-    compact = load_font("sserifer.fon", 8, zoom=2, kind=CompactFont)
-    assert compact.height < big.height and compact.width("Конспект") < big.width("Конспект")
-    assert all(len(line) >= 2 for row in compact.rows("Ш") for line in row.split(".") if line)
-
-
-def test_font_survives_unknown_letter():
-    font = load_font("sserifer.fon", 8)
+def test_title_font_survives_unknown_letter():
+    font = load_font("smaller.fon", 7)
     assert font.rows("\N{GRINNING FACE}") == font.rows("?")
 
 
-def test_font_shortens_long_text():
-    font = load_font("sserifer.fon", 8)
-    short = font.shorten("Очень длинное название вкладки", 60)
-    assert short.endswith("...") and font.width(short) <= 60
+def drawn(font, text, dots_per_meter=3780):
+    """Строка, написанная на мониторе с такой плотностью точек."""
+    image = QImage(200, 60, QImage.Format.Format_RGB32)
+    image.setDotsPerMeterX(dots_per_meter)
+    image.setDotsPerMeterY(dots_per_meter)
+    image.fill(Qt.GlobalColor.white)
+    painter = QPainter(image)
+    font.draw(painter, 0, 0, text, "#000000")
+    painter.end()
+    return image
+
+
+def ink_width(image):
+    """До какого столбца картинки дошли буквы."""
+    return max(x for x in range(image.width()) for y in range(image.height())
+               if image.pixelColor(x, y).lightness() < 128)
+
+
+def test_text_font_draws_different_letters(application):
+    font = Win98Theme(zoom=PIXEL).font
+    assert drawn(font, "Жук") not in (drawn(font, ""), drawn(font, "Дом"))
+
+
+@pytest.mark.parametrize("zoom, scale", [(2, 1.25), (3, 1.5), (4, 2)])
+def test_text_font_is_not_enlarged_twice(application, zoom, scale):
+    """Размер букв уже подобран через zoom, масштаб Windows не должен увеличить их ещё раз."""
+    font = Win98Theme(zoom=zoom).font
+    scaled = drawn(font, "Жук", dots_per_meter=round(3780 * scale))
+    assert ink_width(scaled) == pytest.approx(ink_width(drawn(font, "Жук")), abs=2)
+
+
+def test_text_font_grows_with_window(application):
+    small, big = Win98Theme(zoom=2).font, Win98Theme(zoom=4).font
+    assert big.capital_height == pytest.approx(small.capital_height * 2, abs=1)
+    assert big.width("Конспект") == pytest.approx(small.width("Конспект") * 2, rel=0.05)    # буквы идут по целым пикселям
+
+
+def test_font_shortens_long_text(application):
+    font = Win98Theme(zoom=PIXEL).font
+    short = font.shorten("Очень длинное название вкладки", 120)
+    assert short.endswith("...") and font.width(short) <= 120
 
 
 # --- нажатия ---

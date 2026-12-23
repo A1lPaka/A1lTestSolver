@@ -8,8 +8,8 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter
 
 from ui.area import Area
-from ui.bitmap_font import BitmapFont
 from ui.pictures import Rows, picture_from_rows
+from ui.text_font import TextFont
 from ui.theme import Win98Theme
 
 
@@ -98,7 +98,7 @@ class Canvas:
 
     # --- внутреннее ---
 
-    def _write(self, area: Area, text: str, color: str, font: BitmapFont, align: TextAlign, shift: int = 0) -> None:
+    def _write(self, area: Area, text: str, color: str, font: TextFont, align: TextAlign, shift: int = 0) -> None:
         """Пишет в пикселях экрана. Не помещается — в конце многоточие. shift — сдвиг вправо и вниз для тени."""
         zoom = self._theme.zoom
         width, height = area.width * zoom, area.height * zoom
@@ -107,8 +107,7 @@ class Canvas:
         y = (height - font.capital_height) // 2 - font.top_gap
         self._painter.save()
         self._painter.resetTransform()
-        self._painter.drawImage(QPoint(area.x * zoom + x + shift, area.y * zoom + y + shift),
-                                picture_from_rows(font.rows(shown), {"#": color}))
+        font.draw(self._painter, area.x * zoom + x + shift, area.y * zoom + y + shift, shown, color)
         self._painter.restore()
 
     def _edges(self, area: Area, top_left: str, bottom_right: str) -> None:

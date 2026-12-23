@@ -1,6 +1,6 @@
 """Точечный шрифт из старых файлов Windows (.fon).
 
-Обычные шрифты Windows гладкие, и крупные пиксели из них не получить. В файле .fon каждая буква нарисована
+Им написано название в заголовке. В файле .fon каждая буква нарисована
 точками, как в Windows 98. Qt такие файлы не открывает, поэтому читаем их сами.
 """
 import os
@@ -9,15 +9,17 @@ from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
-from ui.pictures import Rows
+from PySide6.QtGui import QPainter
+
+from ui.pictures import Rows, picture_from_rows
+from ui.text_font import TextFont
 
 ENCODING = "cp1251"          # русская кодировка, в ней же и файл шрифта
 FONT_RESOURCE = 0x8008       # так внутри .fon помечен шрифт одного размера
-ELLIPSIS = "..."
 
 
-class BitmapFont:
-    """Шрифт одного размера. Отдаёт текст строками из пикселей экрана, как значки в pictures.py."""
+class BitmapFont(TextFont):
+    """Шрифт из точек. Текст хранит строками из пикселей экрана, как значки в pictures.py."""
 
     def __init__(self, data: bytes, zoom: int = 1, thick: bool = False) -> None:
         """zoom — сколько пикселей занимает точка буквы, thick — жирные буквы."""
@@ -28,10 +30,9 @@ class BitmapFont:
         self._first, self._last = data[95], data[96]
         self._dots_high: int = struct.unpack_from("<H", data, 88)[0]
         ascent, top_gap = struct.unpack_from("<HH", data, 74)
-        self._rows = self._row_sizes()
-        self.height: int = sum(self._rows)
-        self.top_gap: int = sum(self._rows[:top_gap])    # пусто над заглавной буквой
-        self.capital_height: int = sum(self._rows[top_gap:ascent])
+        self.height: int = self._dots_high * zoom
+        self.top_gap = top_gap * zoom
+        self.capital_height = (ascent - top_gap) * zoom
 
     def width(self, text: str) -> int:
         return sum(len(self._letter(code)[0]) for code in self._codes(text))
@@ -40,22 +41,13 @@ class BitmapFont:
         letters = [self._letter(code) for code in self._codes(text)]
         return tuple("".join(letter[y] for letter in letters) for y in range(self.height))
 
-    def shorten(self, text: str, width: int) -> str:
-        """Текст, который помещается в width точек. Если обрезан, в конце многоточие."""
-        if self.width(text) <= width:
-            return text
-        while text and self.width(text + ELLIPSIS) > width:
-            text = text[:-1]
-        return text.rstrip() + ELLIPSIS
+    def draw(self, painter: QPainter, x: int, y: int, text: str, color: str) -> None:
+        painter.drawImage(x, y, picture_from_rows(self.rows(text), {"#": color}))
 
     def _codes(self, text: str) -> list[int]:
         """Номера букв в шрифте. Чего в нём нет, например смайлик, заменяется на «?»."""
         return [code if self._first <= code <= self._last else ord("?")
                 for code in text.encode(ENCODING, errors="replace")]
-
-    @staticmethod
-    def _code(letter: str) -> int:
-        return letter.encode(ENCODING)[0]
 
     def _letter(self, code: int) -> Rows:
         """Рисунок буквы в пикселях экрана. Каждая готовится один раз."""
@@ -77,17 +69,9 @@ class BitmapFont:
         return tuple(rows)
 
     def _enlarge(self, rows: Rows) -> Rows:
-        columns = self._column_sizes(rows)
-        wide = ["".join(dot * size for dot, size in zip(row, columns)) for row in rows]
-        return tuple(row for row, size in zip(wide, self._rows) for _ in range(size))
-
-    def _row_sizes(self) -> list[int]:
-        """Высота каждой строки точек в пикселях."""
-        return [self._zoom] * self._dots_high
-
-    def _column_sizes(self, rows: Rows) -> list[int]:
-        """Ширина каждого столбика точек в пикселях."""
-        return [self._zoom] * len(rows[0])
+        """Каждая точка становится квадратом zoom на zoom."""
+        wide = ("".join(dot * self._zoom for dot in row) for row in rows)
+        return tuple(row for row in wide for _ in range(self._zoom))
 
     @staticmethod
     def _thicken(row: str) -> str:
@@ -96,13 +80,12 @@ class BitmapFont:
 
 
 @lru_cache
-def load_font(file_name: str, points: int, zoom: int = 1, thick: bool = False,
-              kind: type[BitmapFont] = BitmapFont) -> BitmapFont:
+def load_font(file_name: str, points: int, zoom: int = 1, thick: bool = False) -> BitmapFont:
     """Находит в файле шрифт нужного размера. Прочитанное запоминается."""
     path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / file_name
     for data in _fonts_in_file(path.read_bytes()):
         if struct.unpack_from("<H", data, 68)[0] == points:
-            return kind(data, zoom, thick)
+            return BitmapFont(data, zoom, thick)
     raise ValueError(f"В шрифте {file_name} нет размера {points}")
 
 

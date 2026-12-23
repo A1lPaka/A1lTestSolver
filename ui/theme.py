@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass, field
 
 from ui.bitmap_font import BitmapFont, load_font
-from ui.compact_font import CompactFont
+from ui.smooth_font import SmoothFont, load_smooth_font
 
 
 @dataclass(frozen=True)
@@ -67,16 +67,16 @@ class Win98Sizes:
 class Win98Theme:
     """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
     zoom: int = 2
-    font_file: str = "sserifer.fon"    # MS Sans Serif: им писала окна Windows 98. Лежит в папке шрифтов Windows
-    font_points: int = 8               # в файле есть 8, 10, 12, 14, 18 и 24
-    title_file: str = "smaller.fon"    # Small Fonts: шрифт для названия в заголовке
+    font_file: str = "MSW98UI-Regular.ttf"    # шрифт текста, лежит в ui/fonts
+    font_size: float = 8.372           # в точках рисунка: 16,7 пикселя при обычном масштабе, как на сайте шрифта
+    title_file: str = "smaller.fon"    # Small Fonts: название в заголовке. Лежит в папке шрифтов Windows
     title_points: int = 7              # в файле есть 2-7
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
     @property
-    def font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points, self.zoom, kind=CompactFont)
+    def font(self) -> SmoothFont:
+        return load_smooth_font(self.font_file, self.font_size * self.zoom)
 
     @property
     def title_font(self) -> BitmapFont:

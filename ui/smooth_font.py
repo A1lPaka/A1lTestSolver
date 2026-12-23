@@ -1,0 +1,71 @@
+"""Шрифт обычного текста: MS W98 UI, буквы Windows 98 в современном файле .ttf.
+
+Нарисован так же, как на сайте авторов: со сглаживанием, без него линии выходят разной толщины.
+Авторы шрифта — в tests/pages/IMAGE_CREDITS.md.
+"""
+import math
+from functools import lru_cache
+from pathlib import Path
+
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPaintDevice, QPainter
+
+from ui.text_font import TextFont
+
+FONTS_FOLDER = Path(__file__).parent / "fonts"
+POINTS_PER_INCH = 72
+DOTS_PER_METER = 3780        # обычная плотность, 96 точек на дюйм
+LETTER_SPACING = 0.02        # промежуток между буквами, доля от размера шрифта: как на сайте
+
+
+class SmoothFont(TextFont):
+    """Гладкий шрифт из файла в папке fonts."""
+
+    def __init__(self, family: str, size: float) -> None:
+        """size — размер в пикселях, можно дробный."""
+        self._family = family
+        self._size = size
+        ruler = self._ruler()
+        self._metrics = QFontMetricsF(self._font_for(ruler), ruler)
+        self._baseline = round(self._metrics.ascent()) + 1     # строка, на которой стоят буквы
+        self.capital_height = round(self._metrics.capHeight())
+        self.top_gap = self._baseline - self.capital_height
+
+    def width(self, text: str) -> int:
+        return math.ceil(self._metrics.horizontalAdvance(text))
+
+    def draw(self, painter: QPainter, x: int, y: int, text: str, color: str) -> None:
+        painter.setFont(self._font_for(painter.device()))
+        painter.setPen(QColor(color))
+        painter.drawText(x, y + self._baseline, text)
+
+    def _font_for(self, device: QPaintDevice) -> QFont:
+        """Дробный размер Qt принимает только в пунктах, а сколько в пункте пикселей, зависит от монитора."""
+        font = QFont(self._family)
+        font.setPointSizeF(self._size * POINTS_PER_INCH / device.logicalDpiY())
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, self._size * LETTER_SPACING)
+        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+        return font
+
+    @staticmethod
+    def _ruler() -> QImage:
+        """Пустая картинка, на которой измеряются буквы: так размеры одинаковы на всех мониторах."""
+        image = QImage(1, 1, QImage.Format.Format_RGB32)
+        image.setDotsPerMeterX(DOTS_PER_METER)
+        image.setDotsPerMeterY(DOTS_PER_METER)
+        return image
+
+
+@lru_cache
+def load_smooth_font(file_name: str, size: float) -> SmoothFont:
+    """Шрифт нужного размера из папки fonts. Прочитанное запоминается."""
+    return SmoothFont(_family(file_name), size)
+
+
+@lru_cache
+def _family(file_name: str) -> str:
+    """Отдаёт файл Qt и узнаёт имя шрифта. В саму Windows ничего не устанавливается."""
+    number = QFontDatabase.addApplicationFont(str(FONTS_FOLDER / file_name))
+    if number < 0:
+        raise FileNotFoundError(f"Не открылся шрифт {FONTS_FOLDER / file_name}")
+    return QFontDatabase.applicationFontFamilies(number)[0]

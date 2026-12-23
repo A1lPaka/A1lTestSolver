@@ -12,3 +12,15 @@
 | `img/img_54.png` – `img/img_59.png` | ребусы | автор не установлен | не установлена | — |
 
 Если вы автор одной из картинок и против её использования, создайте Issue в репозитории: картинка будет заменена.
+
+# Авторы шрифта
+
+Шрифт текста в окне программы: `ui/fonts/MSW98UI-Regular.ttf`, [MS W98 UI](https://martyr.shop/fonts/ms-w98-ui/) ([исходный репозиторий](https://github.com/MARTYR-X-LTD/ms-w98-ui)).
+
+| Кто | Что сделал |
+|---|---|
+| Microsoft | исходный шрифт MS Sans Serif для Windows |
+| [Lev Leontev](https://stackoverflow.com/users/6120487/lev-leontev) | [перевёл его](https://stackoverflow.com/a/54023769) в современный формат |
+| [martyr—](https://martyr.shop) | исправил буквы и размеры, выпустил MS W98 UI |
+
+Лицензия: авторы пишут, что выпуск бесплатный, отдельного файла лицензии нет. Файл шрифта не изменён.
