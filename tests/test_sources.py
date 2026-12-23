@@ -237,3 +237,13 @@ class TestBookFinder:
                                            links[0]: self.book("Ветров. Старая плотина и мельница. " + FILLER * 5),
                                            links[1]: self.book(self.TEXT)})
         assert found == [links[1]]
+
+    def test_plain_text_is_used_if_chapters_fail(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+        links = ["https://a.test/other", "https://b.test/right"]
+        other = self.book("", **{BOOK_CHAPTERS_JS: {"text": FILLER * 5, "pages": 7, "seconds": 3}})
+        broken = self.book(self.TEXT, **{BOOK_CHAPTERS_JS: RuntimeError("не успела")})
+        for first in ([links[1]], links):   # сбой на первой же странице и после удачной сборки другой
+            found, _ = self.find(monkeypatch, {ENGINES[0]: FakePage(scripts={BOOK_LINKS_JS: first}),
+                                               links[0]: other, links[1]: broken})
+            assert found == [links[1]]
+        assert "собрал по главам" not in capsys.readouterr().out

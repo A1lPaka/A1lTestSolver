@@ -72,12 +72,10 @@ class BookFinder:
         while done < len(queue) and done < 5:
             url = queue[done]
             done += 1
-            try:
-                book = await self._read_chapters(url)
-                text = book.get("text") or ""
-                if len(text) < _MIN_TEXT:
-                    text = await self._main_text(url)
-            except Exception:
+            book = await self._chapters_or_nothing(url)
+            text = book.get("text") or ""
+            if len(text) < _MIN_TEXT:
+                book = {}   # берём обычный текст страницы: к сборке по главам он не относится
                 try:
                     text = await self._main_text(url)
                 except Exception as error:
@@ -92,12 +90,18 @@ class BookFinder:
             if problem:
                 print(f"  📖 {url[:80]}: {problem} — пропускаю")
                 continue
-            # book здесь бывает не от этой страницы: см. «Найденные ошибки» в PROGRESS.md, поведение как в старом агенте
             if book.get("pages", 0) > 1:
                 print(f"  📚 собрал по главам: {book['pages']} стр., {len(text)} символов за {book['seconds']} с")
             self._found.append(BookText(url, text))
             if sum(len(found.text) for found in self._found) > _ENOUGH_TEXT or len(self._found) >= 2:
                 return
+
+    async def _chapters_or_nothing(self, url: str) -> dict[str, Any]:
+        """Сборка по главам упала или не успела — не беда: дальше попробуем обычный текст страницы."""
+        try:
+            return await self._read_chapters(url)
+        except Exception:
+            return {}
 
     async def _read_chapters(self, url: str) -> dict[str, Any]:
         """Книга, собранная по главам: text, pages, seconds."""

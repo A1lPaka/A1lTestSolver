@@ -209,3 +209,11 @@ class TestAnswerer:
         errors = [asyncio.run(answerer.answer(1, question, ["чепуха"])).error for _ in range(3)]
         assert "НЕ поставлен" in errors[0] and "пропустил этот вопрос" in errors[2]
         assert book.is_answered(question) and question.key not in book.answers
+
+    def test_nearest_option_after_three_fails_is_counted(self) -> None:
+        question, book = choice("Чей храм?", "Аполлона", "Зевса"), AnswerBook()
+        answerer = self.answerer(question, book, "Аполлона")
+        results = [asyncio.run(answerer.answer(1, question, ["храм бога Аполл"])) for _ in range(3)]
+        assert [bool(result.error) for result in results] == [True, True, False]
+        assert "Аполлона" in results[2].extracted_content and not book.last_action_failed
+        assert book.is_answered(question) and [record.values for record in book.log] == [["Аполлона"]]

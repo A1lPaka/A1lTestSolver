@@ -49,7 +49,14 @@ class Answerer:
         error, values = await self._write_forgiving(number, question, values)
         self._book.last_action_failed = bool(error)
         if error:
-            return await self._handle_fail(number, question, values, error)
+            logging.info("Ответ на В%d не поставлен: %s", number, error)
+            if not self._book.add_fail(question):
+                return ActionResult(error=f"Ответ на В{number} НЕ поставлен: {error}")
+            nearest = await self._write_nearest(number, question, values)
+            if nearest is None:
+                return self._skip(number, question)
+            values = nearest   # ответ стоит: дальше всё как после обычного ответа
+            self._book.last_action_failed = False
         record = self._record(number, question, values)
         record.after = await self._navigator.go_on(question, before)
         return ActionResult(
@@ -95,28 +102,23 @@ class Answerer:
         logging.info("🎯 В%d: варианта «%s» нет — беру ближайший: «%s».", number, _listed(values), _listed(nearest))
         return await self._write(question, nearest), nearest
 
-    async def _handle_fail(self, number: int, question: Question, values: list[str], error: str) -> ActionResult:
-        logging.info("Ответ на В%d не поставлен: %s", number, error)
-        if self._book.add_fail(question):
-            if await self._write_nearest(number, question, values):
-                error = ""   # как и в старом агенте, ответ при этом не засчитан: см. «Найденные ошибки» в PROGRESS.md
-            else:
-                self._book.skip(question)
-                self._tab.has_moved_on = True
-                logging.info("⏭️  В%d не удаётся ответить 3 раза подряд — пропускаю его и иду дальше.", number)
-                return ActionResult(error=f"Ответ на В{number} поставить не удалось 3 раза — скрипт пропустил этот вопрос. "
-                                          "Отвечай на остальные вопросы из блока.")
-        return ActionResult(error=f"Ответ на В{number} НЕ поставлен: {error}")
+    def _skip(self, number: int, question: Question) -> ActionResult:
+        self._book.skip(question)
+        self._tab.has_moved_on = True
+        logging.info("⏭️  В%d не удаётся ответить 3 раза подряд — пропускаю его и иду дальше.", number)
+        return ActionResult(error=f"Ответ на В{number} поставить не удалось 3 раза — скрипт пропустил этот вопрос. "
+                                  "Отвечай на остальные вопросы из блока.")
 
-    async def _write_nearest(self, number: int, question: Question, values: list[str]) -> bool:
-        """Третий раз мимо: ставим ближайший к ответу модели вариант (лучше, чем вечный повтор)."""
+    async def _write_nearest(self, number: int, question: Question, values: list[str]) -> list[str] | None:
+        """Третий раз мимо: ставим ближайший к ответу модели вариант (лучше, чем вечный повтор).
+        Возвращает, что поставили; None — не вышло и это."""
         if not (question.is_choice and question.options):
-            return False
+            return None
         nearest = OptionMatcher(question.option_texts).closest(values, 0.0)
         if not nearest or await self._write(question, nearest):
-            return False
+            return None
         logging.info("🎯 В%d: 3 раза не удалось — поставил ближайший вариант «%s».", number, _listed(nearest))
-        return True
+        return nearest
 
     def _record(self, number: int, question: Question, values: list[str]) -> AnswerRecord:
         was_searched = self._search.was_used

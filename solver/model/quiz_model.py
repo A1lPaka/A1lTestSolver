@@ -78,6 +78,7 @@ class QuizModel(ChatOllama):
             block = await self._session.observe()
         except Exception as error:
             logging.warning("Не удалось разобрать вопросы на странице: %s", error)
+            self._session.images = []   # снимок остался от прошлого шага, к этому он не относится
             return None
         if block:
             logging.info("%s", block)

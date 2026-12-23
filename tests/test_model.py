@@ -177,6 +177,18 @@ class TestQuizModel:
         _, client = self.step(monkeypatch, session, RuntimeError("no image input"), reply("", answer("42")))
         assert not session.images and "images" not in client.calls[1]["messages"][-1]
 
+    def test_old_picture_is_forgotten_if_page_is_not_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        session = make_session(SUM)
+        session.images, session.book.last_action_failed = ["QUJD"], True
+
+        async def observe() -> str:
+            raise RuntimeError("страница перезагружается")
+
+        session.observe = observe
+        actions, client = self.step(monkeypatch, session, RuntimeError("сбой"), reply("", answer("42")))
+        assert actions == [answer("42")] and not session.images
+        assert [call["think"] for call in client.calls] == [True, False]   # старый снимок размышлениям не мешает
+
 
 class FakeBrowser:
     """Список элементов страницы: индекс → текст."""
