@@ -46,7 +46,7 @@ class CheckBox(Clickable):
             canvas.text(label, self._text, self.theme.colors.text)
         else:
             canvas.disabled_text(label, self._text)
-        if self.hasFocus():
+        if self.shows_focus:
             canvas.focus(row)
 
     def _draw_box(self, canvas: Canvas, box: Area) -> None:

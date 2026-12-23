@@ -123,6 +123,17 @@ def test_disabled_button_is_silent(window):
     assert not clicks
 
 
+def test_focus_is_shown_only_for_keyboard(window):
+    button = shown(Win98Button(window, "Старт"))
+    window.activateWindow()    # неактивному окну Qt о клавиатуре не сообщает
+    QTest.qWaitForWindowActive(window)
+    button.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+    assert not button.shows_focus
+    button.clearFocus()
+    button.setFocus(Qt.FocusReason.TabFocusReason)
+    assert button.shows_focus
+
+
 def test_check_box_toggles(window):
     box = shown(CheckBox(window, "В образе"))
     states = []

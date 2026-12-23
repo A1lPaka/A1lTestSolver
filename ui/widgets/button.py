@@ -34,7 +34,7 @@ class Win98Button(Clickable):
             self._draw_text(canvas, inside, TextAlign.CENTER)
         else:
             self._draw_icon_and_text(canvas, inside)
-        if self.hasFocus():
+        if self.shows_focus:
             canvas.focus(self.cells.shrink(self.theme.sizes.border + 1))
 
     def _draw_icon_and_text(self, canvas: Canvas, inside: Area) -> None:

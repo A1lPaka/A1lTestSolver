@@ -13,11 +13,17 @@ class Clickable(PixelWidget):
         super().__init__(parent)
         self._held = False       # кнопку мыши или пробел держат
         self._is_down = False    # деталь выглядит нажатой
+        self._shows_focus = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     @property
     def is_down(self) -> bool:
         return self._is_down
+
+    @property
+    def shows_focus(self) -> bool:
+        """Рисовать ли пунктир. Только когда на деталь перешли клавишей Tab: при работе мышью он мешает."""
+        return self._shows_focus
 
     def _set_down(self, is_down: bool) -> None:
         self._is_down = is_down
@@ -57,9 +63,11 @@ class Clickable(PixelWidget):
             self._release()
 
     def focusInEvent(self, event: QFocusEvent) -> None:
+        self._shows_focus = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason)
         self.update()
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """Ушли на другую деталь с зажатым пробелом: нажатие отменяется."""
+        self._shows_focus = False
         self._held = False
         self._set_down(False)
