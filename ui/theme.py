@@ -3,9 +3,11 @@
 Размеры указаны в точках рисунка. При обычном масштабе Windows одна точка — это 2x2 пикселя экрана,
 при большем масштабе точка крупнее: её размер подбирает screen_fit.py.
 """
+import math
 from dataclasses import dataclass, field
 
 from ui.bitmap_font import BitmapFont, load_font
+from ui.compact_font import CompactFont
 
 
 @dataclass(frozen=True)
@@ -42,11 +44,11 @@ class Win98Sizes:
     title_button_height: int = 14
     title_indent: int = 5            # от края заголовка до названия
     title_padding: int = 1           # от края заголовка до кнопок
-    button_height: int = 18
+    button_height: int = 16
     big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
     button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 4                # от иконки до текста
-    row_height: int = 13             # строка списка
+    row_height: int = 11             # строка списка
     row_padding: int = 3
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
@@ -74,11 +76,12 @@ class Win98Theme:
 
     @property
     def font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points)
+        return load_font(self.font_file, self.font_points, self.zoom, kind=CompactFont)
 
     @property
     def title_font(self) -> BitmapFont:
-        return load_font(self.title_file, self.title_points, thick=True)
+        return load_font(self.title_file, self.title_points, self.zoom, thick=True)
 
     def text_width(self, text: str) -> int:
-        return self.font.width(text)
+        """Сколько точек рисунка займёт обычный текст, с округлением вверх."""
+        return math.ceil(self.font.width(text) / self.zoom)

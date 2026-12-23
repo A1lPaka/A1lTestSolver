@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
 from ui.bitmap_font import load_font
+from ui.compact_font import CompactFont
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
@@ -81,6 +82,13 @@ def test_font_knows_russian_letters():
     assert len(font.rows("Жук")[0]) == font.width("Жук")
 
 
+def test_compact_font_keeps_lines_thick():
+    big = load_font("sserifer.fon", 8, zoom=2)
+    compact = load_font("sserifer.fon", 8, zoom=2, kind=CompactFont)
+    assert compact.height < big.height and compact.width("Конспект") < big.width("Конспект")
+    assert all(len(line) >= 2 for row in compact.rows("Ш") for line in row.split(".") if line)
+
+
 def test_font_survives_unknown_letter():
     font = load_font("sserifer.fon", 8)
     assert font.rows("\N{GRINNING FACE}") == font.rows("?")
@@ -146,13 +154,13 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]), height=56)
-    click(box, 10, 2 + 13 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=48)
+    click(box, 10, 2 + 11 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]), height=56)   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=48)   # видно 4 строки
     box.select(10)
     click(box, 10, 4)
     assert box.current == 7

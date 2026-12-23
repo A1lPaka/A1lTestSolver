@@ -202,6 +202,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 |---|---|---|
 | `Win98Theme` | весь вид: цвета, размеры, шрифт, увеличение точки | `theme.py` |
 | `BitmapFont` | точечный шрифт из файла Windows | `bitmap_font.py` |
+| `CompactFont` | тот же шрифт поменьше, но с толстыми линиями | `compact_font.py` |
 | `fit_to_screen()` | размер точки под масштаб Windows | `screen_fit.py` |
 | `Area` | движок расстановки: от свободного места отрезают куски под детали | `area.py` |
 | `Canvas` | рисует рамки, текст и значки | `canvas.py` |
