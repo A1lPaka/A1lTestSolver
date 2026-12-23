@@ -11,7 +11,7 @@ from ui.widgets.title_bar import TitleBar
 
 
 class Win98Window(PixelWidget):
-    """Пустое окно. Наследник говорит, сколько места нужно (content_size), и расставляет детали (arrange_content)."""
+    """Пустое окно. Наследник говорит, сколько места нужно (content_height), и расставляет детали (arrange_content)."""
 
     def __init__(self, theme: Win98Theme, title: str) -> None:
         super().__init__(None, theme)
@@ -27,9 +27,9 @@ class Win98Window(PixelWidget):
 
     # --- что пишут наследники ---
 
-    def content_size(self) -> Size:
-        """Размер содержимого, без рамки, заголовка и полей."""
-        return Size(200, 100)
+    def content_height(self) -> int:
+        """Высота содержимого, без рамки, заголовка и полей. Ширина у всех окон одна."""
+        return 100
 
     def arrange_content(self, area: Area) -> None:
         """Расставляет детали. area — место внутри полей."""
@@ -42,10 +42,9 @@ class Win98Window(PixelWidget):
 
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
-        content = self.content_size()
         edge = sizes.border + sizes.window_padding
-        return Size(content.width + 2 * (sizes.border + self.padding()),
-                    edge + sizes.title_height + content.height + 2 * self.padding() + sizes.border)
+        return Size(sizes.window_width,
+                    edge + sizes.title_height + self.content_height() + 2 * self.padding() + sizes.border)
 
     def fit_to_content(self) -> None:
         """Подгоняет окно под содержимое. Вызвать, когда все детали созданы."""

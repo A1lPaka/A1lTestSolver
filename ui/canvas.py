@@ -1,6 +1,6 @@
 """Холст: рисует рамки, текст и значки Windows 98 точками рисунка.
 
-Рисунок маленький, до экрана его увеличивает PixelWidget. Поэтому точка везде одного размера.
+Всё, кроме обычного текста, увеличивается в theme.zoom раз. Текст рисуется пиксель в пиксель: увеличенный слишком крупный.
 """
 from enum import Enum
 
@@ -8,6 +8,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter
 
 from ui.area import Area
+from ui.bitmap_font import BitmapFont
 from ui.pictures import Rows, picture_from_rows
 from ui.theme import Win98Theme
 
@@ -18,15 +19,13 @@ class TextAlign(Enum):
 
 
 class Canvas:
-    """Рисует на картинке, пока его не закроют методом finish()."""
+    """Рисует на детали окна. Координаты — в точках рисунка."""
 
-    def __init__(self, image: QImage, theme: Win98Theme) -> None:
+    def __init__(self, painter: QPainter, theme: Win98Theme) -> None:
         self._theme = theme
         self._line = theme.sizes.line
-        self._painter = QPainter(image)
-
-    def finish(self) -> None:
-        self._painter.end()
+        self._painter = painter
+        self._painter.scale(theme.zoom, theme.zoom)
 
     # --- заливка ---
 
@@ -75,21 +74,19 @@ class Canvas:
 
     # --- текст и картинки ---
 
-    def text(self, area: Area, text: str, color: str,
-             align: TextAlign = TextAlign.LEFT, is_title: bool = False) -> None:
-        """Одна строка, по высоте посередине. Не помещается — в конце ставится многоточие."""
-        font = self._theme.title_font if is_title else self._theme.font
-        shown = font.shorten(text, area.width)
-        if not shown:
-            return
-        shift = (area.width - font.width(shown)) // 2 if align is TextAlign.CENTER else 0
-        top = area.y + (area.height - font.capital_height) // 2 - font.top_gap
-        self._painter.drawImage(QPoint(area.x + shift, top), picture_from_rows(font.rows(shown), {"#": color}))
+    def text(self, area: Area, text: str, color: str, align: TextAlign = TextAlign.LEFT) -> None:
+        """Одна строка обычного текста, по высоте посередине."""
+        self._write(area, text, color, self._theme.font, letter_zoom=1, align=align)
 
     def disabled_text(self, area: Area, text: str, align: TextAlign = TextAlign.LEFT) -> None:
         """Неактивный текст: серый с белой тенью, будто выдавлен."""
-        self.text(area.moved(1, 1), text, self._theme.colors.white, align)
-        self.text(area, text, self._theme.colors.shadow, align)
+        colors = self._theme.colors
+        self._write(area, text, colors.white, self._theme.font, letter_zoom=1, align=align, shift=1)
+        self._write(area, text, colors.shadow, self._theme.font, letter_zoom=1, align=align)
+
+    def title(self, area: Area, text: str, color: str) -> None:
+        """Название в заголовке: крупное, из таких же точек, как рамки."""
+        self._write(area, text, color, self._theme.title_font, letter_zoom=self._theme.zoom)
 
     def glyph(self, area: Area, rows: Rows, color: str) -> None:
         """Одноцветный значок посередине."""
@@ -101,6 +98,24 @@ class Canvas:
         self._painter.drawImage(QPoint(place.x, place.y), image)
 
     # --- внутреннее ---
+
+    def _write(self, area: Area, text: str, color: str, font: BitmapFont, letter_zoom: int,
+               align: TextAlign = TextAlign.LEFT, shift: int = 0) -> None:
+        """Пишет текст в пикселях экрана. Не помещается — в конце ставится многоточие.
+
+        letter_zoom — во сколько раз увеличить буквы, shift — сдвиг вправо и вниз для тени.
+        """
+        zoom = self._theme.zoom
+        width, height = area.width * zoom, area.height * zoom
+        shown = font.shorten(text, width // letter_zoom)
+        x = (width - font.width(shown) * letter_zoom) // 2 if align is TextAlign.CENTER else 0
+        y = (height - font.capital_height * letter_zoom) // 2 - font.top_gap * letter_zoom
+        letters = picture_from_rows(font.rows(shown), {"#": color})
+        self._painter.save()
+        self._painter.resetTransform()
+        self._painter.drawImage(QRect(area.x * zoom + x + shift, area.y * zoom + y + shift,
+                                      letters.width() * letter_zoom, letters.height() * letter_zoom), letters)
+        self._painter.restore()
 
     def _edges(self, area: Area, top_left: str, bottom_right: str) -> None:
         """Одна линия рамки. В углах, где свет встречается с тенью, стык идёт ступенькой."""

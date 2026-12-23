@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
 from ui.bitmap_font import load_font
-from ui.screen_fit import zoom_for_text
+from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
@@ -146,13 +146,13 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]), height=56)
-    click(box, 10, 2 + 13 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=44)
+    click(box, 10, 2 + 10 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]), height=56)   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=44)   # видно 4 строки
     box.select(10)
     click(box, 10, 4)
     assert box.current == 7
@@ -188,9 +188,10 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("text, zoom", [(12, 2), (18, 3), (24, 4)])
-def test_zoom_follows_system_text(text, zoom):
-    assert zoom_for_text(text) == zoom
+@pytest.mark.parametrize("text, zoom, points", [(12, 2, 10), (18, 3, 14), (24, 4, 18)])
+def test_look_follows_system_text(text, zoom, points):
+    theme = fit_to_text(Win98Theme(), text)
+    assert (theme.zoom, theme.font_points) == (zoom, points)
 
 
 def test_progress_stays_in_limits(window):
@@ -215,6 +216,8 @@ def test_start_window_gives_way_to_next(application):
     showcase.start.show()
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
+    start, parts = showcase.start.geometry(), showcase.parts.geometry()
+    assert (parts.x(), parts.width(), parts.bottom()) == (start.x(), start.width(), start.bottom())
     showcase.parts.close()
 
 

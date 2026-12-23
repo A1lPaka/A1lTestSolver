@@ -3,6 +3,7 @@
 Размеры указаны в точках рисунка. При обычном масштабе Windows одна точка — это 2x2 пикселя экрана,
 при большем масштабе точка крупнее: её размер подбирает screen_fit.py.
 """
+import math
 from dataclasses import dataclass, field
 
 from ui.bitmap_font import BitmapFont, load_font
@@ -32,6 +33,7 @@ class Win98Colors:
 class Win98Sizes:
     """Размеры в точках рисунка."""
     line: int = 1                    # толщина линии рамки
+    window_width: int = 203          # у всех окон одна ширина: они будут плавно вырастать одно из другого
     window_padding: int = 1          # от рамки окна до заголовка
     content_padding: int = 3         # от рамки окна до содержимого
     tight_padding: int = 2           # то же в начальном окне, где только одна кнопка
@@ -41,11 +43,11 @@ class Win98Sizes:
     title_button_height: int = 14
     title_indent: int = 5            # от края заголовка до названия
     title_padding: int = 1           # от края заголовка до кнопок
-    button_height: int = 18
+    button_height: int = 16
     big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
     button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 4                # от иконки до текста
-    row_height: int = 13             # строка списка
+    row_height: int = 10             # строка списка
     row_padding: int = 3
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
@@ -65,8 +67,8 @@ class Win98Theme:
     """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
     zoom: int = 2
     font_file: str = "sserifer.fon"    # MS Sans Serif с русскими буквами: им писала окна сама Windows 98
-    font_points: int = 8               # в файле есть 8, 10, 12, 14, 18 и 24
-    title_points: int = 8              # название того же размера, но жирное
+    font_points: int = 10              # обычный текст рисуется без увеличения; в файле есть 8, 10, 12, 14, 18 и 24
+    title_points: int = 8              # название увеличивается вместе с окном, поэтому выходит крупным
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
@@ -79,4 +81,5 @@ class Win98Theme:
         return load_font(self.font_file, self.title_points, bold=True)
 
     def text_width(self, text: str) -> int:
-        return self.font.width(text)
+        """Сколько точек рисунка займёт обычный текст. Буквы мельче точек, поэтому округляем вверх."""
+        return math.ceil(self.font.width(text) / self.zoom)

@@ -5,17 +5,16 @@
 Запуск из папки A1lTestSolver: ..\\venv\\Scripts\\python.exe -m ui.showcase
 """
 import sys
-from dataclasses import replace
 
 from ui.application import create_application
-from ui.area import Area, Size
-from ui.screen_fit import fit_to_screen
+from ui.area import Area
+from ui.screen_fit import TEXT_PER_ZOOM, fit_to_screen, fit_to_text
 from ui.start_window import StartWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 193
+SMALLEST_ZOOM = 2
 LARGEST_ZOOM = 4
 PROGRESS_TOTAL = 10
 SAMPLE_TABS = [
@@ -55,11 +54,11 @@ class ShowcaseWindow(Win98Window):
         self._show_progress(4)
         self.fit_to_content()
 
-    def content_size(self) -> Size:
+    def content_height(self) -> int:
         gap = self.theme.sizes.gap
         parts = (self._list, self._check_on, self._progress_label, self._progress, self._next,
                  self._zoom_label, self._smaller)
-        return Size(CONTENT_WIDTH, sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
+        return sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1)
 
     def arrange_content(self, area: Area) -> None:
         gap = self.theme.sizes.gap
@@ -87,7 +86,8 @@ class ShowcaseWindow(Win98Window):
 
     def _change_zoom(self, step: int) -> None:
         """Показывает, как окно выглядит при другом масштабе Windows."""
-        self.apply_theme(replace(self.theme, zoom=max(1, min(self.theme.zoom + step, LARGEST_ZOOM))))
+        zoom = max(SMALLEST_ZOOM, min(self.theme.zoom + step, LARGEST_ZOOM))
+        self.apply_theme(fit_to_text(self.theme, zoom * TEXT_PER_ZOOM))
         self._zoom_label.set_text(self._zoom_text())
 
     def _zoom_text(self) -> str:
@@ -104,8 +104,10 @@ class Showcase:
 
     def _open_parts(self) -> None:
         """Сначала открывает второе окно: если закрыть единственное, программа завершится."""
-        self.parts.move(self.start.pos())
         self.parts.show()
+        # Низ остаётся на месте, окно вырастает вверх. Плавное движение появится позже.
+        bottom = self.start.y() + self.start.height()
+        self.parts.move(self.start.x(), bottom - self.parts.height())
         self.start.close()
 
 

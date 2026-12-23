@@ -1,6 +1,6 @@
 """Общая основа всех деталей окна: крупные точки, расстановка и смена вида."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QMouseEvent, QPainter, QPaintEvent, QResizeEvent
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import QWidget
 
 from ui.area import Area, Size
@@ -65,15 +65,7 @@ class PixelWidget(QWidget):
         self.arrange(self.cells)
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Рисует маленькую картинку и увеличивает её без сглаживания."""
-        cells = self.cells
-        if not cells.width or not cells.height:
-            return
-        image = QImage(cells.width, cells.height, QImage.Format.Format_RGB32)
-        image.fill(self.theme.colors.face)
-        canvas = Canvas(image, self.theme)
-        self.draw(canvas)
-        canvas.finish()
         painter = QPainter(self)
-        painter.drawImage(self.rect(), image)
+        painter.fillRect(self.rect(), QColor(self.theme.colors.face))
+        self.draw(Canvas(painter, self.theme))
         painter.end()

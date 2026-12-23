@@ -1,13 +1,11 @@
 """Начальное окно: одна кнопка «Запустить браузер», как на макете design/01_zapustit_brauzer.png."""
 from PySide6.QtCore import Signal
 
-from ui.area import Area, Size
+from ui.area import Area
 from ui.pictures import browser_stub
 from ui.theme import Win98Theme
 from ui.widgets import Win98Button
 from ui.window import Win98Window
-
-CONTENT_WIDTH = 172
 
 
 class StartWindow(Win98Window):
@@ -24,8 +22,8 @@ class StartWindow(Win98Window):
         """На макете кнопка стоит почти вплотную к рамке."""
         return self.theme.sizes.tight_padding
 
-    def content_size(self) -> Size:
-        return Size(CONTENT_WIDTH, self._launch.preferred_size().height)
+    def content_height(self) -> int:
+        return self._launch.preferred_size().height
 
     def arrange_content(self, area: Area) -> None:
         self._launch.place(area)
