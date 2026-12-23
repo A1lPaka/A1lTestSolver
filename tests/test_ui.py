@@ -4,12 +4,12 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
 
 import pytest
-from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
-from ui.screen_fit import find_fit
+from ui.screen_fit import fit_theme
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
@@ -27,7 +27,7 @@ def application():
 @pytest.fixture
 def window(application):
     window = Win98Window(Win98Theme(zoom=PIXEL), "Проверка")
-    window.resize(400, 400)
+    window.resize(400, 500)
     window.show()
     yield window
     window.close()
@@ -115,15 +115,15 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]))
-    click(box, 10, 4 + 13 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=90)
+    click(box, 10, 6 + 18 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]))   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=90)   # видно 4 строки
     box.select(10)
-    click(box, 10, 6)
+    click(box, 10, 8)
     assert box.current == 7
 
 
@@ -150,20 +150,19 @@ def test_scroll_bar_arrows_and_limits(window):
 def test_scroll_bar_thumb_drag(window):
     bar = shown(ScrollBar(window), 16, 100)
     bar.set_range(total=20, visible=5)
-    QTest.mousePress(bar, LEFT, pos=QPoint(16, 20 * PIXEL))
+    QTest.mousePress(bar, LEFT, pos=QPoint(16, 25 * PIXEL))
     QTest.mouseMove(bar, QPoint(16, 99 * PIXEL))
     assert bar.position == 15
 
 
 # --- остальное ---
 
-@pytest.mark.parametrize("width, height, zoom, line_pixels", [
-    (1366, 768, 1, 1), (1920, 1080, 2, 2), (2560, 1440, 2, 4), (3440, 1440, 2, 4), (3840, 2160, 4, 8),
-    (1440, 2560, 2, 4),
+@pytest.mark.parametrize("side, text, zoom, line, font", [
+    (768, 12, 1, 1, 11), (1080, 12, 1, 2, 11), (1440, 12, 1, 3, 11), (2160, 18, 1, 4, 16), (2160, 24, 2, 3, 11),
 ])
-def test_look_follows_monitor(width, height, zoom, line_pixels):
-    fit = find_fit(QSize(width, height))
-    assert (fit.zoom, fit.line_pixels) == (zoom, line_pixels)
+def test_look_follows_screen(side, text, zoom, line, font):
+    theme = fit_theme(Win98Theme(), side, text)
+    assert (theme.zoom, theme.sizes.line, theme.sizes.font) == (zoom, line, font)
 
 
 def test_progress_stays_in_limits(window):

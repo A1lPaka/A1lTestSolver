@@ -57,10 +57,10 @@ class Win98Window(PixelWidget):
         self.fit_to_content()
 
     def _fit_to_screen(self) -> None:
-        """Окно перетащили на другой монитор: увеличение и рамки подбираются заново."""
+        """Окно перетащили на другой монитор: размеры и рамки подбираются заново."""
         if self.screen() is not self._zoomed_for:
             self._zoomed_for = self.screen()
-            self.apply_theme(fit_to_screen(self.theme, self.screen().size()))
+            self.apply_theme(fit_to_screen(self.theme, self.screen()))
 
     # --- вид ---
 

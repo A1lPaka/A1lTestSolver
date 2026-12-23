@@ -1,9 +1,8 @@
 """Вид окна: все цвета и размеры в одном месте. Хочешь поправить внешний вид — начинай отсюда.
 
-Размеры указаны в точках рисунка, как в настоящей Windows 98. Окно рисуется в этом размере со шрифтом 8 pt,
-а потом готовая картинка увеличивается в zoom раз, чтобы были видны пиксели.
+Размеры указаны для обычных системных букв в 12 точек. Под настоящий экран их подгоняет screen_fit.py.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from PySide6.QtGui import QFont, QFontMetrics
 
@@ -31,27 +30,27 @@ class Win98Colors:
 @dataclass(frozen=True)
 class Win98Sizes:
     """Размеры в точках рисунка."""
-    line: int = 2                    # толщина линии рамки; под экран её подбирает screen_fit.py
+    line: int = 3                    # толщина линии рамки; под экран её подбирает screen_fit.py
     window_padding: int = 1          # от рамки окна до заголовка
-    content_padding: int = 4         # от рамки окна до содержимого
-    tight_padding: int = 2           # то же в начальном окне, где только одна кнопка
-    gap: int = 4                     # между соседними деталями
-    font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
-    title_height: int = 20
-    title_button_width: int = 20
-    title_button_height: int = 18
+    content_padding: int = 6         # от рамки окна до содержимого
+    tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
+    gap: int = 8                     # между соседними деталями
+    font: int = 11                   # 8 pt: на вид как системный шрифт Windows 11 (9 pt), у того буквы мельче
+    title_height: int = 28
+    title_button_width: int = 30
+    title_button_height: int = 26
     title_padding: int = 1           # от края заголовка до текста и кнопок
-    button_height: int = 23
-    big_button_height: int = 28      # кнопка с иконкой, как «Запустить браузер»
-    button_padding: int = 9         # от края кнопки до текста
-    icon_gap: int = 5                # от иконки до текста
-    row_height: int = 13             # строка списка
-    row_padding: int = 3
-    scroll_width: int = 15           # ширина полосы прокрутки и высота её стрелок
-    scroll_thumb_min: int = 12
-    check_box: int = 15
-    progress_height: int = 17
-    progress_block: int = 6          # ширина одного кубика полосы хода
+    button_height: int = 32
+    big_button_height: int = 42      # кнопка с иконкой, как «Запустить браузер»
+    button_padding: int = 14         # от края кнопки до текста
+    icon_gap: int = 7                # от иконки до текста
+    row_height: int = 18             # строка списка
+    row_padding: int = 4
+    scroll_width: int = 22           # ширина полосы прокрутки и высота её стрелок
+    scroll_thumb_min: int = 20
+    check_box: int = 21
+    progress_height: int = 26
+    progress_block: int = 9          # ширина одного кубика полосы хода
     progress_gap: int = 2
 
     @property
@@ -59,14 +58,22 @@ class Win98Sizes:
         """Толщина всей рамки: она из двух линий."""
         return 2 * self.line
 
+    def scaled(self, factor: float) -> "Win98Sizes":
+        """Все размеры крупнее или мельче в factor раз."""
+        return Win98Sizes(**{item.name: max(1, round(getattr(self, item.name) * factor)) for item in fields(self)})
+
 
 @dataclass(frozen=True)
 class Win98Theme:
     """Весь вид целиком. zoom — во сколько раз увеличена готовая картинка, только целое число: иначе мыло."""
-    zoom: int = 2
+    zoom: int = 1
     font_family: str = "Microsoft Sans Serif"   # есть в каждой Windows, знает русские буквы
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
+
+    def scaled(self, length: int) -> int:
+        """Для размеров, которых нет в Win98Sizes, например ширины одного окна: растут вместе с буквами."""
+        return round(length * self.sizes.font / Win98Sizes().font)
 
     def font(self, bold: bool = False) -> QFont:
         font = QFont(self.font_family)

@@ -25,7 +25,7 @@ class TitleBar(PixelWidget):
         self._close.clicked.connect(self.close_clicked)
 
     def preferred_size(self) -> Size:
-        return Size(100, self.theme.sizes.title_height)
+        return Size(self.theme.scaled(100), self.theme.sizes.title_height)
 
     def arrange(self, area: Area) -> None:
         for button in (self._close, self._minimize):

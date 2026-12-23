@@ -6,22 +6,21 @@
 """
 import sys
 
-from PySide6.QtCore import QSize
-
 from ui.application import create_application
 from ui.area import Area, Size
-from ui.screen_fit import find_fit, fit_to_screen
+from ui.screen_fit import fit_theme, fit_to_screen, system_text_pixels
 from ui.start_window import StartWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 200
-SAMPLE_SCREENS = {
-    "1366x768": QSize(1366, 768),
-    "Full HD": QSize(1920, 1080),
-    "2К": QSize(2560, 1440),
-    "4К": QSize(3840, 2160),
+CONTENT_WIDTH = 300
+SAMPLE_SCREENS = {    # название: короткая сторона экрана и высота системных букв
+    "1366x768": (768, 12),
+    "Full HD": (1080, 12),
+    "2К": (1440, 12),
+    "4К, масштаб 150 %": (2160, 18),
+    "4К, масштаб 200 %": (2160, 24),
 }
 PROGRESS_TOTAL = 10
 SAMPLE_TABS = [
@@ -66,7 +65,7 @@ class ShowcaseWindow(Win98Window):
         gap = self.theme.sizes.gap
         parts = (self._list, self._check_on, self._progress_label, self._progress, self._next,
                  self._screen_label, self._smaller)
-        return Size(CONTENT_WIDTH, sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
+        return Size(self.theme.scaled(CONTENT_WIDTH), sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
 
     def arrange_content(self, area: Area) -> None:
         gap = self.theme.sizes.gap
@@ -97,17 +96,19 @@ class ShowcaseWindow(Win98Window):
         names = list(SAMPLE_SCREENS)
         index = names.index(self._screen_name) + step
         self._screen_name = names[max(0, min(index, len(names) - 1))]
-        self.apply_theme(fit_to_screen(self.theme, SAMPLE_SCREENS[self._screen_name]))
+        self.apply_theme(fit_theme(self.theme, *SAMPLE_SCREENS[self._screen_name]))
         self._screen_label.set_text(self._screen_text())
 
     def _own_screen_name(self) -> str:
         """Образец, самый похожий на настоящий экран."""
-        side = min(self.screen().size().toTuple())
-        return min(SAMPLE_SCREENS, key=lambda name: abs(SAMPLE_SCREENS[name].height() - side))
+        size = self.screen().size()
+        side, text = min(size.width(), size.height()), system_text_pixels(self.screen())
+        return min(SAMPLE_SCREENS, key=lambda name: (abs(SAMPLE_SCREENS[name][0] - side),
+                                                     abs(SAMPLE_SCREENS[name][1] - text)))
 
     def _screen_text(self) -> str:
-        fit = find_fit(SAMPLE_SCREENS[self._screen_name])
-        return f"Как на {self._screen_name}: рамка {fit.line_pixels} пикс."
+        theme = fit_theme(self.theme, *SAMPLE_SCREENS[self._screen_name])
+        return f"{self._screen_name}: рамка {theme.sizes.line * theme.zoom}, шрифт {theme.sizes.font * theme.zoom}"
 
 
 class Showcase:
@@ -127,7 +128,7 @@ class Showcase:
 
 def main() -> int:
     application = create_application()
-    showcase = Showcase(fit_to_screen(Win98Theme(), application.primaryScreen().size()))
+    showcase = Showcase(fit_to_screen(Win98Theme(), application.primaryScreen()))
     showcase.start.show()
     return application.exec()
 

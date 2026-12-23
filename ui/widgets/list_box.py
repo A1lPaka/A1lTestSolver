@@ -47,7 +47,7 @@ class ListBox(PixelWidget):
 
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
-        return Size(150, 5 * sizes.row_height + 2 * sizes.border)
+        return Size(self.theme.scaled(150), 5 * sizes.row_height + 2 * sizes.border)
 
     # --- расстановка и вид ---
 
