@@ -4,10 +4,11 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from ui.application import screen_zoom
 from ui.area import Area
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
@@ -115,20 +116,8 @@ def test_check_box_toggles(window):
 
 def test_list_selects_clicked_row(window):
     box = shown(ListBox(window, ["один", "два", "три"]))
-    click(box, 10, 2 + 14 + 3)
+    click(box, 10, 2 + 13 + 3)
     assert box.current == 1
-
-
-def test_click_hits_row_at_fractional_zoom(application):
-    window = Win98Window(Win98Theme(zoom=1.5), "Проверка")
-    window.resize(400, 400)
-    window.show()
-    box = shown(ListBox(window, ["один", "два", "три"]))
-    for row in range(3):
-        middle = (2 + 14 * row + 7) * 1.5
-        QTest.mouseClick(box, LEFT, pos=QPoint(20, round(middle)))
-        assert box.current == row
-    window.close()
 
 
 def test_list_scrolls_to_selected(window):
@@ -168,6 +157,13 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
+@pytest.mark.parametrize("width, height, zoom", [
+    (1366, 768, 1), (1920, 1080, 2), (2560, 1440, 2), (3440, 1440, 2), (3840, 2160, 3), (1080, 1920, 2),
+])
+def test_zoom_follows_monitor(width, height, zoom):
+    assert screen_zoom(QSize(width, height)) == zoom
+
+
 def test_progress_stays_in_limits(window):
     bar = shown(ProgressBar(window, total=10))
     bar.set_progress(50)
@@ -196,6 +192,6 @@ def test_start_window_gives_way_to_next(application):
 def test_showcase_draws_and_changes_scale(application):
     window = ShowcaseWindow(Win98Theme(zoom=2))
     size = window.size()
-    window.apply_theme(Win98Theme(zoom=1.5))
-    assert window.width() * 4 == size.width() * 3
+    window.apply_theme(Win98Theme(zoom=3))
+    assert window.width() * 2 == size.width() * 3
     assert not window.grab().isNull()

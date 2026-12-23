@@ -13,6 +13,7 @@ class TitleBar(PixelWidget):
     """Название, «минус» и «крестик». Что делать по кнопкам, решает окно."""
     minimize_clicked = Signal()
     close_clicked = Signal()
+    dropped = Signal()    # окно перетащили и отпустили
 
     def __init__(self, parent: PixelWidget, text: str) -> None:
         super().__init__(parent)
@@ -41,7 +42,7 @@ class TitleBar(PixelWidget):
         else:
             canvas.gradient(area, colors.idle_title_start, colors.idle_title_end)
         area.cut_right(2 * (self._minimize.preferred_size().width + self.theme.sizes.title_padding))
-        canvas.text(area.shrink(self.theme.sizes.title_padding + 1, 0), self._text,
+        canvas.text(area.shrink(self.theme.sizes.title_padding + 2, 0), self._text,
                     colors.title_text if is_active else colors.idle_title_text, bold=True)
 
     # --- перетаскивание ---
@@ -55,4 +56,6 @@ class TitleBar(PixelWidget):
             self.window().move(event.globalPosition().toPoint() - self._grab)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        self._grab = None
+        if self._grab is not None:
+            self._grab = None
+            self.dropped.emit()

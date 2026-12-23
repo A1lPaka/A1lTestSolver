@@ -14,8 +14,7 @@ from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 264
-ZOOM_STEP = 0.25
+CONTENT_WIDTH = 200
 PROGRESS_TOTAL = 10
 SAMPLE_TABS = [
     "Тест 1. Введение",
@@ -36,9 +35,9 @@ class ShowcaseWindow(Win98Window):
         super().__init__(theme, "A1lTestSolver")
         self._list = ListBox(self, SAMPLE_TABS)
         self._list.select(0)
-        self._check_on = CheckBox(self, "Галочка стоит", is_checked=True)
+        self._check_on = CheckBox(self, "Стоит", is_checked=True)
         self._check_off = CheckBox(self, "Не стоит")
-        self._check_disabled = CheckBox(self, "Неактивная", is_checked=True)
+        self._check_disabled = CheckBox(self, "Серая", is_checked=True)
         self._check_disabled.setEnabled(False)
         self._progress_label = Label(self)
         self._progress = ProgressBar(self, PROGRESS_TOTAL)
@@ -47,9 +46,9 @@ class ShowcaseWindow(Win98Window):
         self._disabled = Win98Button(self, "Неактивная")
         self._disabled.setEnabled(False)
         self._smaller = Win98Button(self, "Мельче")
-        self._smaller.clicked.connect(lambda: self._change_zoom(-ZOOM_STEP))
+        self._smaller.clicked.connect(lambda: self._change_zoom(-1))
         self._bigger = Win98Button(self, "Крупнее")
-        self._bigger.clicked.connect(lambda: self._change_zoom(ZOOM_STEP))
+        self._bigger.clicked.connect(lambda: self._change_zoom(1))
         self._zoom_label = Label(self, self._zoom_text())
         self._show_progress(4)
         self.fit_to_content()
@@ -84,12 +83,12 @@ class ShowcaseWindow(Win98Window):
         self._progress.set_progress(value)
         self._progress_label.set_text(f"Вопрос {value} из {PROGRESS_TOTAL}")
 
-    def _change_zoom(self, step: float) -> None:
-        self.apply_theme(replace(self.theme, zoom=max(1.0, self.theme.zoom + step)))
+    def _change_zoom(self, step: int) -> None:
+        self.apply_theme(replace(self.theme, zoom=max(1, self.theme.zoom + step)))
         self._zoom_label.set_text(self._zoom_text())
 
     def _zoom_text(self) -> str:
-        return f"Размер: {self.theme.zoom:.0%}"
+        return f"Увеличение: {self.theme.zoom}"
 
 
 class Showcase:

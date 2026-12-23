@@ -7,7 +7,7 @@ from ui.theme import Win98Theme
 from ui.widgets import Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 207
+CONTENT_WIDTH = 160
 
 
 class StartWindow(Win98Window):

@@ -33,32 +33,32 @@ class Win98Sizes:
     """Размеры в точках рисунка."""
     border: int = 2                  # толщина объёмной рамки
     window_padding: int = 1          # от рамки окна до заголовка
-    content_padding: int = 6         # от края окна до содержимого
+    content_padding: int = 4         # от края окна до содержимого
     tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
-    gap: int = 6                     # между соседними деталями
+    gap: int = 4                     # между соседними деталями
     font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
     title_height: int = 18
-    title_button_width: int = 16
-    title_button_height: int = 14
-    title_padding: int = 2           # от края заголовка до текста и кнопок
-    button_height: int = 23
-    big_button_height: int = 27      # кнопка с иконкой, как «Запустить браузер»
-    button_padding: int = 10         # от края кнопки до текста
+    title_button_width: int = 18
+    title_button_height: int = 16
+    title_padding: int = 1           # от края заголовка до текста и кнопок
+    button_height: int = 19
+    big_button_height: int = 24      # кнопка с иконкой, как «Запустить браузер»
+    button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 5                # от иконки до текста
-    row_height: int = 14             # строка списка
+    row_height: int = 13             # строка списка
     row_padding: int = 3
-    scroll_width: int = 16           # ширина полосы прокрутки и высота её стрелок
+    scroll_width: int = 13           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 8
     check_box: int = 13
-    progress_height: int = 16
-    progress_block: int = 8          # ширина одного кубика полосы хода
+    progress_height: int = 13
+    progress_block: int = 6          # ширина одного кубика полосы хода
     progress_gap: int = 2
 
 
 @dataclass(frozen=True)
 class Win98Theme:
-    """Весь вид целиком. zoom — во сколько раз увеличена готовая картинка."""
-    zoom: float = 1.5
+    """Весь вид целиком. zoom — во сколько раз увеличена готовая картинка, только целое число: иначе мыло."""
+    zoom: int = 2
     font_family: str = "Microsoft Sans Serif"   # есть в каждой Windows, знает русские буквы
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)

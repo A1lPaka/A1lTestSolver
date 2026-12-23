@@ -1,6 +1,10 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
-from PySide6.QtCore import QEvent, Qt
+from dataclasses import replace
 
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QShowEvent
+
+from ui.application import screen_zoom
 from ui.area import Area, Size
 from ui.canvas import Canvas
 from ui.pixel_widget import PixelWidget
@@ -17,9 +21,11 @@ class Win98Window(PixelWidget):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
                             | Qt.WindowType.WindowMinimizeButtonHint)
         self.setWindowTitle(title)
+        self._zoomed_for = self.screen()    # под какой монитор подобран размер
         self._title_bar = TitleBar(self, title)
         self._title_bar.minimize_clicked.connect(self.showMinimized)
         self._title_bar.close_clicked.connect(self.close)
+        self._title_bar.dropped.connect(self._fit_to_screen)
 
     # --- что пишут наследники ---
 
@@ -46,11 +52,17 @@ class Win98Window(PixelWidget):
     def fit_to_content(self) -> None:
         """Подгоняет окно под содержимое. Вызвать, когда все детали созданы."""
         size = self.preferred_size()
-        self.setFixedSize(round(size.width * self.theme.zoom), round(size.height * self.theme.zoom))
+        self.setFixedSize(size.width * self.theme.zoom, size.height * self.theme.zoom)
 
     def apply_theme(self, theme: Win98Theme) -> None:
         super().apply_theme(theme)
         self.fit_to_content()
+
+    def _fit_to_screen(self) -> None:
+        """Окно перетащили на другой монитор: увеличение подбирается заново."""
+        if self.screen() is not self._zoomed_for:
+            self._zoomed_for = self.screen()
+            self.apply_theme(replace(self.theme, zoom=screen_zoom(self.screen().size())))
 
     # --- вид ---
 
@@ -63,6 +75,11 @@ class Win98Window(PixelWidget):
 
     def draw(self, canvas: Canvas) -> None:
         canvas.raised(self.cells)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Окно могли открыть не на том мониторе, для которого оно создано."""
+        super().showEvent(event)
+        self._fit_to_screen()
 
     def changeEvent(self, event: QEvent) -> None:
         """Окно стало активным или наоборот: заголовок меняет цвет."""
