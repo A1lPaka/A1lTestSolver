@@ -21,7 +21,6 @@ class Win98Window(PixelWidget):
         self._zoomed_for = self.screen()    # под какой монитор подобран размер
         self._title_bar = TitleBar(self, title)
         self._title_bar.close_clicked.connect(self.close)
-        self._title_bar.dropped.connect(self._fit_to_screen)
 
     # --- что пишут наследники ---
 
@@ -76,7 +75,7 @@ class Win98Window(PixelWidget):
                   max(free.y(), free.y() + free.height() - self.height() - margin))
 
     def _fit_to_screen(self) -> None:
-        """Окно перетащили на другой монитор: размеры и рамки подбираются заново."""
+        """Окно открылось на другом мониторе: размеры и рамки подбираются заново."""
         if self.screen() is not self._zoomed_for:
             self._zoomed_for = self.screen()
             self.apply_theme(fit_to_screen(self.theme, self.screen()))

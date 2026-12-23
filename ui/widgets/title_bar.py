@@ -1,6 +1,5 @@
-"""Заголовок окна: за него окно перетаскивают."""
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+"""Заголовок окна. Перетащить за него окно нельзя: оно всегда стоит над треем."""
+from PySide6.QtCore import Signal
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
@@ -12,12 +11,10 @@ from ui.widgets.button import TitleButton
 class TitleBar(PixelWidget):
     """Название и «крестик». Что делать по нажатию, решает окно."""
     close_clicked = Signal()
-    dropped = Signal()    # окно перетащили и отпустили
 
     def __init__(self, parent: PixelWidget, text: str) -> None:
         super().__init__(parent)
         self._text = text
-        self._grab: QPoint | None = None    # где внутри окна взялись мышью
         self._close = TitleButton(self, CLOSE)
         self._close.clicked.connect(self.close_clicked)
 
@@ -40,18 +37,3 @@ class TitleBar(PixelWidget):
         area.cut_right(self._close.preferred_size().width + self.theme.sizes.title_padding)
         area.cut_left(self.theme.sizes.title_indent)
         canvas.title(area, self._text, colors.title_text if is_active else colors.idle_title_text)
-
-    # --- перетаскивание ---
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._grab = event.globalPosition().toPoint() - self.window().pos()
-
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if self._grab is not None:
-            self.window().move(event.globalPosition().toPoint() - self._grab)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self._grab is not None:
-            self._grab = None
-            self.dropped.emit()

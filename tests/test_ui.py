@@ -238,13 +238,14 @@ def test_progress_stays_in_limits(window):
     assert bar.value == 0
 
 
-def test_title_bar_moves_window(window):
+def test_window_cannot_be_dragged(window):
+    window.bring_to_front()
+    place = window.pos()
     title = window.findChild(TitleBar)
-    window.move(50, 50)
     QTest.mousePress(title, LEFT, pos=QPoint(20, 10))
-    QTest.mouseMove(title, QPoint(50, 25))
-    QTest.mouseRelease(title, LEFT, pos=QPoint(50, 25))
-    assert window.pos() == QPoint(80, 65)
+    QTest.mouseMove(title, QPoint(-50, -25))
+    QTest.mouseRelease(title, LEFT, pos=QPoint(-50, -25))
+    assert window.pos() == place
 
 
 def corner_gap(window):
@@ -254,7 +255,7 @@ def corner_gap(window):
 
 
 def test_windows_open_above_tray(application):
-    """Даже если прошлое окно оттащили в сторону."""
+    """Даже если прошлое окно почему-то стояло в стороне."""
     showcase = Showcase(Win98Theme(zoom=PIXEL))
     showcase.start.bring_to_front()
     gap = 5 * PIXEL
