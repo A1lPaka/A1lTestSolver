@@ -1,38 +1,20 @@
-"""Подгонка вида под экран: размер букв как во всей Windows, толщина рамок — по разрешению."""
+"""Подгонка вида под экран: точки рисунка растут вместе с системными буквами Windows."""
 from dataclasses import replace
 
 from PySide6.QtGui import QScreen
 from PySide6.QtWidgets import QApplication
 
-from ui.theme import Win98Sizes, Win98Theme
+from ui.theme import Win98Theme
 
-NORMAL_TEXT = 12    # системный шрифт при масштабе Windows 100 %, под него подобраны размеры в Win98Sizes
-
-# Толщина линии рамки в пикселях: (короткая сторона экрана не меньше, толщина). От больших экранов к маленьким.
-LINES = (
-    (2000, 4),    # 4К
-    (1300, 2),    # 2К
-    (900, 2),     # Full HD
-    (0, 1),       # 1366x768
-)
+TEXT_PER_ZOOM = 6    # системный шрифт при масштабе Windows 100 % — 12 пикселей, точка рисунка тогда 2x2
 
 
-def line_pixels(screen_side: int, text_pixels: int) -> int:
-    """Толщина линии. Не толще четверти буквы: иначе рамка съест маленькие кнопки целиком."""
-    line = next(line for min_side, line in LINES if screen_side >= min_side)
-    return min(line, max(1, text_pixels // 4))
+def zoom_for_text(text_pixels: int) -> int:
+    """Размер точки на экране: масштаб Windows 100 % — 2 пикселя, 150 % — 3, 200 % — 4.
 
-
-def fit_theme(theme: Win98Theme, screen_side: int, text_pixels: int) -> Win98Theme:
-    """Тот же вид для экрана с такой короткой стороной и такими системными буквами.
-
-    Если буквы в системе вдвое больше обычных, увеличивается готовая картинка: так видны чёткие пиксели.
-    Дробная часть масштаба (125 %, 150 %) достаётся размерам деталей, потому что дробное увеличение даёт мыло.
+    Число всегда целое: только так все точки одинаковые и нет мыла.
     """
-    zoom = max(1, text_pixels // NORMAL_TEXT)
-    sizes = Win98Sizes().scaled(text_pixels / zoom / NORMAL_TEXT)
-    line = max(1, line_pixels(screen_side, text_pixels) // zoom)
-    return replace(theme, zoom=zoom, sizes=replace(sizes, line=line))
+    return max(1, round(text_pixels / TEXT_PER_ZOOM))
 
 
 def system_text_pixels(screen: QScreen) -> int:
@@ -41,5 +23,4 @@ def system_text_pixels(screen: QScreen) -> int:
 
 
 def fit_to_screen(theme: Win98Theme, screen: QScreen) -> Win98Theme:
-    side = min(screen.size().width(), screen.size().height())    # экран могли повернуть боком
-    return fit_theme(theme, side, system_text_pixels(screen))
+    return replace(theme, zoom=zoom_for_text(system_text_pixels(screen)))

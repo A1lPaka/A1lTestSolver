@@ -5,7 +5,7 @@
 from enum import Enum
 
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QBrush, QColor, QFontMetrics, QImage, QLinearGradient, QPainter
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter
 
 from ui.area import Area
 from ui.pictures import Rows, picture_from_rows
@@ -78,14 +78,13 @@ class Canvas:
     def text(self, area: Area, text: str, color: str,
              align: TextAlign = TextAlign.LEFT, is_title: bool = False) -> None:
         """Одна строка, по высоте посередине. Не помещается — в конце ставится многоточие."""
-        font = self._theme.font(is_title)
-        metrics = QFontMetrics(font)
-        shown = metrics.elidedText(text, Qt.TextElideMode.ElideRight, area.width)
-        shift = (area.width - metrics.horizontalAdvance(shown)) // 2 if align is TextAlign.CENTER else 0
-        baseline = area.y + (area.height + metrics.capHeight()) // 2
-        self._painter.setFont(font)
-        self._painter.setPen(QColor(color))
-        self._painter.drawText(QPoint(area.x + shift, baseline), shown)
+        font = self._theme.title_font if is_title else self._theme.font
+        shown = font.shorten(text, area.width)
+        if not shown:
+            return
+        shift = (area.width - font.width(shown)) // 2 if align is TextAlign.CENTER else 0
+        top = area.y + (area.height - font.capital_height) // 2 - font.top_gap
+        self._painter.drawImage(QPoint(area.x + shift, top), picture_from_rows(font.rows(shown), {"#": color}))
 
     def disabled_text(self, area: Area, text: str, align: TextAlign = TextAlign.LEFT) -> None:
         """Неактивный текст: серый с белой тенью, будто выдавлен."""

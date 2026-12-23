@@ -1,10 +1,11 @@
 """Вид окна: все цвета и размеры в одном месте. Хочешь поправить внешний вид — начинай отсюда.
 
-Размеры указаны для обычных системных букв в 12 точек. Под настоящий экран их подгоняет screen_fit.py.
+Размеры указаны в точках рисунка. При обычном масштабе Windows одна точка — это 2x2 пикселя экрана,
+при большем масштабе точка крупнее: её размер подбирает screen_fit.py.
 """
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
-from PySide6.QtGui import QFont, QFontMetrics
+from ui.bitmap_font import BitmapFont, load_font
 
 
 @dataclass(frozen=True)
@@ -30,60 +31,52 @@ class Win98Colors:
 @dataclass(frozen=True)
 class Win98Sizes:
     """Размеры в точках рисунка."""
-    line: int = 2                    # толщина линии рамки; под экран её подбирает screen_fit.py
+    line: int = 1                    # толщина линии рамки
     window_padding: int = 1          # от рамки окна до заголовка
-    content_padding: int = 6         # от рамки окна до содержимого
-    tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
-    gap: int = 8                     # между соседними деталями
-    font: int = 13                   # стандартные 8 pt (11 точек), умноженные на 1,2
-    title_font: int = 17             # название: 11 точек, умноженные на 1,5; при 16 шрифт теряет жирность
-    title_height: int = 28
-    title_button_width: int = 30
-    title_button_height: int = 26
-    title_padding: int = 1           # от края заголовка до текста и кнопок
-    button_height: int = 32
-    big_button_height: int = 42      # кнопка с иконкой, как «Запустить браузер»
-    button_padding: int = 14         # от края кнопки до текста
-    icon_gap: int = 7                # от иконки до текста
-    row_height: int = 18             # строка списка
-    row_padding: int = 4
-    scroll_width: int = 22           # ширина полосы прокрутки и высота её стрелок
-    scroll_thumb_min: int = 20
-    check_box: int = 21
-    progress_height: int = 26
-    progress_block: int = 9          # ширина одного кубика полосы хода
-    progress_gap: int = 2
+    content_padding: int = 3         # от рамки окна до содержимого
+    tight_padding: int = 2           # то же в начальном окне, где только одна кнопка
+    gap: int = 4                     # между соседними деталями
+    title_height: int = 15
+    title_button_width: int = 15
+    title_button_height: int = 13
+    title_indent: int = 5            # от края заголовка до названия
+    title_padding: int = 1           # от края заголовка до кнопок
+    button_height: int = 16
+    big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
+    button_padding: int = 7         # от края кнопки до текста
+    icon_gap: int = 4                # от иконки до текста
+    row_height: int = 11             # строка списка
+    row_padding: int = 3
+    scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
+    scroll_thumb_min: int = 10
+    check_box: int = 11
+    progress_height: int = 13
+    progress_block: int = 5          # ширина одного кубика полосы хода
+    progress_gap: int = 1
 
     @property
     def border(self) -> int:
         """Толщина всей рамки: она из двух линий."""
         return 2 * self.line
 
-    def scaled(self, factor: float) -> "Win98Sizes":
-        """Все размеры крупнее или мельче в factor раз."""
-        return Win98Sizes(**{item.name: max(1, round(getattr(self, item.name) * factor)) for item in fields(self)})
-
 
 @dataclass(frozen=True)
 class Win98Theme:
-    """Весь вид целиком. zoom — во сколько раз увеличена готовая картинка, только целое число: иначе мыло."""
-    zoom: int = 1
-    font_family: str = "Microsoft Sans Serif"   # есть в каждой Windows, знает русские буквы
+    """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
+    zoom: int = 2
+    font_file: str = "smaller.fon"    # Small Fonts с русскими буквами, лежит в папке шрифтов Windows
+    font_points: int = 7              # при 6 буквы «и» и «в» уже не разобрать
+    title_points: int = 7             # название того же размера, но жирное
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
-    def scaled(self, length: int) -> int:
-        """Для размеров, которых нет в Win98Sizes, например ширины одного окна: растут вместе с буквами."""
-        return round(length * self.sizes.font / Win98Sizes().font)
+    @property
+    def font(self) -> BitmapFont:
+        return load_font(self.font_file, self.font_points)
 
-    def font(self, is_title: bool = False) -> QFont:
-        """Обычный шрифт или шрифт заголовка: он крупнее и жирный."""
-        font = QFont(self.font_family)
-        font.setPixelSize(self.sizes.title_font if is_title else self.sizes.font)
-        font.setBold(is_title)
-        font.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
-        font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
-        return font
+    @property
+    def title_font(self) -> BitmapFont:
+        return load_font(self.font_file, self.title_points, bold=True)
 
     def text_width(self, text: str) -> int:
-        return QFontMetrics(self.font()).horizontalAdvance(text)
+        return self.font.width(text)

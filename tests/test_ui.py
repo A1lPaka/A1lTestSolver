@@ -9,7 +9,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
-from ui.screen_fit import fit_theme
+from ui.bitmap_font import load_font
+from ui.screen_fit import zoom_for_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TitleBar, Win98Button
@@ -72,6 +73,25 @@ def test_rows_follow_shares():
     assert [row.height for row in Area(0, 0, 10, 30).rows(2, 1)] == [20, 10]
 
 
+# --- точечный шрифт ---
+
+def test_font_knows_russian_letters():
+    font = load_font("smaller.fon", 6)
+    assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
+    assert len(font.rows("Жук")[0]) == font.width("Жук")
+
+
+def test_font_survives_unknown_letter():
+    font = load_font("smaller.fon", 6)
+    assert font.rows("\N{GRINNING FACE}") == font.rows("?")
+
+
+def test_font_shortens_long_text():
+    font = load_font("smaller.fon", 6)
+    short = font.shorten("Очень длинное название вкладки", 60)
+    assert short.endswith("...") and font.width(short) <= 60
+
+
 # --- нажатия ---
 
 def test_button_click(window):
@@ -115,15 +135,15 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]), height=90)
-    click(box, 10, 4 + 18 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=48)
+    click(box, 10, 2 + 11 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]), height=90)   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=48)   # видно 4 строки
     box.select(10)
-    click(box, 10, 8)
+    click(box, 10, 4)
     assert box.current == 7
 
 
@@ -157,12 +177,9 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("side, text, zoom, line, font", [
-    (768, 12, 1, 1, 13), (1080, 12, 1, 2, 13), (1440, 12, 1, 2, 13), (2160, 18, 1, 4, 20), (2160, 24, 2, 2, 13),
-])
-def test_look_follows_screen(side, text, zoom, line, font):
-    theme = fit_theme(Win98Theme(), side, text)
-    assert (theme.zoom, theme.sizes.line, theme.sizes.font) == (zoom, line, font)
+@pytest.mark.parametrize("text, zoom", [(12, 2), (18, 3), (24, 4)])
+def test_zoom_follows_system_text(text, zoom):
+    assert zoom_for_text(text) == zoom
 
 
 def test_progress_stays_in_limits(window):

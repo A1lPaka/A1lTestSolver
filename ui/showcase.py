@@ -5,23 +5,18 @@
 Запуск из папки A1lTestSolver: ..\\venv\\Scripts\\python.exe -m ui.showcase
 """
 import sys
+from dataclasses import replace
 
 from ui.application import create_application
 from ui.area import Area, Size
-from ui.screen_fit import fit_theme, fit_to_screen, system_text_pixels
+from ui.screen_fit import fit_to_screen
 from ui.start_window import StartWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, ProgressBar, Win98Button
 from ui.window import Win98Window
 
-CONTENT_WIDTH = 385
-SAMPLE_SCREENS = {    # название: короткая сторона экрана и высота системных букв
-    "1366x768": (768, 12),
-    "Full HD": (1080, 12),
-    "2К": (1440, 12),
-    "4К, масштаб 150 %": (2160, 18),
-    "4К, масштаб 200 %": (2160, 24),
-}
+CONTENT_WIDTH = 193
+LARGEST_ZOOM = 4
 PROGRESS_TOTAL = 10
 SAMPLE_TABS = [
     "Тест 1. Введение",
@@ -52,20 +47,19 @@ class ShowcaseWindow(Win98Window):
         self._next.clicked.connect(self._advance)
         self._disabled = Win98Button(self, "Неактивная")
         self._disabled.setEnabled(False)
-        self._smaller = Win98Button(self, "Экран меньше")
-        self._smaller.clicked.connect(lambda: self._change_screen(-1))
-        self._bigger = Win98Button(self, "Экран больше")
-        self._bigger.clicked.connect(lambda: self._change_screen(1))
-        self._screen_name = self._own_screen_name()
-        self._screen_label = Label(self, self._screen_text())
+        self._smaller = Win98Button(self, "Мельче")
+        self._smaller.clicked.connect(lambda: self._change_zoom(-1))
+        self._bigger = Win98Button(self, "Крупнее")
+        self._bigger.clicked.connect(lambda: self._change_zoom(1))
+        self._zoom_label = Label(self, self._zoom_text())
         self._show_progress(4)
         self.fit_to_content()
 
     def content_size(self) -> Size:
         gap = self.theme.sizes.gap
         parts = (self._list, self._check_on, self._progress_label, self._progress, self._next,
-                 self._screen_label, self._smaller)
-        return Size(self.theme.scaled(CONTENT_WIDTH), sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
+                 self._zoom_label, self._smaller)
+        return Size(CONTENT_WIDTH, sum(part.preferred_size().height for part in parts) + gap * (len(parts) - 1))
 
     def arrange_content(self, area: Area) -> None:
         gap = self.theme.sizes.gap
@@ -76,7 +70,7 @@ class ShowcaseWindow(Win98Window):
         self._progress_label.place(area.cut_top(self._progress_label.preferred_size().height, gap))
         self._progress.place(area.cut_top(self._progress.preferred_size().height, gap))
         self._place_pair(area.cut_top(self._next.preferred_size().height, gap), self._next, self._disabled)
-        self._screen_label.place(area.cut_top(self._screen_label.preferred_size().height, gap))
+        self._zoom_label.place(area.cut_top(self._zoom_label.preferred_size().height, gap))
         self._place_pair(area.cut_top(self._smaller.preferred_size().height), self._smaller, self._bigger)
 
     def _place_pair(self, row: Area, left: Win98Button, right: Win98Button) -> None:
@@ -91,24 +85,13 @@ class ShowcaseWindow(Win98Window):
         self._progress.set_progress(value)
         self._progress_label.set_text(f"Вопрос {value} из {PROGRESS_TOTAL}")
 
-    def _change_screen(self, step: int) -> None:
-        """Показывает, как окно выглядит на другом экране."""
-        names = list(SAMPLE_SCREENS)
-        index = names.index(self._screen_name) + step
-        self._screen_name = names[max(0, min(index, len(names) - 1))]
-        self.apply_theme(fit_theme(self.theme, *SAMPLE_SCREENS[self._screen_name]))
-        self._screen_label.set_text(self._screen_text())
+    def _change_zoom(self, step: int) -> None:
+        """Показывает, как окно выглядит при другом масштабе Windows."""
+        self.apply_theme(replace(self.theme, zoom=max(1, min(self.theme.zoom + step, LARGEST_ZOOM))))
+        self._zoom_label.set_text(self._zoom_text())
 
-    def _own_screen_name(self) -> str:
-        """Образец, самый похожий на настоящий экран."""
-        size = self.screen().size()
-        side, text = min(size.width(), size.height()), system_text_pixels(self.screen())
-        return min(SAMPLE_SCREENS, key=lambda name: (abs(SAMPLE_SCREENS[name][0] - side),
-                                                     abs(SAMPLE_SCREENS[name][1] - text)))
-
-    def _screen_text(self) -> str:
-        theme = fit_theme(self.theme, *SAMPLE_SCREENS[self._screen_name])
-        return f"{self._screen_name}: рамка {theme.sizes.line * theme.zoom}, шрифт {theme.sizes.font * theme.zoom}"
+    def _zoom_text(self) -> str:
+        return f"Масштаб Windows {self.theme.zoom * 50} %"
 
 
 class Showcase:

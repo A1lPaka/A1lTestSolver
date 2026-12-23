@@ -25,7 +25,7 @@ class TitleBar(PixelWidget):
         self._close.clicked.connect(self.close_clicked)
 
     def preferred_size(self) -> Size:
-        return Size(self.theme.scaled(100), self.theme.sizes.title_height)
+        return Size(100, self.theme.sizes.title_height)
 
     def arrange(self, area: Area) -> None:
         for button in (self._close, self._minimize):
@@ -42,7 +42,8 @@ class TitleBar(PixelWidget):
         else:
             canvas.gradient(area, colors.idle_title_start, colors.idle_title_end)
         area.cut_right(2 * (self._minimize.preferred_size().width + self.theme.sizes.title_padding))
-        canvas.text(area.shrink(self.theme.sizes.title_padding + 2, 0), self._text,
+        area.cut_left(self.theme.sizes.title_indent)
+        canvas.text(area, self._text,
                     colors.title_text if is_active else colors.idle_title_text, is_title=True)
 
     # --- перетаскивание ---
