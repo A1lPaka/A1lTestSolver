@@ -76,18 +76,18 @@ def test_rows_follow_shares():
 # --- точечный шрифт ---
 
 def test_font_knows_russian_letters():
-    font = load_font("smaller.fon", 6)
+    font = load_font("sserifer.fon", 8)
     assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
     assert len(font.rows("Жук")[0]) == font.width("Жук")
 
 
 def test_font_survives_unknown_letter():
-    font = load_font("smaller.fon", 6)
+    font = load_font("sserifer.fon", 8)
     assert font.rows("\N{GRINNING FACE}") == font.rows("?")
 
 
 def test_font_shortens_long_text():
-    font = load_font("smaller.fon", 6)
+    font = load_font("sserifer.fon", 8)
     short = font.shorten("Очень длинное название вкладки", 60)
     assert short.endswith("...") and font.width(short) <= 60
 
@@ -146,13 +146,13 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]), height=48)
-    click(box, 10, 2 + 11 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=56)
+    click(box, 10, 2 + 13 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]), height=48)   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=56)   # видно 4 строки
     box.select(10)
     click(box, 10, 4)
     assert box.current == 7

@@ -36,16 +36,16 @@ class Win98Sizes:
     content_padding: int = 3         # от рамки окна до содержимого
     tight_padding: int = 2           # то же в начальном окне, где только одна кнопка
     gap: int = 4                     # между соседними деталями
-    title_height: int = 15
+    title_height: int = 16
     title_button_width: int = 15
-    title_button_height: int = 13
+    title_button_height: int = 14
     title_indent: int = 5            # от края заголовка до названия
     title_padding: int = 1           # от края заголовка до кнопок
-    button_height: int = 16
+    button_height: int = 18
     big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
     button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 4                # от иконки до текста
-    row_height: int = 11             # строка списка
+    row_height: int = 13             # строка списка
     row_padding: int = 3
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
@@ -64,9 +64,9 @@ class Win98Sizes:
 class Win98Theme:
     """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
     zoom: int = 2
-    font_file: str = "smaller.fon"    # Small Fonts с русскими буквами, лежит в папке шрифтов Windows
-    font_points: int = 7              # при 6 буквы «и» и «в» уже не разобрать
-    title_points: int = 7             # название того же размера, но жирное
+    font_file: str = "sserifer.fon"    # MS Sans Serif с русскими буквами: им писала окна сама Windows 98
+    font_points: int = 8               # в файле есть 8, 10, 12, 14, 18 и 24
+    title_points: int = 8              # название того же размера, но жирное
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
