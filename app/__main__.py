@@ -1,0 +1,31 @@
+"""Запуск программы с окном из папки A1lTestSolver: ..\\venv\\Scripts\\pythonw.exe -m app"""
+import sys
+
+from app.browser_tabs import BrowserTabs
+from app.program import Program
+from app.saved_choice import ChoiceFile
+from app.window_log import start_window_log
+from solver.run.settings import PROJECT_DIR, Settings
+from solver.sources import Chrome, ChromeLauncher
+from ui.application import create_application
+from ui.screen_fit import fit_to_screen
+from ui.theme import Win98Theme
+
+
+def main() -> int:
+    settings = Settings()
+    start_window_log(settings.log_dir)
+    application = create_application()
+    application.setQuitOnLastWindowClosed(False)    # окно закрыли, а программа живёт в трее
+    program = Program(fit_to_screen(Win98Theme(), application.primaryScreen()),
+                      ChromeLauncher(settings.port, settings.chrome_profile), BrowserTabs(Chrome(settings.port)),
+                      ChoiceFile(PROJECT_DIR / "window_settings.json", settings.model))
+    program.quit_asked.connect(application.quit)
+    program.start()
+    code = application.exec()
+    program.stop()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

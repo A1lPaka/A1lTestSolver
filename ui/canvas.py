@@ -8,7 +8,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter
 
 from ui.area import Area
-from ui.pictures import Rows, picture_from_rows
+from ui.pictures import CHECK, Rows, picture_from_rows
 from ui.smooth_font import SmoothFont
 from ui.theme import Win98Theme
 
@@ -71,6 +71,14 @@ class Canvas:
         for y in range(area.y, area.bottom, 2):
             self._painter.fillRect(area.x, y, 1, 1, color)
             self._painter.fillRect(area.right - 1, y, 1, 1, color)
+
+    def check_box(self, box: Area, is_checked: bool, is_plain: bool = True, is_enabled: bool = True) -> None:
+        """Квадратик с галочкой. is_plain=False — он нажат или неактивен, поле серое."""
+        colors = self._theme.colors
+        self.fill(box, colors.field if is_plain else colors.face)
+        self.sunken(box)
+        if is_checked:
+            self.glyph(box, CHECK, colors.text if is_enabled else colors.shadow)
 
     # --- текст и картинки ---
 

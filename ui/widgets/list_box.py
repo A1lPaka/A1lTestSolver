@@ -15,8 +15,10 @@ class ListBox(PixelWidget):
     """Белое вдавленное поле со строками. Полоса прокрутки появляется, когда строки не помещаются."""
     selected = Signal(int)
 
-    def __init__(self, parent: PixelWidget, items: list[str] | None = None) -> None:
+    def __init__(self, parent: PixelWidget, items: list[str] | None = None, rows: int = 5) -> None:
+        """rows — сколько строк видно сразу."""
         super().__init__(parent)
+        self._shown_rows = rows
         self._items: list[str] = list(items or [])
         self._current = NOTHING_SELECTED
         self._scroll = ScrollBar(self)
@@ -28,12 +30,19 @@ class ListBox(PixelWidget):
         """Номер выбранной строки с нуля, -1 — ничего не выбрано."""
         return self._current
 
-    def set_items(self, items: list[str]) -> None:
-        """Заменяет строки. Выбор остаётся на той же надписи, если она никуда не делась."""
+    def set_items(self, items: list[str], current: int | None = None) -> None:
+        """Заменяет строки. Выбор остаётся на той же надписи, если она никуда не делась.
+
+        Надписи могут повторяться — тогда номер выбранной строки передают в current. Сигнала selected не будет.
+        """
         chosen = self._items[self._current] if self._current != NOTHING_SELECTED else None
         self._items = list(items)
-        self._current = self._items.index(chosen) if chosen in self._items else NOTHING_SELECTED
+        if current is None:
+            current = self._items.index(chosen) if chosen in self._items else NOTHING_SELECTED
+        self._current = current
         self.arrange(self.cells)
+        if current != NOTHING_SELECTED and self._items[current] != chosen:
+            self._show_row(current)
         self.update()
 
     def select(self, index: int) -> None:
@@ -47,9 +56,13 @@ class ListBox(PixelWidget):
 
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
-        return Size(150, 5 * sizes.row_height + 2 * sizes.border)
+        return Size(150, self._shown_rows * self._row_height + 2 * sizes.border)
 
     # --- расстановка и вид ---
+
+    @property
+    def _row_height(self) -> int:
+        return self.theme.sizes.row_height
 
     def arrange(self, area: Area) -> None:
         inside = area.shrink(self.theme.sizes.border)
@@ -63,7 +76,7 @@ class ListBox(PixelWidget):
         rows = self._rows_area()
         last = min(len(self._items), self._scroll.position + self._visible_rows())
         for index in range(self._scroll.position, last):
-            self._draw_row(canvas, rows.cut_top(self.theme.sizes.row_height), index)
+            self._draw_row(canvas, rows.cut_top(self._row_height), index)
 
     def _draw_row(self, canvas: Canvas, area: Area, index: int) -> None:
         colors = self.theme.colors
@@ -82,7 +95,7 @@ class ListBox(PixelWidget):
 
     def _visible_rows(self) -> int:
         inside = self.cells.shrink(self.theme.sizes.border)
-        return max(1, inside.height // self.theme.sizes.row_height)
+        return max(1, inside.height // self._row_height)
 
     def _show_row(self, index: int) -> None:
         """Прокручивает ровно настолько, чтобы строка стала видна."""
@@ -97,9 +110,13 @@ class ListBox(PixelWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         x, y = self.mouse_cell(event)
         rows = self._rows_area()
-        row = (y - rows.y) // self.theme.sizes.row_height
+        row = (y - rows.y) // self._row_height
         if event.button() == Qt.MouseButton.LeftButton and rows.contains(x, y) and row < self._visible_rows():
-            self.select(self._scroll.position + row)
+            self._click_row(self._scroll.position + row)
+
+    def _click_row(self, index: int) -> None:
+        """Что делает щелчок по строке. Ниже последней строки index больше числа строк."""
+        self.select(index)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         turn = event.angleDelta().y()

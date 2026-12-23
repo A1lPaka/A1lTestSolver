@@ -55,6 +55,21 @@ class Win98Window(PixelWidget):
         super().apply_theme(theme)
         self.fit_to_content()
 
+    # --- показать ---
+
+    def bring_to_front(self) -> None:
+        """Показывает окно поверх других, даже если оно спрятано или свёрнуто."""
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def open_instead_of(self, other: "Win98Window") -> None:
+        """Встаёт на место другого окна: низ там же, рост вверх, но не выше края экрана. Плавности пока нет."""
+        self.show()    # сначала открыть: если закрыть единственное окно, витрина завершится
+        bottom = other.y() + other.height()
+        self.move(other.x(), max(other.screen().availableGeometry().top(), bottom - self.height()))
+        other.close()
+
     def _fit_to_screen(self) -> None:
         """Окно перетащили на другой монитор: размеры и рамки подбираются заново."""
         if self.screen() is not self._zoomed_for:

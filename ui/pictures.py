@@ -2,7 +2,7 @@
 
 Каждая буква — одна точка, пробел или точка «.» — прозрачно.
 """
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
 
 Rows = tuple[str, ...]
 
@@ -63,7 +63,27 @@ BROWSER_STUB: Rows = (
     "...##wwwwww##...",
     ".....######.....",
 )
-STUB_PALETTE = {"#": "#000000", "w": "#ffffff", "b": "#1084d0"}
+# Заглушка: значок программы возле часов, лист с галочкой. Настоящий тоже нарисует A1lPaka.
+PROGRAM_STUB: Rows = (
+    "..############..",
+    "..#wwwwwwwwww#..",
+    "..#wwwwwwwwww#..",
+    "..#wbbbbbbbbw#..",
+    "..#wwwwwwwwww#..",
+    "..#wbbbbbbbbw#..",
+    "..#wwwwwwwwww#..",
+    "..#wwwwwwwggw#..",
+    "..#wwwwwwgggw#..",
+    "..#wggwwgggww#..",
+    "..#wgggggwwww#..",
+    "..#wwgggwwwww#..",
+    "..#wwwgwwwwww#..",
+    "..#wwwwwwwwww#..",
+    "..#wwwwwwwwww#..",
+    "..############..",
+)
+ICON_ZOOMS = (1, 2, 3, 4)    # Windows сама выберет подходящий размер: 16, 32, 48 или 64 пикселя
+STUB_PALETTE = {"#": "#000000", "w": "#ffffff", "b": "#1084d0", "g": "#008000"}
 
 
 def picture_from_rows(rows: Rows, palette: dict[str, str]) -> QImage:
@@ -79,3 +99,11 @@ def picture_from_rows(rows: Rows, palette: dict[str, str]) -> QImage:
 
 def browser_stub() -> QImage:
     return picture_from_rows(BROWSER_STUB, STUB_PALETTE)
+
+
+def program_icon() -> QIcon:
+    image = picture_from_rows(PROGRAM_STUB, STUB_PALETTE)
+    icon = QIcon()
+    for zoom in ICON_ZOOMS:
+        icon.addPixmap(QPixmap.fromImage(image.scaled(image.width() * zoom, image.height() * zoom)))
+    return icon

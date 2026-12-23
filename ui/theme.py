@@ -52,6 +52,9 @@ class Win98Sizes:
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
     check_box: int = 11
+    check_row_height: int = 13       # строка списка с галочками
+    text_field_height: int = 15
+    label_gap: int = 1               # от надписи до её списка
     progress_height: int = 13
     progress_block: int = 5          # ширина одного кубика полосы хода
     progress_gap: int = 1

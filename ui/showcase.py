@@ -100,15 +100,7 @@ class Showcase:
     def __init__(self, theme: Win98Theme) -> None:
         self.start = StartWindow(theme)
         self.parts = ShowcaseWindow(theme)
-        self.start.launch_clicked.connect(self._open_parts)
-
-    def _open_parts(self) -> None:
-        """Сначала открывает второе окно: если закрыть единственное, программа завершится."""
-        self.parts.show()
-        # Низ остаётся на месте, окно вырастает вверх. Плавное движение появится позже.
-        bottom = self.start.y() + self.start.height()
-        self.parts.move(self.start.x(), bottom - self.parts.height())
-        self.start.close()
+        self.start.launch_clicked.connect(lambda: self.parts.open_instead_of(self.start))
 
 
 def main() -> int:

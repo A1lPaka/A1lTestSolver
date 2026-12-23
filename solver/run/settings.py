@@ -13,6 +13,7 @@ class Settings:
     """Значения по умолчанию — рабочие. Изменить одно: Settings(max_steps=50)."""
 
     port: int = 9223   # порт управления Chrome
+    chrome_profile: Path = Path(r"C:\ChromeBotProfile")   # отдельный профиль Chrome, тот же, что в start_chrome.bat
 
     # ---------- Модель ----------
     model: str = "qwen3.5:9b"

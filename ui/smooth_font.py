@@ -26,7 +26,7 @@ class SmoothFont:
         self._is_bold = is_bold
         self._stretch = stretch
         ruler = self._ruler()
-        self._metrics = QFontMetricsF(self._font_for(ruler), ruler)
+        self._metrics = QFontMetricsF(self.font_for(ruler), ruler)
         self._baseline = round(self._metrics.ascent()) + 1     # строка, на которой стоят буквы
         self.capital_height = round(self._metrics.capHeight())
         self.top_gap = self._baseline - self.capital_height    # пусто над заглавной буквой
@@ -44,11 +44,11 @@ class SmoothFont:
 
     def draw(self, painter: QPainter, x: int, y: int, text: str, color: str) -> None:
         """Пишет строку. x, y — её левый верхний угол."""
-        painter.setFont(self._font_for(painter.device()))
+        painter.setFont(self.font_for(painter.device()))
         painter.setPen(QColor(color))
         painter.drawText(x, y + self._baseline, text)
 
-    def _font_for(self, device: QPaintDevice) -> QFont:
+    def font_for(self, device: QPaintDevice) -> QFont:
         """Дробный размер Qt принимает только в пунктах, а сколько в пункте пикселей, зависит от монитора."""
         font = QFont(self._family)
         font.setPointSizeF(self._size * POINTS_PER_INCH / device.logicalDpiY())

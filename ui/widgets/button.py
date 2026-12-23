@@ -17,6 +17,10 @@ class Win98Button(Clickable):
         self._text = text
         self._icon = icon
 
+    def set_text(self, text: str) -> None:
+        self._text = text
+        self.update()
+
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
         width = self.theme.text_width(self._text) + 2 * sizes.button_padding

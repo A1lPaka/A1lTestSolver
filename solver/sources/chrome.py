@@ -1,6 +1,7 @@
 """Chrome пользователя: подключение, список вкладок и поиск нужной."""
 import asyncio
 import json
+import socket
 import time
 import urllib.request
 from collections.abc import AsyncIterator
@@ -13,6 +14,7 @@ from playwright.async_api import Browser, Page, async_playwright
 
 from .page_scripts import DESCRIPTION_JS
 
+_OPEN_TIMEOUT = 0.3   # сек: на этом же компьютере открытый порт отвечает сразу
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # в обход прокси
 
 
@@ -81,6 +83,14 @@ class Chrome:
     def __init__(self, port: int) -> None:
         self._port = port
         self.ws_url = ""   # адрес для подключения; известен после connect
+
+    def is_open(self) -> bool:
+        """Запущен ли Chrome. Отвечает быстро: connect при закрытом Chrome ждёт две секунды."""
+        try:
+            with socket.create_connection(("127.0.0.1", self._port), timeout=_OPEN_TIMEOUT):
+                return True
+        except OSError:
+            return False
 
     def connect(self) -> None:
         """Узнаёт адрес для подключения. Chrome не запущен — будет ошибка."""

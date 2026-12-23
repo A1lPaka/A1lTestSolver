@@ -1,9 +1,8 @@
 """Галочка с подписью."""
 from PySide6.QtCore import Signal
 
-from ui.area import Area, Size
+from ui.area import Size
 from ui.canvas import Canvas
-from ui.pictures import CHECK
 from ui.pixel_widget import PixelWidget
 from ui.widgets.clickable import Clickable
 
@@ -39,8 +38,9 @@ class CheckBox(Clickable):
     def draw(self, canvas: Canvas) -> None:
         sizes = self.theme.sizes
         row = self.cells
-        self._draw_box(canvas, row.cut_left(sizes.check_box, gap=sizes.icon_gap - 2)
-                       .centered(sizes.check_box, sizes.check_box))
+        box = row.cut_left(sizes.check_box, gap=sizes.icon_gap - 2).centered(sizes.check_box, sizes.check_box)
+        canvas.check_box(box, self._is_checked, is_plain=self.isEnabled() and not self.is_down,
+                         is_enabled=self.isEnabled())
         label = row.shrink(2, 0)
         if self.isEnabled():
             canvas.text(label, self._text, self.theme.colors.text)
@@ -48,11 +48,3 @@ class CheckBox(Clickable):
             canvas.disabled_text(label, self._text)
         if self.shows_focus:
             canvas.focus(row)
-
-    def _draw_box(self, canvas: Canvas, box: Area) -> None:
-        colors = self.theme.colors
-        is_plain = self.isEnabled() and not self.is_down
-        canvas.fill(box, colors.field if is_plain else colors.face)
-        canvas.sunken(box)
-        if self._is_checked:
-            canvas.glyph(box, CHECK, colors.text if self.isEnabled() else colors.shadow)

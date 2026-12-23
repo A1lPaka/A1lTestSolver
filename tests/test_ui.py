@@ -250,10 +250,21 @@ def test_title_bar_moves_window(window):
 def test_start_window_gives_way_to_next(application):
     showcase = Showcase(Win98Theme(zoom=PIXEL))
     showcase.start.show()
+    showcase.start.move(100, 600)
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
     start, parts = showcase.start.geometry(), showcase.parts.geometry()
     assert (parts.x(), parts.width(), parts.bottom()) == (start.x(), start.width(), start.bottom())
+    showcase.parts.close()
+
+
+def test_next_window_stays_on_screen(application):
+    """Начальное окно у верхнего края: расти вверх некуда."""
+    showcase = Showcase(Win98Theme(zoom=PIXEL))
+    showcase.start.show()
+    showcase.start.move(100, 0)
+    showcase.parts.open_instead_of(showcase.start)
+    assert showcase.parts.y() == 0
     showcase.parts.close()
 
 
