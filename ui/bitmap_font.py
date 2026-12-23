@@ -17,20 +17,18 @@ ELLIPSIS = "..."
 
 
 class BitmapFont:
-    """Шрифт одного размера. Отдаёт текст строками из пикселей экрана, как значки в pictures.py."""
+    """Шрифт одного размера. Отдаёт текст строками из точек, как значки в pictures.py."""
 
-    def __init__(self, data: bytes, dot: float = 1, thick: bool = False) -> None:
-        """dot — сколько пикселей занимает точка буквы, можно дробное. thick — жирные буквы."""
+    def __init__(self, data: bytes, thick: bool = False) -> None:
+        """thick — жирные буквы."""
         self._data = data
-        self._dot = dot
         self._thick = thick
         self._letters: dict[int, Rows] = {}
         self._first, self._last = data[95], data[96]
-        self._dots_high: int = struct.unpack_from("<H", data, 88)[0]
+        self.height: int = struct.unpack_from("<H", data, 88)[0]
         ascent, top_gap = struct.unpack_from("<HH", data, 74)
-        self.height: int = int(self._dots_high * dot)
-        self.top_gap: int = int(top_gap * dot)    # пусто над заглавной буквой
-        self.capital_height: int = int(ascent * dot) - self.top_gap
+        self.top_gap: int = top_gap    # пусто над заглавной буквой
+        self.capital_height: int = ascent - top_gap
 
     def width(self, text: str) -> int:
         return sum(len(self._letter(code)[0]) for code in self._codes(text))
@@ -53,34 +51,22 @@ class BitmapFont:
                 for code in text.encode(ENCODING, errors="replace")]
 
     def _letter(self, code: int) -> Rows:
-        """Рисунок буквы в пикселях экрана. Каждая готовится один раз."""
+        """Рисунок буквы. Каждая готовится один раз."""
         if code not in self._letters:
             rows = self._read_letter(code)
             if self._thick:
                 rows = tuple(self._thicken(row) for row in rows)
-            self._letters[code] = self._enlarge(rows)
+            self._letters[code] = rows
         return self._letters[code]
 
     def _read_letter(self, code: int) -> Rows:
         width, start = struct.unpack_from("<HH", self._data, 118 + (code - self._first) * 4)
         rows = []
-        for y in range(self._dots_high):
+        for y in range(self.height):
             # Рисунок хранится столбиками по 8 точек шириной.
-            dots = (self._data[start + x // 8 * self._dots_high + y] >> (7 - x % 8) & 1 for x in range(width))
+            dots = (self._data[start + x // 8 * self.height + y] >> (7 - x % 8) & 1 for x in range(width))
             rows.append("".join("#" if dot else "." for dot in dots))
         return tuple(rows)
-
-    def _enlarge(self, rows: Rows) -> Rows:
-        """Увеличивает букву без мыла. При dot = 1,5 точки идут через одну: 1 пиксель, 2 пикселя, 1, 2.
-
-        Счёт начинается заново в каждой букве, поэтому одинаковые буквы выглядят одинаково.
-        """
-        wide = ("".join(dot * self._dot_size(x) for x, dot in enumerate(row)) for row in rows)
-        return tuple(row for y, row in enumerate(wide) for _ in range(self._dot_size(y)))
-
-    def _dot_size(self, number: int) -> int:
-        """Сколько пикселей достаётся точке с таким номером."""
-        return int((number + 1) * self._dot) - int(number * self._dot)
 
     @staticmethod
     def _thicken(row: str) -> str:
@@ -89,12 +75,12 @@ class BitmapFont:
 
 
 @lru_cache
-def load_font(file_name: str, points: int, dot: float = 1, thick: bool = False) -> BitmapFont:
+def load_font(file_name: str, points: int, thick: bool = False) -> BitmapFont:
     """Находит в файле шрифт нужного размера. Прочитанное запоминается."""
     path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / file_name
     for data in _fonts_in_file(path.read_bytes()):
         if struct.unpack_from("<H", data, 68)[0] == points:
-            return BitmapFont(data, dot, thick)
+            return BitmapFont(data, thick)
     raise ValueError(f"В шрифте {file_name} нет размера {points}")
 
 

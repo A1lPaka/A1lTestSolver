@@ -1,6 +1,6 @@
 """Холст: рисует рамки, текст и значки Windows 98 точками рисунка.
 
-Рамки и значки увеличиваются в theme.zoom раз, а буквы приходят из шрифта уже нужного размера.
+Всё увеличивается в theme.zoom раз, поэтому точка везде одного размера.
 """
 from enum import Enum
 
@@ -80,11 +80,11 @@ class Canvas:
 
     def disabled_text(self, area: Area, text: str, align: TextAlign = TextAlign.LEFT) -> None:
         """Неактивный текст: серый с белой тенью, будто выдавлен."""
-        self._write(area, text, self._theme.colors.white, self._theme.font, align, shift=1)
+        self.text(area.moved(1, 1), text, self._theme.colors.white, align)
         self.text(area, text, self._theme.colors.shadow, align)
 
     def title(self, area: Area, text: str, color: str) -> None:
-        """Название в заголовке: жирное, из таких же точек, как рамки."""
+        """Название в заголовке: своим шрифтом, жирное."""
         self._write(area, text, color, self._theme.title_font, TextAlign.LEFT)
 
     def glyph(self, area: Area, rows: Rows, color: str) -> None:
@@ -98,18 +98,12 @@ class Canvas:
 
     # --- внутреннее ---
 
-    def _write(self, area: Area, text: str, color: str, font: BitmapFont, align: TextAlign, shift: int = 0) -> None:
-        """Пишет в пикселях экрана. Не помещается — в конце многоточие. shift — сдвиг вправо и вниз для тени."""
-        zoom = self._theme.zoom
-        width, height = area.width * zoom, area.height * zoom
-        shown = font.shorten(text, width)
-        x = (width - font.width(shown)) // 2 if align is TextAlign.CENTER else 0
-        y = (height - font.capital_height) // 2 - font.top_gap
-        self._painter.save()
-        self._painter.resetTransform()
-        self._painter.drawImage(QPoint(area.x * zoom + x + shift, area.y * zoom + y + shift),
-                                picture_from_rows(font.rows(shown), {"#": color}))
-        self._painter.restore()
+    def _write(self, area: Area, text: str, color: str, font: BitmapFont, align: TextAlign) -> None:
+        """Не помещается — в конце ставится многоточие."""
+        shown = font.shorten(text, area.width)
+        shift = (area.width - font.width(shown)) // 2 if align is TextAlign.CENTER else 0
+        top = area.y + (area.height - font.capital_height) // 2 - font.top_gap
+        self._painter.drawImage(QPoint(area.x + shift, top), picture_from_rows(font.rows(shown), {"#": color}))
 
     def _edges(self, area: Area, top_left: str, bottom_right: str) -> None:
         """Одна линия рамки. В углах, где свет встречается с тенью, стык идёт ступенькой."""

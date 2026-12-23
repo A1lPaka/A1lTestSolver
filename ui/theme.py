@@ -3,7 +3,6 @@
 Размеры указаны в точках рисунка. При обычном масштабе Windows одна точка — это 2x2 пикселя экрана,
 при большем масштабе точка крупнее: её размер подбирает screen_fit.py.
 """
-import math
 from dataclasses import dataclass, field
 
 from ui.bitmap_font import BitmapFont, load_font
@@ -43,11 +42,11 @@ class Win98Sizes:
     title_button_height: int = 14
     title_indent: int = 5            # от края заголовка до названия
     title_padding: int = 1           # от края заголовка до кнопок
-    button_height: int = 16
+    button_height: int = 18
     big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
     button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 4                # от иконки до текста
-    row_height: int = 11             # строка списка
+    row_height: int = 13             # строка списка
     row_padding: int = 3
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
@@ -68,20 +67,18 @@ class Win98Theme:
     zoom: int = 2
     font_file: str = "sserifer.fon"    # MS Sans Serif: им писала окна Windows 98. Лежит в папке шрифтов Windows
     font_points: int = 8               # в файле есть 8, 10, 12, 14, 18 и 24
-    font_dot: float = 0.75             # точка буквы по сравнению с точкой рамки: 1,5 пикселя вместо 2
-    title_file: str = "smaller.fon"    # Small Fonts: название рисуется такими же точками, как рамки
+    title_file: str = "smaller.fon"    # Small Fonts: шрифт для названия в заголовке
     title_points: int = 7              # в файле есть 2-7
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
     @property
     def font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points, dot=self.zoom * self.font_dot)
+        return load_font(self.font_file, self.font_points)
 
     @property
     def title_font(self) -> BitmapFont:
-        return load_font(self.title_file, self.title_points, dot=self.zoom, thick=True)
+        return load_font(self.title_file, self.title_points, thick=True)
 
     def text_width(self, text: str) -> int:
-        """Сколько точек рисунка займёт обычный текст, с округлением вверх."""
-        return math.ceil(self.font.width(text) / self.zoom)
+        return self.font.width(text)
