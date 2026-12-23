@@ -116,14 +116,14 @@ def test_check_box_toggles(window):
 
 def test_list_selects_clicked_row(window):
     box = shown(ListBox(window, ["один", "два", "три"]))
-    click(box, 10, 2 + 13 + 3)
+    click(box, 10, 4 + 13 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
     box = shown(ListBox(window, [str(number) for number in range(20)]))   # видно 4 строки
     box.select(10)
-    click(box, 10, 4)
+    click(box, 10, 6)
     assert box.current == 7
 
 

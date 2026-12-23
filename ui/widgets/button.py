@@ -27,8 +27,7 @@ class Win98Button(Clickable):
     def draw(self, canvas: Canvas) -> None:
         inside = self.cells.shrink(self.theme.sizes.border)
         if self.is_down:
-            canvas.pressed(self.cells)
-            inside = inside.moved(1, 1)    # содержимое сдвигается вместе с кнопкой
+            canvas.pressed(self.cells)    # содержимое не сдвигается: крупными точками сдвиг слишком заметен
         else:
             canvas.raised(self.cells)
         if self._icon is None:
@@ -66,7 +65,6 @@ class TitleButton(Clickable):
         area = self.cells
         if self.is_down:
             canvas.pressed(area)
-            area = area.moved(1, 1)
         else:
             canvas.raised(area)
         canvas.glyph(area, self._glyph, self.theme.colors.text)

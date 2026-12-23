@@ -79,7 +79,6 @@ class ScrollBar(PixelWidget):
         canvas.fill(area, self.theme.colors.face)
         if is_down:
             canvas.pressed(area)
-            area = area.moved(1, 1)
         else:
             canvas.raised(area)
         canvas.glyph(area, glyph, self.theme.colors.text if self.is_needed else self.theme.colors.shadow)

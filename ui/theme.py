@@ -31,28 +31,33 @@ class Win98Colors:
 @dataclass(frozen=True)
 class Win98Sizes:
     """Размеры в точках рисунка."""
-    border: int = 2                  # толщина объёмной рамки
+    line: int = 2                    # толщина одной линии рамки, в настоящей Windows 98 — 1
     window_padding: int = 1          # от рамки окна до заголовка
-    content_padding: int = 4         # от края окна до содержимого
-    tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
+    content_padding: int = 8         # от края окна до содержимого
+    tight_padding: int = 6           # то же в начальном окне, где только одна кнопка
     gap: int = 4                     # между соседними деталями
     font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
-    title_height: int = 18
-    title_button_width: int = 18
-    title_button_height: int = 16
+    title_height: int = 20
+    title_button_width: int = 20
+    title_button_height: int = 18
     title_padding: int = 1           # от края заголовка до текста и кнопок
-    button_height: int = 19
-    big_button_height: int = 24      # кнопка с иконкой, как «Запустить браузер»
-    button_padding: int = 7         # от края кнопки до текста
+    button_height: int = 23
+    big_button_height: int = 28      # кнопка с иконкой, как «Запустить браузер»
+    button_padding: int = 9         # от края кнопки до текста
     icon_gap: int = 5                # от иконки до текста
     row_height: int = 13             # строка списка
     row_padding: int = 3
-    scroll_width: int = 13           # ширина полосы прокрутки и высота её стрелок
-    scroll_thumb_min: int = 8
-    check_box: int = 13
-    progress_height: int = 13
+    scroll_width: int = 15           # ширина полосы прокрутки и высота её стрелок
+    scroll_thumb_min: int = 12
+    check_box: int = 15
+    progress_height: int = 17
     progress_block: int = 6          # ширина одного кубика полосы хода
     progress_gap: int = 2
+
+    @property
+    def border(self) -> int:
+        """Толщина всей рамки: она из двух линий."""
+        return 2 * self.line
 
 
 @dataclass(frozen=True)

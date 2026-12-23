@@ -22,6 +22,7 @@ class Canvas:
 
     def __init__(self, image: QImage, theme: Win98Theme) -> None:
         self._theme = theme
+        self._line = theme.sizes.line
         self._painter = QPainter(image)
 
     def finish(self) -> None:
@@ -50,19 +51,17 @@ class Canvas:
         """Выпуклая рамка: свет сверху и слева."""
         colors = self._theme.colors
         self._edges(area, colors.light, colors.dark)
-        self._edges(area.shrink(1), colors.white, colors.shadow)
+        self._edges(area.shrink(self._line), colors.white, colors.shadow)
 
     def sunken(self, area: Area) -> None:
         """Вдавленная рамка: тень сверху и слева."""
         colors = self._theme.colors
         self._edges(area, colors.shadow, colors.white)
-        self._edges(area.shrink(1), colors.dark, colors.light)
+        self._edges(area.shrink(self._line), colors.dark, colors.light)
 
     def pressed(self, area: Area) -> None:
-        """Нажатая кнопка: чёрный контур и тень внутри."""
-        colors = self._theme.colors
-        self._edges(area, colors.dark, colors.dark)
-        self._edges(area.shrink(1), colors.shadow, colors.shadow)
+        """Нажатая кнопка: рамка вдавлена неглубоко, на одну линию вместо двух."""
+        self._edges(area, self._theme.colors.shadow, self._theme.colors.white)
 
     def focus(self, area: Area) -> None:
         """Пунктир вокруг детали, которой сейчас управляет клавиатура."""
@@ -105,10 +104,13 @@ class Canvas:
     # --- внутреннее ---
 
     def _edges(self, area: Area, top_left: str, bottom_right: str) -> None:
-        self.fill(Area(area.x, area.y, area.width, 1), top_left)
-        self.fill(Area(area.x, area.y, 1, area.height), top_left)
-        self.fill(Area(area.x, area.bottom - 1, area.width, 1), bottom_right)
-        self.fill(Area(area.right - 1, area.y, 1, area.height), bottom_right)
+        """Одна линия рамки. В углах, где свет встречается с тенью, стык идёт ступенькой."""
+        for step in range(self._line):
+            ring = area.shrink(step)
+            self.fill(Area(ring.x, ring.y, ring.width, 1), top_left)
+            self.fill(Area(ring.x, ring.y, 1, ring.height), top_left)
+            self.fill(Area(ring.x, ring.bottom - 1, ring.width, 1), bottom_right)
+            self.fill(Area(ring.right - 1, ring.y, 1, ring.height), bottom_right)
 
     @staticmethod
     def _rect(area: Area) -> QRect:
