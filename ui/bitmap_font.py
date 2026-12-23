@@ -9,19 +9,24 @@ from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 
+from ui.font_fixes import REDRAWN
 from ui.pictures import Rows
 
 ENCODING = "cp1251"          # русская кодировка, в ней же и файл шрифта
 FONT_RESOURCE = 0x8008       # так внутри .fon помечен шрифт одного размера
 ELLIPSIS = "..."
+REDRAWN_FONT = ("smaller.fon", 7)    # для этого шрифта есть исправленные буквы
 
 
 class BitmapFont:
     """Шрифт одного размера. Отдаёт текст строками из точек, как значки в pictures.py."""
 
-    def __init__(self, data: bytes, thick: bool = False) -> None:
+    def __init__(self, data: bytes, thick: bool = False, redrawn: dict[str, Rows] | None = None) -> None:
+        """redrawn — буквы, которые взять не из файла, а нарисованные вручную."""
         self._data = data
         self._thick = thick
+        self._redrawn = redrawn or {}
+        self._letters: dict[int, Rows] = {}
         self._first, self._last = data[95], data[96]
         self.height: int = struct.unpack_from("<H", data, 88)[0]
         ascent = struct.unpack_from("<H", data, 74)[0]
@@ -29,7 +34,7 @@ class BitmapFont:
         self.capital_height: int = ascent - self.top_gap
 
     def width(self, text: str) -> int:
-        return sum(self._letter_place(code)[0] + self._thick for code in self._codes(text))
+        return sum(len(self._letter(code)[0]) for code in self._codes(text))
 
     def rows(self, text: str) -> Rows:
         letters = [self._letter(code) for code in self._codes(text)]
@@ -48,20 +53,26 @@ class BitmapFont:
         return [code if self._first <= code <= self._last else ord("?")
                 for code in text.encode(ENCODING, errors="replace")]
 
-    def _letter_place(self, code: int) -> tuple[int, int]:
-        """Ширина буквы и место её рисунка в файле."""
-        return struct.unpack_from("<HH", self._data, 118 + (code - self._first) * 4)
-
     def _letter(self, code: int) -> Rows:
-        width, start = self._letter_place(code)
+        """Рисунок буквы. Каждая готовится один раз."""
+        if code not in self._letters:
+            rows = self._redrawn.get(bytes([code]).decode(ENCODING, errors="replace")) or self._read_letter(code)
+            self._letters[code] = tuple(self._thicken(row) for row in rows) if self._thick else rows
+        return self._letters[code]
+
+    def _read_letter(self, code: int) -> Rows:
+        width, start = struct.unpack_from("<HH", self._data, 118 + (code - self._first) * 4)
         rows = []
         for y in range(self.height):
             # Рисунок хранится столбиками по 8 точек шириной.
-            dots = [self._data[start + x // 8 * self.height + y] >> (7 - x % 8) & 1 for x in range(width)]
-            if self._thick:    # буква и её копия, сдвинутая на точку вправо: линии вдвое толще
-                dots = [left | right for left, right in zip(dots + [0], [0] + dots)]
+            dots = (self._data[start + x // 8 * self.height + y] >> (7 - x % 8) & 1 for x in range(width))
             rows.append("".join("#" if dot else "." for dot in dots))
         return tuple(rows)
+
+    @staticmethod
+    def _thicken(row: str) -> str:
+        """Как жирный шрифт в Windows 98: буква и её копия, сдвинутая на точку вправо."""
+        return "".join("#" if "#" in pair else "." for pair in zip(row + ".", "." + row))
 
 
 @lru_cache
@@ -70,7 +81,7 @@ def load_font(file_name: str, points: int, thick: bool = False) -> BitmapFont:
     path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / file_name
     for data in _fonts_in_file(path.read_bytes()):
         if struct.unpack_from("<H", data, 68)[0] == points:
-            return BitmapFont(data, thick)
+            return BitmapFont(data, thick, REDRAWN if (file_name, points) == REDRAWN_FONT else None)
     raise ValueError(f"В шрифте {file_name} нет размера {points}")
 
 

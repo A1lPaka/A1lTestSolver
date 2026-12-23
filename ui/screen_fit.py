@@ -6,9 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 from ui.theme import Win98Theme
 
-NORMAL_TEXT = 12                         # высота системного шрифта при масштабе Windows 100 %
-TEXT_PER_ZOOM = 6                        # точка рисунка тогда 2x2 пикселя
-FONT_POINTS = (8, 10, 12, 14, 18, 24)    # размеры, которые нарисованы в файле шрифта
+TEXT_PER_ZOOM = 6    # системный шрифт при масштабе Windows 100 % — 12 пикселей, точка рисунка тогда 2x2
 
 
 def zoom_for_text(text_pixels: int) -> int:
@@ -25,10 +23,8 @@ def system_text_pixels(screen: QScreen) -> int:
 
 
 def fit_to_text(theme: Win98Theme, text_pixels: int) -> Win98Theme:
-    """Вид для системы, где буквы такой высоты. Для текста берётся ближайший размер из файла шрифта."""
-    wanted = Win98Theme().font_points * text_pixels / NORMAL_TEXT
-    points = min(FONT_POINTS, key=lambda size: abs(size - wanted))
-    return replace(theme, zoom=zoom_for_text(text_pixels), font_points=points)
+    """Вид для системы, где буквы такой высоты."""
+    return replace(theme, zoom=zoom_for_text(text_pixels))
 
 
 def fit_to_screen(theme: Win98Theme, screen: QScreen) -> Win98Theme:

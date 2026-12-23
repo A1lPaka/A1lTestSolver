@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from ui.area import Area
 from ui.bitmap_font import load_font
+from ui.font_fixes import REDRAWN
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
@@ -76,18 +77,25 @@ def test_rows_follow_shares():
 # --- точечный шрифт ---
 
 def test_font_knows_russian_letters():
-    font = load_font("sserifer.fon", 8)
+    font = load_font("smaller.fon", 7)
     assert "#" in "".join(font.rows("Ж")) and font.rows("Ж") != font.rows("?")
     assert len(font.rows("Жук")[0]) == font.width("Жук")
 
 
+def test_redrawn_letters_fit_the_font():
+    font = load_font("smaller.fon", 7)
+    for letter, rows in REDRAWN.items():
+        assert len(rows) == font.height and len({len(row) for row in rows}) == 1
+        assert font.rows(letter) == rows
+
+
 def test_font_survives_unknown_letter():
-    font = load_font("sserifer.fon", 8)
+    font = load_font("smaller.fon", 7)
     assert font.rows("\N{GRINNING FACE}") == font.rows("?")
 
 
 def test_font_shortens_long_text():
-    font = load_font("sserifer.fon", 8)
+    font = load_font("smaller.fon", 7)
     short = font.shorten("Очень длинное название вкладки", 60)
     assert short.endswith("...") and font.width(short) <= 60
 
@@ -188,10 +196,9 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("text, zoom, points", [(12, 2, 12), (18, 3, 18), (24, 4, 24)])
-def test_look_follows_system_text(text, zoom, points):
-    theme = fit_to_text(Win98Theme(), text)
-    assert (theme.zoom, theme.font_points) == (zoom, points)
+@pytest.mark.parametrize("text, zoom", [(12, 2), (18, 3), (24, 4)])
+def test_look_follows_system_text(text, zoom):
+    assert fit_to_text(Win98Theme(), text).zoom == zoom
 
 
 def test_progress_stays_in_limits(window):

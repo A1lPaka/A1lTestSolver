@@ -1,6 +1,6 @@
 """Холст: рисует рамки, текст и значки Windows 98 точками рисунка.
 
-Всё, кроме обычного текста, увеличивается в theme.zoom раз. Текст рисуется пиксель в пиксель: увеличенный слишком крупный.
+Всё увеличивается в theme.zoom раз, поэтому точка везде одного размера.
 """
 from enum import Enum
 
@@ -76,17 +76,16 @@ class Canvas:
 
     def text(self, area: Area, text: str, color: str, align: TextAlign = TextAlign.LEFT) -> None:
         """Одна строка обычного текста, по высоте посередине."""
-        self._write(area, text, color, self._theme.font, letter_zoom=1, align=align)
+        self._write(area, text, color, self._theme.font, align)
 
     def disabled_text(self, area: Area, text: str, align: TextAlign = TextAlign.LEFT) -> None:
         """Неактивный текст: серый с белой тенью, будто выдавлен."""
-        colors = self._theme.colors
-        self._write(area, text, colors.white, self._theme.font, letter_zoom=1, align=align, shift=1)
-        self._write(area, text, colors.shadow, self._theme.font, letter_zoom=1, align=align)
+        self.text(area.moved(1, 1), text, self._theme.colors.white, align)
+        self.text(area, text, self._theme.colors.shadow, align)
 
     def title(self, area: Area, text: str, color: str) -> None:
-        """Название в заголовке: крупное, из таких же точек, как рамки."""
-        self._write(area, text, color, self._theme.title_font, letter_zoom=self._theme.zoom)
+        """Название в заголовке: тот же шрифт, но жирный."""
+        self._write(area, text, color, self._theme.title_font, TextAlign.LEFT)
 
     def glyph(self, area: Area, rows: Rows, color: str) -> None:
         """Одноцветный значок посередине."""
@@ -99,23 +98,12 @@ class Canvas:
 
     # --- внутреннее ---
 
-    def _write(self, area: Area, text: str, color: str, font: BitmapFont, letter_zoom: int,
-               align: TextAlign = TextAlign.LEFT, shift: int = 0) -> None:
-        """Пишет текст в пикселях экрана. Не помещается — в конце ставится многоточие.
-
-        letter_zoom — во сколько раз увеличить буквы, shift — сдвиг вправо и вниз для тени.
-        """
-        zoom = self._theme.zoom
-        width, height = area.width * zoom, area.height * zoom
-        shown = font.shorten(text, width // letter_zoom)
-        x = (width - font.width(shown) * letter_zoom) // 2 if align is TextAlign.CENTER else 0
-        y = (height - font.capital_height * letter_zoom) // 2 - font.top_gap * letter_zoom
-        letters = picture_from_rows(font.rows(shown), {"#": color})
-        self._painter.save()
-        self._painter.resetTransform()
-        self._painter.drawImage(QRect(area.x * zoom + x + shift, area.y * zoom + y + shift,
-                                      letters.width() * letter_zoom, letters.height() * letter_zoom), letters)
-        self._painter.restore()
+    def _write(self, area: Area, text: str, color: str, font: BitmapFont, align: TextAlign) -> None:
+        """Не помещается — в конце ставится многоточие."""
+        shown = font.shorten(text, area.width)
+        shift = (area.width - font.width(shown)) // 2 if align is TextAlign.CENTER else 0
+        top = area.y + (area.height - font.capital_height) // 2 - font.top_gap
+        self._painter.drawImage(QPoint(area.x + shift, top), picture_from_rows(font.rows(shown), {"#": color}))
 
     def _edges(self, area: Area, top_left: str, bottom_right: str) -> None:
         """Одна линия рамки. В углах, где свет встречается с тенью, стык идёт ступенькой."""
