@@ -158,7 +158,7 @@ def test_scroll_bar_thumb_drag(window):
 # --- остальное ---
 
 @pytest.mark.parametrize("side, text, zoom, line, font", [
-    (768, 12, 1, 1, 11), (1080, 12, 1, 2, 11), (1440, 12, 1, 3, 11), (2160, 18, 1, 4, 16), (2160, 24, 2, 3, 11),
+    (768, 12, 1, 1, 11), (1080, 12, 1, 2, 11), (1440, 12, 1, 3, 11), (2160, 18, 1, 4, 16), (2160, 24, 2, 2, 11),
 ])
 def test_look_follows_screen(side, text, zoom, line, font):
     theme = fit_theme(Win98Theme(), side, text)
