@@ -8,7 +8,7 @@ from ..run.settings import Settings
 from ..session import TestSession
 from ..text import _is_nav_text, _norm, _same_answer, clean
 from .guess_check import GuessCheck
-from .reply import ReplyMemory, answers_in, memory_of, params_of, with_actions
+from .reply import ReplyMemory, allows_only_done, answers_in, memory_of, params_of, with_actions
 
 _NEXT_STEP_RE = re.compile(r"\s*(следующ\w* шаг|далее нужно|теперь нужно)\s*[-—:–]?[^.\n]*\.?", re.I)
 _FINISH_MARKERS = ("finish_test", "done", "узнать результат", "завершить тест", "заверш", "final button", "финальн")
@@ -30,7 +30,10 @@ class ReplyFixer:
         if actions is None:
             return output
         self._shorten_memory(output)
-        if not actions or all(action.model_dump(exclude_none=True) == {} for action in actions):
+        is_empty = not actions or all(action.model_dump(exclude_none=True) == {} for action in actions)
+        if allows_only_done(output_format):
+            return self._stop(output, output_format) if is_empty else output
+        if is_empty:
             return self._fill_empty(output, output_format)
         output = self._typed_to_answer(output, output_format)
         with_search = self._guesses.search_instead(output, output_format)
@@ -64,6 +67,12 @@ class ReplyFixer:
             return output
         logging.info("Модель не вернула действие — подставляю %s.", next(iter(action)))
         return with_actions(output, [action], output_format)
+
+    def _stop(self, output: Any, output_format: type) -> Any:
+        """Другое действие здесь подставлять нельзя: browser-use его не примет, и шаг закончится ошибкой."""
+        logging.info("Последний шаг, а действия от модели нет — останавливаю работу.")
+        done = {"text": "Агент остановился, не закончив тест", "success": False}
+        return with_actions(output, [{"done": done}], output_format)
 
     # --- ввод мимо answer ---
     def _typed_to_answer(self, output: Any, output_format: type) -> Any:

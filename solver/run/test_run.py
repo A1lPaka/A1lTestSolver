@@ -64,6 +64,7 @@ class TestRun:
 
     async def _finish(self, steps: Any) -> Report:
         seconds = time.perf_counter() - self._started_at
+        print(f"\nИщу результат на странице (до {_SCORE_TIMEOUT} секунд), потом покажу отчёт. Не закрывайте окно.")
         report = Report(self._test_tab, self._session.book.log, steps, await self._read_score(), seconds)
         self._history.add(RunRecord(
             date=time.strftime("%d.%m.%Y", report.finished_at), time=time.strftime("%H:%M", report.finished_at),

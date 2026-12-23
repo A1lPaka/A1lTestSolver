@@ -159,6 +159,7 @@ class TestConsole:
         monkeypatch.setattr(FakeAgent, "problem", problem)
         self.run(monkeypatch, tmp_path, "1", "1", "2", "")
         printed = capsys.readouterr().out
+        assert printed.index("Не закрывайте окно") < printed.index("ГОТОВО ЗА")
         assert "её нельзя добавить как материал" in printed and "ОТВЕТ: Рим" in printed and "модель выгружена" in printed
         assert "Мастер Тихон" in FakeAgent.last.task and FakeAgent.last.is_closed
         assert FakeAgent.last.session.subject.topic == "химии оксиды" and not FakeAgent.last.session.library.is_empty

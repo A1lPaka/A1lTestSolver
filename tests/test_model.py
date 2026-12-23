@@ -10,7 +10,9 @@ from browser_use.agent.views import AgentOutput
 from browser_use.llm.messages import UserMessage
 
 from solver.model import AgentActions, QuizModel
-from solver.model.reply import ReplyMemory
+from solver.model.elements import ElementDragger
+from solver.model.reply import ReplyMemory, allows_only_done
+from solver.model.reply_fixer import ReplyFixer
 from solver.model.thinking import ThinkingPolicy
 from solver.model.thinking_log import is_looping
 from solver.questions import Question
@@ -148,6 +150,15 @@ class TestQuizModel:
         session.all_done = True
         assert self.step(monkeypatch, session, reply("готово"))[0] == [{"finish_test": {}}]
 
+    def test_last_step_is_stopped(self) -> None:
+        tools = AgentActions(Settings(), make_session()).tools
+        last = AgentOutput.type_with_custom_actions_flash_mode(tools.registry.create_action_model(include_actions=["done"]))
+        usual = AgentOutput.type_with_custom_actions_flash_mode(tools.registry.create_action_model())
+        assert allows_only_done(last) and not allows_only_done(usual)
+        for memory in ("не вышло", "I'll guess"):
+            fixed = ReplyFixer(Settings(), make_session(TEMPLE)).fix(last(memory=memory, action=[]), last)
+            assert fixed.action[0].done.success is False
+
     def test_cut_json_is_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         good = reply("", answer("42"))
         actions, client = self.step(monkeypatch, make_session(SUM), good[:-10], good)
@@ -203,6 +214,35 @@ class TestActions:
         assert "[2]" in result.error and not clicked and session.book.last_action_failed
         assert self.run(session, "click", browser, index=2, text="6,15")[1] == ["6,15"]
         assert not session.book.last_action_failed
+
+    @pytest.mark.parametrize("type_", ["match_drag", "order"])
+    def test_script_drags_known_question(self, monkeypatch: pytest.MonkeyPatch, type_: str) -> None:
+        dragged = []
+
+        async def drag(self: ElementDragger, source: Any, target: Any) -> bool:
+            dragged.append(source)
+            return True
+
+        monkeypatch.setattr(ElementDragger, "drag", drag)
+        question, browser = choice("Расставьте карточки", "Лев", "Щука", type_=type_), FakeBrowser(_1="Лев", _2="Звери")
+        session = make_session(question)
+        right = {"from_index": 1, "from_text": "Лев", "to_index": 2, "to_text": "Звери"}
+        result, _ = self.run(session, "drag_and_drop", browser, **right)
+        assert "answer(question=1" in result.error and not dragged and session.book.last_action_failed
+        session.book.stuck.add(question.key)   # answer не помог — можно самой
+        assert not self.run(session, "drag_and_drop", browser, **right)[0].error
+        assert dragged and not session.book.last_action_failed
+        assert self.run(session, "drag_and_drop", browser, **(right | {"to_text": "Далее"}))[0].error
+        assert session.book.last_action_failed
+
+    def test_unknown_drag_task_is_left_to_model(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def drag(self: ElementDragger, source: Any, target: Any) -> bool:
+            return True
+
+        monkeypatch.setattr(ElementDragger, "drag", drag)
+        result, _ = self.run(make_session(), "drag_and_drop", FakeBrowser(_1="Лев", _2="Звери"),
+                             from_index=1, from_text="Лев", to_index=2, to_text="Звери")
+        assert not result.error
 
     @pytest.mark.parametrize("text", ["Сдать тест", "Завершить", "Отправить", "Узнать результат", "Submit"])
     def test_final_button_is_never_pressed(self, text: str) -> None:

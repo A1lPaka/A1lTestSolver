@@ -4,10 +4,11 @@ from typing import Any
 
 from browser_use import ActionResult, Browser, Tools
 
+from ..questions import QuestionType
 from ..run.settings import Settings
 from ..session import TestSession
 from ..sources import SearchResult
-from ..text import _is_nav_text, _norm
+from ..text import _is_nav_text, _norm, short
 from .action_params import AnswerAction, DragAction, VerifiedClickAction, WebSearchAction
 from .click_guard import ClickGuard
 from .elements import ElementDragger, is_same_element, texts_of
@@ -19,6 +20,7 @@ _EXCLUDED = [
     "extract", "evaluate", "save_as_pdf", "search_page", "find_elements",
     "read_file", "write_file", "replace_file", "upload_file",
 ]
+_DRAGGED_BY_SCRIPT = (QuestionType.MATCH_DRAG, QuestionType.ORDER)
 
 
 class AgentActions:
@@ -102,6 +104,26 @@ class AgentActions:
 
     # --- перетаскивание ---
     async def drag_and_drop(self, params: DragAction, browser_session: Browser) -> ActionResult:
+        result = await self._drag(params, browser_session)
+        self._session.book.last_action_failed = bool(result.error)
+        if result.error:
+            logging.info("Перетаскивание не выполнено: %s", result.error)
+        return result
+
+    def _drag_refusal(self) -> str | None:
+        """Распознанный вопрос расставляет скрипт через answer: сама модель путает индексы и повторяет одно и то же.
+        Если answer на нём не сработал, перетаскивать можно."""
+        book = self._session.book
+        for number, question in enumerate(self._session.shown if self._session.ready else [], 1):
+            if question.type in _DRAGGED_BY_SCRIPT and not book.is_answered(question) and question.key not in book.stuck:
+                return (f"сам не перетаскивай, это сделает скрипт. Ответь на В{number} «{short(question.text)}» одним "
+                        f"действием answer(question={number}, values=[...]), формат values указан в блоке вопросов.")
+        return None
+
+    async def _drag(self, params: DragAction, browser_session: Browser) -> ActionResult:
+        refusal = self._drag_refusal()
+        if refusal:
+            return ActionResult(error=refusal)
         source = await browser_session.get_element_by_index(params.from_index)
         target = await browser_session.get_element_by_index(params.to_index)
         if source is None or target is None:

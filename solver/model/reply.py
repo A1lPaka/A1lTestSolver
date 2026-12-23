@@ -1,6 +1,6 @@
 """Ответ модели: что она написала в memory и какие действия выбрала."""
 import re
-from typing import Any
+from typing import Any, get_args
 
 # --- memory ---
 # апостроф внутри слова (wasn't, O'Brien, д'Артаньян) — не закрывающая кавычка
@@ -75,6 +75,12 @@ def answers_in(output: Any) -> list[Any]:
 
 def memory_of(output: Any) -> str:
     return getattr(output, "memory", "") or ""
+
+
+def allows_only_done(output_format: type) -> bool:
+    """Последний шаг: после многих ошибок подряд browser-use принимает от модели только done."""
+    action = get_args(output_format.model_fields["action"].annotation)[0]
+    return set(action.model_fields) == {"done"}
 
 
 def with_actions(output: Any, actions: list[dict], output_format: type) -> Any:
