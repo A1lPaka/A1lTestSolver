@@ -193,3 +193,18 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `SEARCH_STATE` | счётчик внутри `WebSearch` |
 | `LAST_ACTION` | `AnswerBook.last_action_failed` |
 | настройки из `config.py` | `Settings` |
+
+## Окно (`ui/`)
+
+Детали ничего не знают про агента. Цвета и размеры — только в `Win98Theme`.
+
+| Класс | За что отвечает | Файл |
+|---|---|---|
+| `Win98Theme` | весь вид: цвета, размеры, шрифт, увеличение точки | `theme.py` |
+| `Area` | движок расстановки: от свободного места отрезают куски под детали | `area.py` |
+| `Canvas` | рисует рамки, текст и значки | `canvas.py` |
+| `PixelWidget` | основа деталей: крупные точки, расстановка, смена вида | `pixel_widget.py` |
+| `Clickable` | нажатие мышью и пробелом: основа кнопок и галочки | `widgets/clickable.py` |
+| `Win98Button`, `TitleButton`, `CheckBox`, `ListBox`, `ScrollBar`, `ProgressBar`, `Label`, `TitleBar` | детали | `widgets/` |
+| `Win98Window` | окно без системной рамки, основа экранов | `window.py` |
+| `ShowcaseWindow` | витрина деталей | `showcase.py` |
