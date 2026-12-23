@@ -251,6 +251,14 @@ class TestActions:
         result, clicked = self.run(session, "click", FakeBrowser(_1=text), index=1, text=text)
         assert "нажимает человек" in result.error and not clicked
 
+    def test_done_button_after_last_answer(self) -> None:
+        session, browser = make_session(SUM), FakeBrowser(_1="Готово")
+        assert "без ответа" in self.run(session, "click", browser, index=1, text="Готово")[0].error
+        session.book.add_answer(SUM, ["42"], was_searched=False)
+        assert "нажимает человек" in self.run(session, "click", browser, index=1, text="Готово")[0].error
+        session.shown = []   # вопрос есть, но скрипт его не распознал: «Готово» может подтверждать ответ
+        assert self.run(session, "click", browser, index=1, text="Готово")[1] == ["Готово"]
+
     def test_does_not_leave_unanswered_question(self) -> None:
         result, clicked = self.run(make_session(SUM), "click", FakeBrowser(_1="Далее"), index=1, text="Далее")
         assert "без ответа" in result.error and not clicked

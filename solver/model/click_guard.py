@@ -2,6 +2,7 @@
 import logging
 import re
 
+from ..page_phrases import DONE_RE
 from ..run.settings import Settings
 from ..session import TestSession
 from ..text import _is_nav_text, short
@@ -31,17 +32,23 @@ class ClickGuard:
 
     def _final_refusal(self, text: str) -> str | None:
         is_test_going = self._session.ready and (self._session.book.answers or self._session.shown)
-        if self._settings.press_final_button or not is_test_going or not _FINAL_RE.search(text):
+        is_final = _FINAL_RE.search(text) or (DONE_RE.search(text) and self._is_everything_answered())
+        if self._settings.press_final_button or not is_test_going or not is_final:
             return None
         logging.info("✋ «%s» не нажимаю: финальную кнопку нажимает человек.", text)
         return (f"«{text}» НЕ нажата и не будет: её нажимает человек. Если в блоке есть вопросы "
                 "без ответа — ответь на них через answer, если нет — вызови finish_test.")
 
+    def _is_everything_answered(self) -> bool:
+        """Вопросы кончились или только что отвечены: «Готово» теперь может сдать весь тест."""
+        shown = self._session.shown
+        return self._session.all_done or (bool(shown) and all(self._session.book.is_answered(question) for question in shown))
+
     def _leave_refusal(self, text: str) -> str | None:
         book = self._session.book
         left = [question for question in self._session.shown
                 if not book.is_answered(question) and question.key not in book.stuck] if self._session.ready else []
-        if not left or not (_is_nav_text(text) or _LEAVE_RE.search(text)) or book.may_leave(left[0]):
+        if not left or not (_is_nav_text(text) or _LEAVE_RE.search(text) or DONE_RE.search(text)) or book.may_leave(left[0]):
             return None
         logging.info("✋ «%s» не нажимаю: на странице ещё есть вопросы без ответа.", text)
         return (f"«{text}» НЕ нажата: на странице ещё есть вопросы без ответа. Сначала answer "

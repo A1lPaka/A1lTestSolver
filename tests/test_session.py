@@ -1,11 +1,13 @@
 """Ход теста без браузера: память об ответах, номера вопросов, поиск, кнопки и неудачные ответы."""
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from solver.answers import WRITER_CLASSES, AnswerError
 from solver.page import PageButton, PageSnapshot, TestPage
+from solver.page_js import _PROGRESS_JS
 from solver.questions import Question, QuestionRules, QuestionType
 from solver.run.settings import Settings
 from solver.session.answer_book import AnswerBook
@@ -130,6 +132,45 @@ def test_navigator_never_presses_final_button() -> None:
     navigator = Navigator(TestPage(), FakeReader(last), FakeWaiter(), mouse, book, Settings())
     assert "видна финальная кнопка «Сдать тест»" in asyncio.run(navigator.go_on(question, last))
     assert not mouse.clicked
+
+
+class FakeFrame:
+    """Фрейм, где есть только необычные кнопки. Счётчик — «Вопрос N из M» на странице."""
+
+    def __init__(self, *texts: str, progress: list[int] | None = None) -> None:
+        self._buttons = [{"id": f"c{i}", "text": text} for i, text in enumerate(texts)]
+        self._progress = progress
+        self.clicked: list[str] = []
+
+    async def evaluate(self, script: str) -> Any:
+        return self._progress if script == _PROGRESS_JS else self._buttons
+
+    def locator(self, selector: str) -> Any:
+        text = next(button["text"] for button in self._buttons if button["id"] in selector)
+
+        async def click(timeout: int) -> None:
+            self.clicked.append(text)
+
+        return SimpleNamespace(first=SimpleNamespace(click=click))
+
+
+@pytest.mark.parametrize("texts, counter, progress, clicked", [
+    (["Готово"], "", None, []), (["Done"], "", None, []),
+    (["Готово"], "10", [10, 10], []), (["Готово"], "3", [3, 10], ["Готово"]),
+    (["Проверить пересечение", "Готово"], "", None, ["Проверить пересечение"]),
+])
+def test_done_button_is_final_without_more_questions(monkeypatch: pytest.MonkeyPatch, texts: list[str], counter: str,
+                                                     progress: list[int] | None, clicked: list[str]) -> None:
+    frame, tab, snapshot = FakeFrame(*texts, progress=progress), TestPage(), PageSnapshot(counter=counter)
+    monkeypatch.setattr(TestPage, "live_test_frame", frame)
+
+    async def everywhere(self: TestPage, script: str) -> list:
+        return [await frame.evaluate(script)]
+
+    monkeypatch.setattr(TestPage, "run_everywhere", everywhere)
+    navigator = Navigator(tab, FakeReader(snapshot), FakeWaiter(), FakeMouse(), AnswerBook(), Settings())
+    assert asyncio.run(navigator.press_continue(snapshot)) == bool(clicked) and frame.clicked == clicked
+    assert bool(snapshot.final_buttons) == (texts[-1] not in clicked)
 
 
 class FakeWriter:

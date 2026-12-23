@@ -5,9 +5,9 @@ import re
 import time
 
 from ..answers import Mouse
-from ..page import PageButton, PageSnapshot, QuestionReader, QuestionWaiter, TestPage
+from ..page import PageButton, PageSnapshot, ProgressCounter, QuestionReader, QuestionWaiter, TestPage
 from ..page_js import _CONTINUE_JS
-from ..page_phrases import NOT_CONTINUE_RE
+from ..page_phrases import DONE_RE, NOT_CONTINUE_RE
 from ..questions import Question, QuestionType
 from ..run.settings import Settings
 from ..text import _norm
@@ -31,6 +31,7 @@ class Navigator:
         self._mouse = mouse
         self._book = book
         self._settings = settings
+        self._progress = ProgressCounter(tab)
         self._presses: dict[frozenset[str], int] = {}   # вид страницы → сколько раз на нём нажимали
         self._pressed_continue: set[str] = set()        # тексты уже нажатых необычных кнопок
 
@@ -64,7 +65,7 @@ class Navigator:
         """Вопросы кончились, но тест может идти дальше через кнопку с необычным текстом."""
         if self._book.unanswered(snapshot) or not self._book.answers or self._book.unseen_number(snapshot):
             return snapshot
-        if not await self.press_continue():
+        if not await self.press_continue(snapshot):
             return snapshot
         self._tab.has_moved_on = False
         return await self._waiter.wait(force=True)
@@ -158,9 +159,15 @@ class Navigator:
             except Exception:
                 continue
 
-    async def press_continue(self) -> bool:
+    async def _has_more_questions(self, snapshot: PageSnapshot) -> bool:
+        """На экране «Вопрос 3 из 10»: этот вопрос точно не последний. Счётчика нет — считаем, что последний."""
+        progress = await self._progress.update() if snapshot.counter else None
+        return progress is not None and int(snapshot.counter) < progress[1]
+
+    async def press_continue(self, snapshot: PageSnapshot) -> bool:
         """Все вопросы отвечены, «Далее» нет, но тест идёт дальше через кнопку с необычным текстом
-        («Проверить пересечение»). Жмёт последнюю ещё не нажатую такую кнопку во фрейме теста."""
+        («Проверить пересечение»). Жмёт последнюю ещё не нажатую такую кнопку во фрейме теста.
+        «Готово» в конце теста не жмёт, а добавляет в snapshot к финальным кнопкам."""
         frame = self._tab.live_test_frame
         if frame is None:
             return False
@@ -168,12 +175,19 @@ class Navigator:
             found = await asyncio.wait_for(frame.evaluate(_CONTINUE_JS), 4)
         except Exception:
             return False
-        new = [button for button in found if button["text"].lower() not in self._pressed_continue
+        done = [button for button in found if DONE_RE.search(button["text"])]
+        has_more = bool(done) and await self._has_more_questions(snapshot)
+        if done and not has_more:
+            found = [button for button in found if button not in done]
+            snapshot.final_buttons += [PageButton(button["text"], button["id"], frame=frame) for button in done]
+        # «Готово» под каждым вопросом нажимаем каждый раз, остальные кнопки — по одному разу
+        mark = {button["id"]: button["text"].lower() + (f" {snapshot.counter}" if button in done else "") for button in found}
+        new = [button for button in found if mark[button["id"]] not in self._pressed_continue
                and not NOT_CONTINUE_RE.search(button["text"])]
         if not new:
             return False
         text = new[-1]["text"]
-        self._pressed_continue.add(text.lower())
+        self._pressed_continue.add(mark[new[-1]["id"]])
         button = frame.locator(f'[data-qa-c="{new[-1]["id"]}"]').first
         try:
             await button.click(timeout=3000)

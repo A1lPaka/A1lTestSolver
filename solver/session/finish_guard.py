@@ -51,7 +51,7 @@ class FinishGuard:
             self._unseen_refusals += 1
             return (f"на экране вопрос {self._book.unseen_number(snapshot)}, на него ещё не отвечали, а скрипт его не "
                     "распознал. Сделай screenshot и ответь через click / input / drag_and_drop, потом нажми «Ответить»")
-        if not left and await self._navigator.press_continue():
+        if not left and await self._navigator.press_continue(snapshot):
             snapshot = await self._waiter.wait(timeout=8, force=True)
             left = len(self._book.unanswered(snapshot))
         if left:

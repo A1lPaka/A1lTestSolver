@@ -27,7 +27,9 @@ FULL_STEPS = 60
 
 # Без интернета: поиск по картинкам не должен никуда ходить.
 OFFLINE = "--host-resolver-rules=MAP * ~NOTFOUND"
-FINAL_BUTTON = re.compile(r"сдать|завершить|закончить", re.I)
+FINAL_BUTTON = re.compile(r"сдать|завершить|закончить|готово", re.I)
+# Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: это единственное отличие.
+DONE_PAGES = "01c_odin_vopros 04c_pary_drag 13a_polzunok 13e_slovo_v_tekste 14a_nevernoe".split()
 
 
 async def _play_both(original: ModuleType, name: str, steps: int) -> tuple[Playthrough, Playthrough]:
@@ -42,6 +44,10 @@ async def _play_both(original: ModuleType, name: str, steps: int) -> tuple[Playt
 
 def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
     old, new = asyncio.run(_play_both(original, name, steps))
+    if name in DONE_PAGES and "клик: Готово" in old.actions:
+        old.actions.remove("клик: Готово")
+        old.seen.pop()   # старый увидел результат, новый — вопросы и финальную кнопку
+        assert "видна финальная кнопка «Готово»" in new.seen.pop()
     assert new.seen == old.seen, "по-разному увидел страницу"
     assert new.replies == old.replies, "по-разному поставил ответы"
     assert new.pages == old.pages, "после ответов страница выглядит по-разному"
@@ -54,6 +60,10 @@ def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
 def test_quick_pages(original: ModuleType, name: str) -> None:
     old = _check_page(original, name, QUICK_STEPS)
     assert old.accepted, "ни один ответ не поставлен: проверка ничего не проверила"
+
+
+def test_done_button_is_left_to_human(original: ModuleType) -> None:
+    _check_page(original, "04c_pary_drag", FULL_STEPS)
 
 
 @pytest.mark.slow
