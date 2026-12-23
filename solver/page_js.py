@@ -1193,6 +1193,22 @@ _POPUP_JS = r"""
 }
 """
 
+# Раскрывает «Справка ▸» внутри теста, но не в меню и подвале сайта
+_OPEN_DETAILS_JS = r"""
+() => {
+  const areas = ['main', 'form', '[class*=quiz]', '[class*=test]', '[class*=question]'];
+  document.querySelectorAll(areas.map(a => a + ' details:not([open])').join(','))
+    .forEach(d => { if (!d.closest('header,nav,footer,aside')) d.open = true; });
+  return true;
+}
+"""
+
+# Есть ли на экране (и чуть ниже) картинки, которые ещё не догрузились
+_IMAGES_LOADING_JS = r"""
+() => [...document.images].some(i => !i.complete && i.loading !== 'lazy' && i.getAttribute('src')
+  && i.getBoundingClientRect().top < innerHeight * 1.5 && getComputedStyle(i).display !== 'none')
+"""
+
 _ANY_VISIBLE_JS = r"""
 (ids) => ids.some(id => { const e = document.querySelector('[data-qa="' + id + '"]');
   return !!e && e.getBoundingClientRect().height > 1 && getComputedStyle(e).visibility !== 'hidden'; })

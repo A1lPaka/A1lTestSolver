@@ -177,6 +177,8 @@ class Question:
     options_box_id: str = ""
     fields: list[InputField] = field(default_factory=list)
     rows: list[Row] = field(default_factory=list)
+    opened_items: list[str] = field(default_factory=list)  # пункты самодельного списка: видны, только если его открыть
+    opened_items_are_partial: bool = False                 # список с поиском показал только начало
     legend: dict[str, str] = field(default_factory=dict)   # в списке одни номера: номер → что он значит
     cards: list[Card] = field(default_factory=list)
     cards_box_id: str = ""

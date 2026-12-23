@@ -21,7 +21,7 @@ from .notes import (
     test_topic,
 )
 from .questions import is_opinion_test
-from .report import attach_full_log, build_report, history_add, history_runs, read_score, setup_full_log
+from .report import attach_full_log, build_report, history_add, history_runs, setup_full_log
 
 
 def _is_single_visible_char(dom_node) -> bool:
@@ -313,7 +313,7 @@ async def main():
         history = history or getattr(agent, "history", None)
         short, full = build_report(history, DRIVER.log)
         try:
-            score = await asyncio.wait_for(read_score(DRIVER), 25)
+            score = await asyncio.wait_for(DRIVER.result.final_score(), 25)
         except Exception:
             score = ""
         header = (f"Тест: {test_page.get('title', '')}\nСсылка: {test_url}\n"

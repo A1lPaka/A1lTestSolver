@@ -1,0 +1,61 @@
+"""Ожидание следующего вопроса."""
+import asyncio
+import time
+from collections.abc import Callable
+
+from ..config import NEXT_QUESTION_WAIT
+from ..questions import Question
+from .reader import QuestionReader
+from .snapshot import PageSnapshot
+from .test_page import TestPage
+
+_LONG_AGO = -1e9
+_FRESH_ANSWER = 60       # секунд после ответа, пока новый вопрос ещё может дорисовываться
+_SCROLL_EVERY = 2.5
+_MAX_SCROLLS = 2
+
+
+class QuestionWaiter:
+    """Сразу после ответа следующий вопрос может ещё дорисовываться (WebAsk) или появляться только
+    при прокрутке. Ждёт его, чтобы модель не увидела пустую страницу и не завершила тест раньше времени."""
+
+    def __init__(self, tab: TestPage, reader: QuestionReader, is_answered: Callable[[Question], bool]) -> None:
+        self._tab = tab
+        self._reader = reader
+        self._is_answered = is_answered
+        self._last_answer_at = _LONG_AGO
+        self._waited_in_vain: tuple | None = None   # вид страницы, на котором уже ждали впустую
+
+    @property
+    def seconds_since_answer(self) -> float:
+        return time.perf_counter() - self._last_answer_at
+
+    def answer_given(self) -> None:
+        self._last_answer_at = time.perf_counter()
+
+    def button_pressed(self) -> None:
+        """Нажата кнопка перехода: страница может измениться, снова есть чего ждать."""
+        self._waited_in_vain = None
+
+    async def wait(self, timeout: float = NEXT_QUESTION_WAIT, force: bool = False) -> PageSnapshot:
+        """Читает страницу и, если неотвеченных вопросов нет, ждёт их. force — ждать в любом случае."""
+        snapshot = await self._reader.read()
+        if not force and (self.seconds_since_answer > _FRESH_ANSWER or self._look(snapshot) == self._waited_in_vain):
+            return snapshot
+        start, scrolled = time.perf_counter(), 0
+        while time.perf_counter() < start + timeout and not self._has_unanswered(snapshot):
+            await asyncio.sleep(0.4)
+            if scrolled < _MAX_SCROLLS and time.perf_counter() - start > _SCROLL_EVERY * (scrolled + 1):
+                scrolled += 1
+                await self._tab.scroll_test()
+            snapshot = await self._reader.read()
+        if not self._has_unanswered(snapshot):
+            self._waited_in_vain = self._look(snapshot)
+        return snapshot
+
+    def _has_unanswered(self, snapshot: PageSnapshot) -> bool:
+        return any(not self._is_answered(question) for question in snapshot.questions)
+
+    def _look(self, snapshot: PageSnapshot) -> tuple:
+        """По чему видно, что страница та же, что и в прошлый раз."""
+        return snapshot.keys, tuple(button.text for button in snapshot.next_buttons), self._last_answer_at

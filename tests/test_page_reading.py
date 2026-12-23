@@ -1,0 +1,158 @@
+"""Чтение страницы без браузера: разбор найденного, описание для модели, отрывки из конспекта, балл."""
+import asyncio
+from typing import Any
+
+import pytest
+
+from solver.page import (
+    PageButton, PageDescriber, PageSnapshot, PageView, PassagePicker, ProgressCounter, QuestionDescriber, QuestionReader,
+    QuestionWaiter,
+)
+from solver.page.result import ScoreText
+from solver.questions import Question, QuestionRules
+
+
+def question(type_: str = "single", text: str = "Столица Франции?", **parts: Any) -> Question:
+    return Question.from_page({"type": type_, "text": text, **parts})
+
+
+def options(*texts: str) -> list[dict[str, str]]:
+    return [{"id": f"o{i}", "text": text} for i, text in enumerate(texts)]
+
+
+class FakeTab:
+    """Вместо вкладки: на каждый взгляд отдаёт следующую заготовленную страницу, последнюю повторяет."""
+
+    def __init__(self, *pages: Any) -> None:
+        self._pages = list(pages)
+        self.live_test_frame = None
+        self.reads = 0
+
+    def frames(self) -> list[str]:
+        return ["фрейм"]
+
+    async def run_in_frames(self, frames: list, js: str, make_arg: Any = None, timeout: float = 4) -> list:
+        self.reads += 1
+        return [self._pages.pop(0) if len(self._pages) > 1 else self._pages[0]]
+
+    async def run_everywhere(self, js: str) -> list:
+        return await self.run_in_frames(self.frames(), js)
+
+    async def scroll_test(self) -> None:
+        pass
+
+
+def page(*questions: dict, nav: tuple = (), counter: str = "") -> dict:
+    return {"questions": list(questions), "nav": list(nav), "final": [], "counter": counter}
+
+
+class TestReader:
+    def test_finds_questions_and_buttons(self) -> None:
+        nav = ({"id": "b1", "text": "Далее", "disabled": True}, {"id": "b2", "text": "Ответить", "disabled": False})
+        tab = FakeTab(page({"type": "single", "text": "Столица?", "options": options("Рим", "Осло")}, nav=nav, counter="3"))
+        snapshot = asyncio.run(QuestionReader(tab).read())
+        assert [q.text for q in snapshot.questions] == ["Столица?"] and snapshot.counter == "3"
+        assert [b.text for b in snapshot.active_next_buttons] == ["Ответить"]
+        assert snapshot.find(snapshot.questions[0].key) is snapshot.questions[0]
+
+    def test_remembers_text_from_picture(self) -> None:
+        data = {"type": "single", "text": "", "textimg": True, "qimg": "b", "picsrc": "1.png", "options": options("1", "2")}
+        reader = QuestionReader(FakeTab(page(data)))
+        first = asyncio.run(reader.read()).questions[0]
+        reader.remember_picture_text(first, "Сколько будет 1 + 1?")
+        again = asyncio.run(reader.read()).questions[0]
+        assert first.text == again.text == "Сколько будет 1 + 1?" and again.key == first.key
+
+    def test_restores_pair_texts_changed_by_site(self) -> None:
+        pairs = {"type": "pairs", "text": "Соедините", "left": ["Ом¹", "Вольт"], "right": ["R¹", "U"]}
+        reader = QuestionReader(FakeTab(page(pairs)))
+        reader.remember_pairs(["Ом", "Вольт"], ["R", "U"])
+        restored = asyncio.run(reader.read()).questions[0].pairs
+        assert (restored.left, restored.right) == (["Ом", "Вольт"], ["R", "U"])
+
+
+class TestWaiter:
+    def test_waits_for_next_question_after_answer(self) -> None:
+        tab = FakeTab(page(), page({"type": "single", "text": "Новый?", "options": options("да", "нет")}))
+        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False)
+        waiter.answer_given()
+        assert [q.text for q in asyncio.run(waiter.wait()).questions] == ["Новый?"]
+
+    def test_does_not_wait_twice_on_same_page(self) -> None:
+        tab = FakeTab(page())
+        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False)
+        waiter.answer_given()
+        asyncio.run(waiter.wait(timeout=0.1))
+        reads = tab.reads
+        asyncio.run(waiter.wait(timeout=0.1))
+        assert tab.reads == reads + 1
+
+
+def test_progress_keeps_furthest_counter() -> None:
+    progress = ProgressCounter(FakeTab([7, 10], [1, 5], None))
+    assert [asyncio.run(progress.update()) for _ in range(3)] == [(7, 10)] * 3
+
+
+class TestDescriber:
+    @staticmethod
+    def describe(q: Question, is_stuck: bool = False) -> str:
+        return QuestionDescriber(QuestionRules()).describe(1, q, is_literary=False, is_answer_stuck=is_stuck)
+
+    def test_choice(self) -> None:
+        assert self.describe(question(options=options("Париж", "Рим"))) == (
+            "В1 [один ответ] «Столица Франции?»\n   варианты: «Париж» | «Рим»")
+
+    def test_gaps_are_numbered(self) -> None:
+        text = self.describe(question("text", "Небо ___, трава ___", fields=[{"id": "1"}, {"id": "2"}]))
+        assert "«Небо [1], трава [2]»" in text and "впиши слово в такой форме" in text
+
+    def test_opened_list_with_search(self) -> None:
+        q = question("select", rows=[{"id": "r"}])
+        assert "откроются при выборе" in self.describe(q)
+        q.opened_items, q.opened_items_are_partial = ["Париж"], True
+        assert "варианты: «Париж»" in self.describe(q) and "НЕ все варианты" in self.describe(q)
+
+    def test_stuck_answer_gets_advice(self) -> None:
+        assert "Поставь его через click" in self.describe(question(options=options("а", "б")), is_stuck=True)
+
+    def test_final_button_waits_for_all_answers(self) -> None:
+        q = question(options=options("Париж", "Рим"))
+        snapshot = PageSnapshot([q], final_buttons=[PageButton("Сдать тест", "f")])
+        describer = PageDescriber(QuestionDescriber(QuestionRules()))
+        waiting = PageView(snapshot, [q], [q], stuck_keys=set(), has_answers=False, is_literary=False)
+        finished = PageView(snapshot, [], [], stuck_keys=set(), has_answers=True, is_literary=False)
+        assert "«Сдать тест»: сначала ответь на все вопросы" in describer.describe(waiting)
+        assert "видна финальная кнопка «Сдать тест»" in describer.describe(finished)
+
+
+class FakeLibrary:
+    """Конспект из одного отрывка: как отрывки ищутся в большом тексте, здесь не важно."""
+    chunks = ["отрывок"]
+
+    def find(self, text: str, all_words: str) -> list[str]:
+        return ["Проводники тока: медь, графит, алюминий и серебро."]
+
+
+class TestPassages:
+    def test_finds_passage_with_answer(self) -> None:
+        q = question(text="Какие вещества относятся к проводникам тока?", options=options("медь", "графит", "стекло"))
+        PassagePicker(FakeLibrary(), QuestionRules()).pick([q], is_literary=False)
+        assert q.passages and q.passages_have_answer
+
+    def test_skips_literary_question_about_meaning(self) -> None:
+        q = question(text="Почему медь и графит — тема рассказа?", options=options("медь", "графит"))
+        PassagePicker(FakeLibrary(), QuestionRules()).pick([q], is_literary=True)
+        assert not q.passages
+
+
+@pytest.mark.parametrize("text, score", [
+    ("Ваш результат: 64.29%", "64.29%"),
+    ("Правильных ответов: 9 из 14", "Правильных ответов: 9 из 14"),
+    ("Количество баллов 26 Максимально возможное количество баллов 28 Процент 92.86. Результат теста", "26 из 28 баллов (92.86%)"),
+    ("Баллов: 1 из 1\nБаллов: 0 из 1", "1 из 2 баллов (сумма по вопросам), 1 из 1 Баллов"),
+    ("Результаты теста\nТы — Блум", "Ты — Блум"),
+    ("Мой результат\nРезультат\nДафна\nДафна — самая смелая из всей компании. И ещё.", "Дафна — самая смелая из всей компании."),
+    ("Какая скидка больше: 50% или 30%?", ""),
+])
+def test_score_text(text: str, score: str) -> None:
+    assert ScoreText(text).find() == score

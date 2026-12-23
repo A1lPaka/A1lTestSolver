@@ -1,0 +1,180 @@
+"""Страница результата: как её узнать и какой на ней балл."""
+import asyncio
+import logging
+import re
+import time
+
+from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
+from ..page_phrases import RESULT_PAGE_RE, SCORE_RE
+from .test_page import TestPage
+
+_COUNTING_RE = re.compile(r"(?:ид[её]т|выполняется)\s+(?:подсч[её]т|обработк|проверк)\w*\s+(?:результат|ответ)", re.I)
+_QUESTION_SCORE_RE = re.compile(r"балл\w*\s*:?\s*(\d+(?:[.,]\d+)?)\s*из\s*(\d+(?:[.,]\d+)?)", re.I)
+_TABLE_RE = re.compile(r"(?:набрано|количество)\s+баллов[^\d]{0,40}?(\d+(?:[.,]\d+)?)\D{0,30}?"
+                       r"максимальн[^\d]{0,50}?(\d+(?:[.,]\d+)?)", re.I)
+_TABLE_PERCENT_RE = re.compile(r"процент\w*[^\d]{0,30}?(\d{1,3}(?:[.,]\d{1,2})?)", re.I)
+_SCORE_NEARBY_RE = re.compile(r"результат|правильн|верн|набрал|балл|ответил|итог|score", re.I)
+_VERDICT_RE = re.compile(r"(?<!\w)(?:ваш[аеи]?|тво[йяеи]|вы|ты)\s+(?:[а-яё\-]+\s+){0,2}?[—:–-]\s*([^\n.!?|]{2,80})", re.I)
+_NOT_VERDICT_RE = re.compile(r"имя|ответ|ошибк|email|почт|телефон|возраст|класс", re.I)
+_RESULT_TITLE_RE = re.compile(r"(?:ваш|твой)?\s*результат\s*:?", re.I)
+_NOT_RESULT_NAME_RE = re.compile(r"\d|показать|пройти|ответ|результат", re.I)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+class ScoreText:
+    """Находит итог теста в тексте страницы: баллы, проценты или вывод теста-личности."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._question_scores = _QUESTION_SCORE_RE.findall(text)   # разбор: «Баллов: 1 из 1», «Баллов: 0 из 1»
+
+    def find(self) -> str:
+        """Итог одной строкой или '', если это не страница результата."""
+        if not RESULT_PAGE_RE.search(self._text) and len(self._question_scores) < 2:
+            return ""
+        table = self._from_table()
+        if table:
+            return table
+        scores = self._scores()
+        if scores:
+            return ", ".join(scores[:3])
+        if re.search(r"результат", self._text, re.I) or RESULT_PAGE_RE.search(self._text):
+            return self._verdict() or self._titled_result()
+        return ""
+
+    def _from_table(self) -> str:
+        """«Количество баллов (правильных ответов) 26 Максимально возможное количество баллов 28 Процент 92.86»."""
+        flat = _one_line(self._text)
+        table = _TABLE_RE.search(flat)
+        if not table:
+            return ""
+        percent = _TABLE_PERCENT_RE.search(flat[table.end():table.end() + 80])
+        return f"{table[1]} из {table[2]} баллов" + (f" ({percent[1]}%)" if percent else "")
+
+    def _scores(self) -> list[str]:
+        """Все похожие на итог числа; сначала сумма по вопросам, потом те, рядом с которыми слово «результат»."""
+        total = self._sum_of_questions()
+        near, other = [], []
+        for match in SCORE_RE.finditer(self._text):
+            score = _one_line(match[0])
+            if re.fullmatch(r"\d+\s*балл\w*\s*из\s*1", score) or score in [*total, *near, *other]:
+                continue   # «1 балл из 1» одного вопроса — не итог
+            # на одностраничном тесте вопросы остаются на экране: «100%» в варианте ответа — не итог
+            before = self._text[max(0, match.start() - 70):match.start()]
+            (near if _SCORE_NEARBY_RE.search(before + score) else other).append(score)
+        return total + (near or other)
+
+    def _sum_of_questions(self) -> list[str]:
+        """Есть только разбор по вопросам, без общего итога — складываем сами."""
+        if len(self._question_scores) < 2:
+            return []
+        got = sum(float(points.replace(",", ".")) for points, _ in self._question_scores)
+        most = sum(float(maximum.replace(",", ".")) for _, maximum in self._question_scores)
+        if most <= 0 or any(self._maximum(_one_line(match[0])) >= most for match in SCORE_RE.finditer(self._text)):
+            return []
+        return [f"{got:g} из {most:g} баллов (сумма по вопросам)"]
+
+    @staticmethod
+    def _maximum(score: str) -> float:
+        """10 из «7 из 10»; нет такого — 0."""
+        found = re.findall(r"из\s*(\d+)", score) if re.search(r"\d+\s*из\s*\d+", score) else []
+        return float(found[0]) if found else 0
+
+    def _verdict(self) -> str:
+        """Тест-личность: итог — не баллы, а текст («Ваша идеология — либерализм», «Ты — Блум», «Ваш тип: …»)."""
+        for match in _VERDICT_RE.finditer(self._text):
+            if not _NOT_VERDICT_RE.search(match[0]):
+                return _one_line(match[0])
+        return ""
+
+    def _titled_result(self) -> str:
+        """Заголовок «Результат» / «Ваш результат», а под ним — имя итога («Дафна») и описание."""
+        lines = [line.strip() for line in self._text.splitlines() if line.strip()]
+        for i, line in enumerate(lines[:-1]):
+            name = lines[i + 1]
+            if _RESULT_TITLE_RE.fullmatch(line) and 1 < len(name) <= 60 and not _NOT_RESULT_NAME_RE.search(name):
+                return name + self._description(name, lines[i + 2] if i + 2 < len(lines) else "")
+        return ""
+
+    @staticmethod
+    def _description(name: str, line: str) -> str:
+        """Первое предложение описания; если оно начинается с имени итога, имя не повторяем."""
+        if len(line) <= 20:
+            return ""
+        sentence = re.split(r"(?<=[.!?])\s", line)[0][:120]
+        if sentence.startswith(name + " "):
+            sentence = sentence[len(name):].lstrip(" -—–")
+        return f" — {sentence}"
+
+
+class ResultReader:
+    """Узнаёт страницу результата и читает с неё балл. Помнит балл, замеченный раньше: страница может перезагрузиться."""
+
+    def __init__(self, tab: TestPage) -> None:
+        self._tab = tab
+        self._noticed = ""
+
+    async def is_result_page(self) -> bool:
+        """«Ваш результат: 19 баллов», «Правильных ответов 7 из 10»."""
+        for frame in self._tab.frames_test_first():
+            try:
+                text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 6000), 3)
+            except Exception:
+                continue
+            if RESULT_PAGE_RE.search(text):
+                return True
+        return False
+
+    async def notice_score(self) -> None:
+        """Если балл сейчас на экране, запоминает его."""
+        self._noticed = await self._score_on_screen() or self._noticed
+
+    async def final_score(self) -> str:
+        """Балл в конце теста или ''. После «Отправить» сайт может считать результат несколько секунд."""
+        if not self._tab.is_ready:
+            return ""
+        for _ in range(6):
+            score = await self._score_on_screen()
+            if score:
+                return score
+            await asyncio.sleep(2)
+        if not self._noticed:
+            await self._log_page_start()
+        return self._noticed
+
+    async def wait_counting(self, limit: float = 20) -> None:
+        """«Идёт подсчёт результатов… 9» — результат появится через несколько секунд: ждём его."""
+        end = time.perf_counter() + limit
+        while time.perf_counter() < end:
+            try:
+                text = await asyncio.wait_for(self._tab.page.evaluate(_DEEP_TEXT_JS, 20000), 3)
+            except Exception:
+                return
+            if not _COUNTING_RE.search(text):
+                return
+            await asyncio.sleep(1.5)
+
+    async def _score_on_screen(self) -> str:
+        for frame in self._tab.frames_test_first():
+            try:
+                text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
+                if not SCORE_RE.search(text) or not RESULT_PAGE_RE.search(text):
+                    text += "\n" + await asyncio.wait_for(frame.evaluate(_DEEP_ALLTEXT_JS, 40000), 3)
+            except Exception:
+                continue
+            score = ScoreText(text).find()
+            if score:
+                return score
+        return ""
+
+    async def _log_page_start(self) -> None:
+        """В полный лог — начало страницы, чтобы было видно, как сайт пишет результат."""
+        both = f"(l) => ({_DEEP_TEXT_JS})(l) + ' ||| ' + ({_DEEP_ALLTEXT_JS})(l)"
+        try:
+            text = await asyncio.wait_for(self._tab.page.evaluate(both, 600), 3)
+            logging.info("Результат не распознан. Начало страницы: %s", _one_line(text))
+        except Exception:
+            pass

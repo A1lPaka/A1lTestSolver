@@ -49,17 +49,30 @@ flowchart TD
 
 Общий класс `FactSolver`: `recognizes` — «это моя тема?», `facts` — «что могу посчитать точно?». Наследники: `MatrixSolver`, `MusicSolver`, `CipherSolver`. Новый расчёт — это новый наследник и строка в `solvers/__init__.py`.
 
-### Страница: `solver/page/` (этапы 5.3 и 5.4)
+### Чтение страницы: `solver/page/` (этап 5.3, готово)
+
+Эти классы на вопросы не отвечают и кнопки теста не нажимают.
+
+| Класс | Что делает | Файл |
+|---|---|---|
+| `TestPage` | вкладка с тестом: подключение, фреймы, прокрутка, всплывающие окна | `test_page.py` |
+| `QuestionReader` | находит вопросы и кнопки | `reader.py` |
+| `PageSnapshot`, `PageButton` | что нашлось на странице за один взгляд | `snapshot.py` |
+| `QuestionWaiter` | ждёт, пока сайт дорисует следующий вопрос | `waiter.py` |
+| `ProgressCounter` | помнит самый дальний «Вопрос 7 из 10» | `progress.py` |
+| `PictureReader` | снимок вопроса и чтение текста с картинки | `pictures.py` |
+| `PictureLabels` | подписи к картинкам из поиска в Яндексе | `picture_labels.py` |
+| `PassagePicker` | отрывки из конспекта к вопросу и есть ли в них ответ | `passages.py` |
+| `QuestionDescriber` | объясняет модели один вопрос | `describer.py` |
+| `QuestionBody` и наследники | часть описания, своя для каждого вида вопроса | `bodies.py` |
+| `PageDescriber`, `PageView` | собирает весь блок «ВОПРОСЫ НА СТРАНИЦЕ» | `describer.py` |
+| `ResultReader`, `ScoreText` | узнаёт страницу результата и находит в тексте балл | `result.py` |
+
+### Ход теста (этап 5.4)
 
 | Класс | Что делает | Откуда |
 |---|---|---|
-| `TestPage` | вкладка с тестом: подключение, фреймы, прокрутка, всплывающие окна | `attach`, `_frames`, `close_popups` |
-| `QuestionReader` | только находит вопросы и кнопки, ничего не нажимает | `analyze`, `wait_for_question` |
-| `PageSnapshot` | что нашлось на странице за один взгляд | словарь `snap` |
-| `PictureReader` | снимок вопроса, чтение текста с картинки, подписи к картинкам | `_snapshot`, `_read_picture`, `_label_images` |
-| `QuestionDescriber` | пишет для модели блок «ВОПРОСЫ НА СТРАНИЦЕ» | `_describe`, часть `observe` |
 | `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `_press_nav`, `press_continue` |
-| `ResultReader` | узнаёт страницу результата и читает балл | `_result_page`, `read_score` |
 | `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_check` |
 | `TestSession` | бригадир: помнит, что отвечено и пропущено, и зовёт остальных | всё остальное от `QuizDriver` |
 

@@ -480,10 +480,10 @@ async def create_agent(ws_url: str, task: str, test_target_id: str):
     DRIVER.opinion_test = op_keep
     DRIVER.notes_whole = notes_keep
     try:
-        await DRIVER.attach(ws_url, test_target_id)
+        await DRIVER.tab.attach(ws_url, test_target_id)
     except Exception as e:
         logging.warning("Распознавание вопросов недоступно (%s) — агент будет отвечать кликами.", e)
-        await DRIVER.close()
+        await DRIVER.tab.close()
 
     llm = TestOllama(
         model=MODEL,
@@ -528,7 +528,7 @@ def unload_model() -> None:
 
 async def close_browser(browser) -> None:
     try:
-        await DRIVER.close()
+        await DRIVER.tab.close()
     except Exception:
         pass
     for name in ("stop", "close"):

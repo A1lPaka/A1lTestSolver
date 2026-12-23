@@ -1,5 +1,4 @@
-"""Отчёт об ответах, журнал прогонов, полный лог и чтение балла со страницы."""
-import asyncio
+"""Отчёт об ответах, журнал прогонов и полный лог."""
 import logging
 import os
 import re
@@ -7,8 +6,6 @@ import sys
 import time
 
 from .config import HISTORY_FILE, LOG_DIR
-from .page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
-from .page_phrases import RESULT_PAGE_RE, SCORE_RE
 from .text import short
 
 
@@ -128,82 +125,6 @@ def history_add(row: dict) -> None:
             w.writerow({k: row.get(k, "") for k in _HIST_COLS})
     except Exception as e:
         print(f"Не удалось записать журнал прогонов ({e}).")
-
-
-async def read_score(driver) -> str:
-    """Результат со страницы теста («64.29%», «19 баллов», «Правильных ответов: 9 из 14»), если он виден."""
-    if not driver.ready:
-        return ""
-    for _ in range(6):  # после «Отправить» сайт может считать результат несколько секунд
-        s = await _read_score_once(driver)
-        if s:
-            return s
-        await asyncio.sleep(2)
-    if driver.score_seen:
-        return driver.score_seen   # страница после finish_test перезагрузилась — берём замеченный раньше
-    try:   # в полный лог — начало страницы, чтобы было видно, как сайт пишет результат
-        t = await asyncio.wait_for(driver.page.evaluate(
-            "(l) => (" + _DEEP_TEXT_JS + ")(l) + ' ||| ' + (" + _DEEP_ALLTEXT_JS + ")(l)", 600), 3)
-        logging.info("Результат не распознан. Начало страницы: %s", " ".join(t.split()))
-    except Exception:
-        pass
-    return ""
-
-
-async def _read_score_once(driver) -> str:
-    for frame in ([driver._test_frame] if driver._test_frame else []) + driver._frames():
-        try:
-            if frame.is_detached():
-                continue
-            t = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
-            if not SCORE_RE.search(t) or not RESULT_PAGE_RE.search(t):
-                t += "\n" + await asyncio.wait_for(frame.evaluate(_DEEP_ALLTEXT_JS, 40000), 3)
-        except Exception:
-            continue
-        per_q = re.findall(r"балл\w*\s*:?\s*(\d+(?:[.,]\d+)?)\s*из\s*(\d+(?:[.,]\d+)?)", t, re.I)
-        if not RESULT_PAGE_RE.search(t) and len(per_q) < 2:
-            continue
-        found = []
-        # таблица итога: «Количество баллов (правильных ответов) 26 Максимально возможное количество баллов 28 Процент 92.86»
-        flat = " ".join(t.split())
-        tb = re.search(r"(?:набрано|количество)\s+баллов[^\d]{0,40}?(\d+(?:[.,]\d+)?)\D{0,30}?максимальн[^\d]{0,50}?(\d+(?:[.,]\d+)?)", flat, re.I)
-        if tb:
-            pc = re.search(r"процент\w*[^\d]{0,30}?(\d{1,3}(?:[.,]\d{1,2})?)", flat[tb.end():tb.end() + 80], re.I)
-            return f"{tb.group(1)} из {tb.group(2)} баллов" + (f" ({pc.group(1)}%)" if pc else "")
-        if len(per_q) >= 2:
-            # разбор по вопросам («Баллов: 1 из 1», «Баллов: 0 из 1») без общего итога — складываем сами
-            got = sum(float(a.replace(",", ".")) for a, _ in per_q)
-            mx = sum(float(b.replace(",", ".")) for _, b in per_q)
-            if 0 < mx and not any(re.search(r"\d+\s*из\s*\d+", s) and float(re.findall(r"из\s*(\d+)", s)[0]) >= mx
-                                  for s in [" ".join(x.group(0).split()) for x in SCORE_RE.finditer(t)]):
-                found.append(f"{got:g} из {mx:g} баллов (сумма по вопросам)")
-        near, other = [], []
-        for m in SCORE_RE.finditer(t):
-            s = " ".join(m.group(0).split())
-            if re.fullmatch(r"\d+\s*балл\w*\s*из\s*1", s) or s in found or s in near or s in other:
-                continue   # «1 балл из 1» одного вопроса — не итог
-            # на одностраничном тесте вопросы остаются на экране: «100%» в варианте ответа — не итог
-            ctx = t[max(0, m.start() - 70):m.start()]
-            (near if re.search(r"результат|правильн|верн|набрал|балл|ответил|итог|score", ctx + s, re.I) else other).append(s)
-        found += near or other
-        if found:
-            return ", ".join(found[:3])
-        if RESULT_PAGE_RE.search(t) or re.search(r"результат", t, re.I):
-            # тест-личность: итог — не баллы, а текст («Ваша идеология — либерализм», «Ты — Блум», «Ваш тип: …»)
-            for m in re.finditer(r"(?<!\w)(?:ваш[аеи]?|тво[йяеи]|вы|ты)\s+(?:[а-яё\-]+\s+){0,2}?[—:–-]\s*([^\n.!?|]{2,80})", t, re.I):
-                if not re.search(r"имя|ответ|ошибк|email|почт|телефон|возраст|класс", m.group(0), re.I):
-                    return " ".join(m.group(0).split())
-            # заголовок «Результат» / «Ваш результат», а под ним — имя итога («Дафна») и описание
-            lines = [x.strip() for x in t.splitlines() if x.strip()]
-            for i, x in enumerate(lines[:-1]):
-                if re.fullmatch(r"(?:ваш|твой)?\s*результат\s*:?", x, re.I):
-                    name = lines[i + 1]
-                    if 1 < len(name) <= 60 and not re.search(r"\d|показать|пройти|ответ|результат", name, re.I):
-                        desc = lines[i + 2] if i + 2 < len(lines) else ""
-                        desc = re.split(r"(?<=[.!?])\s", desc)[0][:120] if len(desc) > 20 else ""
-                        return name + (f" — {desc}" if desc and not desc.startswith(name + " ") else
-                                       f" — {desc[len(name):].lstrip(' -—–')}" if desc else "")
-    return ""
 
 
 def setup_full_log() -> str:

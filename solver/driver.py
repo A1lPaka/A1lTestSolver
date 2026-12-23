@@ -1,272 +1,247 @@
-"""Работа с вкладкой теста: находит вопросы, ставит ответы, нажимает «Далее»."""
+"""Ход теста: что показать модели, как поставить её ответ и когда нажать «Далее».
+Саму страницу читают классы из solver/page/. На этапе 5.4 остальное тоже делится: ответы, кнопки, TestSession."""
 import asyncio
-import base64
 import logging
 import re
 import time
 
 from browser_use import ActionResult
-from playwright.async_api import async_playwright
 
-from .browser import _wait_page_by_target
-from .config import (
-    AUTO_ADVANCE_WAIT, IMAGE_OPTIONS, IMAGE_SEARCH, IMAGE_SEARCH_PARALLEL, IMAGE_SEARCH_TIMEOUT,
-    MAX_IMAGE_SEARCHES, MAX_SHOWN_QUESTIONS, MODEL, NEXT_QUESTION_WAIT, NUM_CTX, VERIFY_ALL_KNOWLEDGE,
-    VISION_ON_DEMAND, _FINAL_INSTRUCTION,
+from .config import AUTO_ADVANCE_WAIT, MAX_SHOWN_QUESTIONS, VERIFY_ALL_KNOWLEDGE, _FINAL_INSTRUCTION
+from .notes import REF, _LIT_ANALYSIS_RE, _TROPE_RE
+from .page import (
+    PageDescriber, PageSnapshot, PageView, PassagePicker, PictureLabels, PictureReader, ProgressCounter, QuestionDescriber,
+    QuestionReader, QuestionWaiter, ResultReader, TestPage,
 )
-from .notes import REF, _LIT_ANALYSIS_RE, _TROPE_RE, _passage_relevant
 from .page_js import (
-    _AD_FRAME_RE, _ANALYZE_JS, _ANY_VISIBLE_JS, _BADGES_JS, _CLOSE_POPUPS_JS, _CONTINUE_JS, _DEEP_TEXT_JS,
-    _DRAG_FIND_JS, _HTML5_DRAG_JS, _IN_ZONE_JS, _OPTION_STATE_JS, _PAIRS_JS, _POPUP_JS, _PROGRESS_JS,
-    _READ_ORDER_JS, _REVEAL_JS, _SCROLL_DOWN_JS, _ZONE_SEL,
+    _ANY_VISIBLE_JS, _CONTINUE_JS, _DRAG_FIND_JS, _HTML5_DRAG_JS, _IN_ZONE_JS, _OPTION_STATE_JS, _PAIRS_JS, _POPUP_JS,
+    _READ_ORDER_JS, _ZONE_SEL,
 )
-from .page_phrases import NOT_CONTINUE_RE, RESULT_PAGE_RE
-from .pictures import enlarge, plain_latex
+from .page_phrases import NOT_CONTINUE_RE
 from .questions import (
-    OptionMatcher, Question, QuestionCleaner, QuestionRules, QuestionType, Row, SearchEvidence, StressQuestion, is_pair,
-    split_pair, without_site_number,
+    OptionMatcher, Question, QuestionRules, QuestionType, Row, SearchEvidence, StressQuestion, is_pair, split_pair,
+    without_site_number,
 )
-from .report import _read_score_once
-from .search import SEARCH_STATE, image_search
-from .solvers import all_solvers
+from .search import SEARCH_STATE
 from .state import LAST_ACTION
 from .text import _REF_STOP, _norm, _stems, clean, short
 
 _ANSWER_BTN_RE = re.compile(r"^\s*(?:ответить|проверить|(?:отправить|подтвердить|принять|сохранить) ответ|submit answer|check)\s*$", re.I)
-
-# как вид вопроса объясняем модели
-_TYPE_TITLES = {
-    QuestionType.SINGLE: "один ответ",
-    QuestionType.MULTI: "несколько ответов — перечисли ВСЕ верные",
-    QuestionType.TEXT: "ввод ответа",
-    QuestionType.SELECT: "выбор из списка",
-    QuestionType.GRID: "таблица — в КАЖДОЙ строке выбери один столбец: values=['строка → столбец', ...] для ВСЕХ строк",
-    QuestionType.MATCH: "сопоставление — values=['строка → вариант', ...] для ВСЕХ строк",
-    QuestionType.ORDER: "порядок — перечисли ВСЕ элементы в правильном порядке",
-    QuestionType.PAIRS: "соедини пары — values=['левое → правое', ...] для ВСЕХ элементов слева",
-    QuestionType.MATCH_DRAG: "сопоставление перетаскиванием — values=['элемент → место', ...]",
-}
+_EMPTY_STEPS_TO_FINISH = 3   # столько шагов подряд нет ни вопросов, ни кнопок — тест закончен
 
 
 class QuizDriver:
-    """Видит вопросы на вкладке с тестом и выполняет ответы через Playwright
-    (тот же Chrome, отдельное подключение). Сам жмёт «Далее», ведёт список отвеченных."""
+    """Ведёт тест: показывает модели вопросы, ставит её ответы, жмёт «Далее» и помнит, что уже отвечено."""
 
     def __init__(self):
-        self.pw = self.browser = self.page = None
         self.rules = QuestionRules()
-        self._cleaner = QuestionCleaner()
-        self._solvers = all_solvers()
-        self.gen = 0
-        self.shown: list[Question] = []          # вопросы, показанные модели на этом шаге (В1, В2, ...)
-        self.answered: dict[str, list[str]] = {}
-        self.stale = False                    # страница сменилась внутри шага
-        self.all_done = False
-        self.log: list[dict] = []
-        self._dd_cache: dict[str, list[str]] = {}
-        self.leave_tries: dict[str, int] = {}   # сколько раз модель пыталась уйти, не ответив
-        self.notes_whole = False              # конспект отдан модели целиком
-        self._dd_search: set[str] = set()     # списки с поиском: видна только часть пунктов
-        self._nav_pressed: dict[frozenset, int] = {}
-        self._last_answer_ts = -1e9
-        self.finish_refusals = 0
-        self.done_counters: set[str] = set()  # номера вопросов сайта («3» из «Вопрос 3 из 10»), на которые ответили
-        self.unseen_refusals = 0
-        self.pic_text: dict[str, str] = {}    # вопрос на картинке → его текст, прочитанный моделью
-        self.empty_seen = 0                   # сколько шагов подряд на странице нет ни вопросов, ни кнопок
-        self._test_frame = None               # фрейм, где был последний ответ (сам тест)
-        self._idle_sig = None                 # состояние страницы, на котором уже ждали впустую
-        self._fails: dict[str, int] = {}      # неудачные ответы по вопросу
-        self._hard_fails: dict[str, int] = {} # подряд не поставленные ответы (не опечатка в варианте)
-        self.skipped: set[str] = set()
-        self._skip_seen: dict[str, int] = {}
-        self.click_hint: set[str] = set()     # вопросы, где answer не сработал — ставить через click        # вопросы, которые скрипт пропустил после 3 неудач
-        self.score_seen = ""                  # результат, замеченный на экране до finish_test
-        self.prior_answer: dict[str, str] = {}  # ключ вопроса → ответ модели ДО поиска
-        self.verified: set[str] = set()          # вопросы, по которым уже был проверочный поиск
-        self.pairs_seen: list[tuple[list, list]] = []   # пары, которые уже соединяли: исходные тексты
+        self.tab = TestPage()
+        self.reader = QuestionReader(self.tab)
+        self.waiter = QuestionWaiter(self.tab, self.reader, self.is_answered)
+        self.result = ResultReader(self.tab)
+        self._progress = ProgressCounter(self.tab)
+        self._pictures = PictureReader(PictureLabels(self.tab, self.rules))
+        self._passages = PassagePicker(REF, self.rules)
+        self._describer = PageDescriber(QuestionDescriber(self.rules))
+
+        # о чём тест: определяется до запуска по заголовку и конспектам
         self.topic = ""                       # тема теста из заголовка («химия оксиды») — для запросов
         self.opinion_test = False             # весь тест — опрос / тест-личность (по заголовку)
         self.literary = ""                    # тест по произведению («Городок в табакерке») — название
+        self.notes_whole = False              # конспект отдан модели целиком
+
+        # что видит модель на этом шаге
+        self.shown: list[Question] = []       # показанные ей вопросы (В1, В2, ...)
+        self.images: list[str] = []           # снимки вопросов с картинками
+        self.stale = False                    # страница сменилась внутри шага
+        self.all_done = False
+
+        # что уже отвечено
+        self.answered: dict[str, list[str]] = {}
+        self.log: list[dict] = []
+        self.done_counters: set[str] = set()  # номера вопросов сайта («3» из «Вопрос 3 из 10»), на которые ответили
+
+        # что не получилось
+        self._fails: dict[str, int] = {}      # неудачные ответы по вопросу
+        self._hard_fails: dict[str, int] = {} # подряд не поставленные ответы (не опечатка в варианте)
+        self.skipped: set[str] = set()        # вопросы, которые скрипт пропустил после 3 неудач
+        self._skip_seen: dict[str, int] = {}
+        self.click_hint: set[str] = set()     # вопросы, где answer не сработал — ставить через click
+        self.leave_tries: dict[str, int] = {} # сколько раз модель пыталась уйти, не ответив
+
+        # поиск в интернете
+        self.prior_answer: dict[str, str] = {}   # ключ вопроса → ответ модели ДО поиска
+        self.verified: set[str] = set()          # вопросы, по которым уже был проверочный поиск
+        self.stress_hint: dict[str, str] = {}    # ключ вопроса → вариант с ударением по поисковой выдаче
+
+        # кнопки и конец теста
+        self._nav_pressed: dict[frozenset, int] = {}
         self._continue_pressed: set[str] = set()
-        self.max_progress: tuple[int, int] | None = None
-        self.images: list[str] = []           # снимки вопросов с картинками для текущего шага
-        self.img_cache: dict[str, str | None] = {}  # адрес картинки → подпись из поиска по картинке
-        self.img_done: set[str] = set()       # вопросы, для которых поиск по картинкам уже был
-        self.img_searches = 0
-        self.img_fails = 0                    # подряд без результата (капча) — после 2 поиск выключается
-        self.stress_hint: dict[str, str] = {}  # ключ вопроса → вариант с ударением по поисковой выдаче
+        self.finish_refusals = 0
+        self.unseen_refusals = 0
+        self.empty_seen = 0                   # сколько шагов подряд на странице нет ни вопросов, ни кнопок
 
-    # --- подключение ---
-    async def attach(self, ws_url: str, target_id: str) -> None:
-        self.pw = await async_playwright().start()
-        self.browser = await self.pw.chromium.connect_over_cdp(ws_url)
-        self.page = await _wait_page_by_target(self.browser, target_id)
-        if self.page is None:
-            raise RuntimeError("Playwright не нашёл вкладку с тестом")
-
-        async def on_dialog(d):  # alert / confirm / prompt сайта: без ответа страница «зависает»
-            logging.info("Окно сайта (%s): «%s» — нажимаю OK.", d.type, d.message[:100])
-            try:
-                await d.accept()
-            except Exception:
-                pass
-        self.page.on("dialog", on_dialog)
-
-    async def close(self) -> None:
-        try:
-            if self.browser:
-                await self.browser.close()  # только отключение, Chrome остаётся
-        finally:
-            if self.pw:
-                await self.pw.stop()
-            self.pw = self.browser = self.page = None
+        # самодельные выпадающие списки
+        self._dd_cache: dict[str, list[str]] = {}
+        self._dd_search: set[str] = set()     # списки с поиском: видна только часть пунктов
 
     @property
     def ready(self) -> bool:
-        return self.page is not None and not self.page.is_closed()
+        return self.tab.is_ready
 
-    # --- чтение страницы ---
-    def _frames(self) -> list:
-        """Фреймы, где может быть тест: без рекламы, счётчиков и отсоединённых."""
-        return [f for f in self.page.frames
-                if not f.is_detached() and (f is self.page.main_frame or not _AD_FRAME_RE.search(f.url or ""))]
+    def is_answered(self, q: Question) -> bool:
+        if q.key in self.skipped:
+            return True
+        if self._hard_fails.get(q.key):
+            return False   # последний ответ встал не целиком (часть галочек) — вопрос ещё не готов
+        return q.key in self.answered or q.is_answered
 
-    async def _eval_frames(self, frames: list, js: str, arg=None, timeout: float = 4):
-        """Выполняет js во всех фреймах ПАРАЛЛЕЛЬНО (раньше — по очереди, до 4–6 с на каждый)."""
-        async def one(f, i):
-            try:
-                return await asyncio.wait_for(f.evaluate(js, arg(i) if callable(arg) else arg), timeout)
-            except Exception:
-                return None
-        return await asyncio.gather(*(one(f, i) for i, f in enumerate(frames)))
+    def _unanswered(self, snap: PageSnapshot) -> list[Question]:
+        return [q for q in snap.questions if not self.is_answered(q)]
 
-    async def _each_frame(self, js: str):
-        return await self._eval_frames(self._frames(), js)
+    # --- шаг модели: что ей показать ---
+    async def observe(self) -> str | None:
+        """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
+        self.stale = False
+        await self.tab.close_popups()
+        await self.tab.open_details()
+        snap = await self.waiter.wait()
+        if snap.questions and await self.tab.wait_images():
+            snap = await self.reader.read()   # картинка догрузилась — теперь она видна как часть вопроса
+        snap = await self._skip_intro(snap)
+        snap = await self._leave_answered_page(snap)
+        self._return_skipped(snap)
+        await self._progress.update()
+        snap = await self._continue_test(snap)
+        snap = await self._load_all_options(snap)
+        await self._show(self._unanswered(snap))
+        return await self._describe_page(snap)
 
-    async def _scroll_test(self) -> None:
-        """Прокрутка внутри теста. Если тест во фрейме (WebAsk на сайте) — только во фрейме,
-        внешнюю страницу не трогаем, иначе она «уезжает» вниз."""
-        frame = self._test_frame
-        if frame is None or frame.is_detached():
-            return
-        try:
-            await asyncio.wait_for(frame.evaluate(_SCROLL_DOWN_JS), 3)
-        except Exception:
-            pass
+    async def _skip_intro(self, snap: PageSnapshot) -> PageSnapshot:
+        """Тест ещё не начат, вопросов нет, а «Далее» есть (страница-вступление после «Пройти тест»):
+        жмём сами — слабые модели здесь путаются и кликают по чему попало."""
+        buttons = snap.active_next_buttons
+        if snap.questions or not buttons or self.answered:
+            return snap
+        state = frozenset({"intro:" + buttons[0].text})
+        if self._nav_pressed.get(state, 0) >= 2 or _ANSWER_BTN_RE.search(buttons[0].text):
+            return snap
+        logging.info("Вопросов ещё нет, есть «%s» — нажимаю её сам (вступление теста).", buttons[0].text)
+        await self._press_nav(snap, state)
+        self.stale = False
+        return await self.waiter.wait()
 
-    async def close_popups(self) -> list[str]:
-        """Закрывает всплывающие окна (cookie, подписки, реклама), мешающие кликам."""
-        closed = [t for r in await self._each_frame(_CLOSE_POPUPS_JS) for t in (r or [])]
-        if closed:
-            logging.info("🪟 Закрыл всплывающее окно: %s", ", ".join(f"«{t}»" for t in closed))
-            await asyncio.sleep(0.4)
-        return closed
+    async def _leave_answered_page(self, snap: PageSnapshot) -> PageSnapshot:
+        """Всё на странице отвечено, а «Далее» не нажата (например, после «Ответить» появилась «Далее»).
+        Только если недавно отвечал сам скрипт: иначе «отвечено» может оказаться ошибкой распознавания."""
+        buttons = snap.active_next_buttons
+        if self._unanswered(snap) or not buttons or self.waiter.seconds_since_answer >= 90:
+            return snap
+        # число ответов — чтобы одинаково «пустые» страницы разных вопросов не считались одной и той же
+        state = snap.keys | {"nav:" + buttons[0].text, f"answered:{len(self.answered)}"}
+        if self._nav_pressed.get(state, 0) >= 1 or not self._may_press(snap, buttons[0].text):
+            return snap
+        logging.info("Все вопросы на странице отвечены — нажимаю «%s».", buttons[0].text)
+        await self._press_nav(snap, state)
+        self.stale = False
+        return await self.waiter.wait()
 
-    async def _label_images(self, n: int, q: Question) -> None:
-        """Подписывает варианты-картинки результатами поиска по картинке (умно: только когда нужно)."""
-        todo = [o for o in q.options if o.image_url and not o.hint]
-        if (not IMAGE_SEARCH or not todo or self.img_fails >= 2 or self.rules.is_opinion(q)
-                or self.browser is None):
-            return
-        need = [o.image_url for o in todo if o.image_url not in self.img_cache]
-        if need and q.key not in self.img_done and self.img_searches + len(need) <= MAX_IMAGE_SEARCHES:
-            self.img_done.add(q.key)
-            logging.info("🔍 В%d: ищу по картинкам в Яндексе (%d шт.)…", n, len(need))
-            sem = asyncio.Semaphore(IMAGE_SEARCH_PARALLEL)
+    def _return_skipped(self, snap: PageSnapshot) -> None:
+        """Пропуск не помог: сайт без ответа дальше не пускает — возвращаем вопрос, ответ через click."""
+        stuck = [q for q in snap.questions if q.key in self.skipped and not q.is_answered]
+        if stuck and not self._unanswered(snap) and self._skip_seen.get(stuck[0].key, 0) >= 1:
+            for q in stuck:
+                self.skipped.discard(q.key)
+                self._hard_fails[q.key] = 0
+                self.click_hint.add(q.key)
+            logging.info("↩️  Пропущенный вопрос всё ещё на экране (без ответа дальше не пустит) — возвращаю его.")
+        for q in stuck:
+            self._skip_seen[q.key] = self._skip_seen.get(q.key, 0) + 1
 
-            async def one(url):
-                async with sem:
-                    if self.img_fails >= 2:
-                        return
-                    self.img_searches += 1
-                    try:
-                        label, captcha = await asyncio.wait_for(image_search(self.browser, url), IMAGE_SEARCH_TIMEOUT)
-                    except Exception:
-                        label, captcha = None, False
-                    self.img_cache[url] = label
-                    self.img_fails = 0 if label else self.img_fails + 1
-                    if captcha:
-                        logging.info("🔍 Яндекс показал капчу — пройдите её один раз на yandex.ru/images.")
+    async def _continue_test(self, snap: PageSnapshot) -> PageSnapshot:
+        """Вопросы кончились, но тест может идти дальше через кнопку с необычным текстом."""
+        if self._unanswered(snap) or not self.answered or self._unseen(snap) or not await self.press_continue():
+            return snap
+        self.stale = False
+        return await self.waiter.wait(force=True)
 
-            await asyncio.gather(*(one(u) for u in dict.fromkeys(need)))
-            if self.img_fails >= 2:
-                logging.info("🔍 Поиск по картинке не даёт результатов — дальше отвечаю по снимку.")
-        found = 0
-        for o in todo:
-            label = self.img_cache.get(o.image_url)
-            if label:
-                o.hint = "Яндекс: " + label
-                found += 1
-        if found:
-            logging.info("🔍 В%d: подписал %d из %d картинок.", n, found, len(todo))
+    async def _load_all_options(self, snap: PageSnapshot) -> PageSnapshot:
+        """Варианты ниже экрана могут подгружаться при прокрутке: долистываем и читаем страницу ещё раз."""
+        todo = self._unanswered(snap)
+        if not todo or not await self.tab.scroll_to_last_options(todo[:self._show_count(todo)]):
+            return snap
+        await asyncio.sleep(0.7)
+        return await self.reader.read()
 
-    async def _reveal(self, qs: list[Question]) -> bool:
-        moved = False
-        for q in qs:
-            parts = q.options or q.fields or q.rows or q.cards
-            if not parts:
-                continue
-            try:
-                moved |= bool(await asyncio.wait_for(q.frame.evaluate(_REVEAL_JS, parts[-1].id), 3))
-            except Exception:
-                pass
-        if moved:
-            logging.info("↕️  Долистал до последнего варианта — проверяю, нет ли ещё вариантов ниже.")
-        return moved
+    async def _show(self, todo: list[Question]) -> None:
+        """Выбирает вопросы для этого шага и собирает к ним всё, что поможет ответить."""
+        self.shown = todo[:self._show_count(todo)]
+        for n, q in enumerate(self.shown, 1):
+            if q.picture.holds_question and not self.reader.is_picture_tried(q):
+                self.reader.remember_picture_text(q, await self._pictures.read_text(n, q))
+        self._passages.pick(self.shown, bool(self.literary))
+        self.images = await self._pictures.take_snapshots(self.shown)
 
-    async def _read_picture(self, n: int, q: Question) -> None:
-        """Вопрос целиком на картинке: модель сначала просто переписывает его текстом. Дальше это обычный вопрос —
-        работают размышления (со снимком они зацикливаются), конспект и поиск. Не вышло — останется снимок."""
-        text = ""
-        shot = await self._snapshot(q, q.picture.close_up_id or q.picture.block_id, badges=False)
-        if shot:
-            try:
-                import ollama
-                r = await asyncio.wait_for(ollama.AsyncClient().chat(
-                    model=MODEL, think=False, keep_alive="2m",
-                    options={"num_ctx": NUM_CTX, "num_predict": 500, "temperature": 0},
-                    messages=[{"role": "user", "images": [shot], "content":
-                               "Перепиши дословно весь текст с картинки. Матрицу пиши по строкам: [[a, b], [c, d]]; минус перед "
-                               "числом — это его знак, в каждой строке матрицы одинаковое количество чисел. Индексы пиши так: M_12. "
-                               "Не решай и ничего не добавляй от себя."}]), 45)
-                text = plain_latex(r.message.content or "")[:900]
-            except Exception as e:
-                logging.info("Картинку вопроса прочитать не удалось: %s", str(e)[:100])
-        self.pic_text[q.key] = text if len(text) >= 8 else ""
-        if self.pic_text[q.key]:
-            q.use_text_from_picture(text)
-            logging.info("🔠 В%d: вопрос на картинке, прочитано: %s", n, text)
+    async def _describe_page(self, snap: PageSnapshot) -> str:
+        todo = self._unanswered(snap)
+        is_over = bool(self.answered) and not todo   # отвечено всё, что видно
+        self.all_done = is_over and not snap.active_next_buttons
+        if is_over:   # возможно, на экране итог: запоминаем его сразу
+            await self.result.notice_score()
+        self._count_empty_steps(snap)
+        if is_over and (self.empty_seen >= _EMPTY_STEPS_TO_FINISH or await self.result.is_result_page()):
+            return self._describer.describe_result()
+        if is_over and self._unseen(snap):
+            self.all_done = False
+            return self._describer.describe_unknown_question(self._unseen(snap))
+        for q in self.shown:
+            if q.has_lists and not q.rows[0].choices:
+                await self._peek_dropdown(q)
+        return self._describer.describe(PageView(
+            snapshot=snap, unanswered=todo, shown=self.shown, stuck_keys=self.click_hint,
+            has_answers=bool(self.answered), is_literary=bool(self.literary)))
 
-    async def _snapshot(self, q, blk: str | None = None, badges: bool = True) -> str | None:
-        """Снимок вопроса (JPEG base64) для модели; badges — красные номера на вариантах."""
-        frame = q.frame
-        ids = [o.id for o in q.options] if badges else []
-        try:
-            await frame.evaluate(_BADGES_JS, [ids, bool(ids)])
-            loc = frame.locator(f'[data-qa="{blk or q.options_box_id}"]').first
-            box = await loc.bounding_box()
-            if not box or box["height"] > 3000:
-                return None
-            math = q.picture.holds_question or q.picture.holds_codes or box["height"] < 400
-            data = await loc.screenshot(type="jpeg", quality=90 if math else 60, scale="css", timeout=6000)
-            if math and box["width"] < 1000 and box["height"] < 700:
-                data = await asyncio.to_thread(enlarge, data)   # мелкие индексы и минусы иначе не разобрать
-            return base64.b64encode(data).decode()
-        except Exception as e:
-            logging.info("Снимок вопроса не получился: %s", str(e).splitlines()[0][:100])
+    def _count_empty_steps(self, snap: PageSnapshot) -> None:
+        """Считает шаги подряд, на которых нет ни вопросов, ни кнопок."""
+        is_empty = bool(self.answered) and not (snap.questions or snap.final_buttons or snap.active_next_buttons)
+        self.empty_seen = self.empty_seen + 1 if is_empty else 0
+        if self.empty_seen == _EMPTY_STEPS_TO_FINISH:
+            logging.info("Вопросов и кнопок нет уже 3 шага подряд — считаю тест законченным.")
+
+    # --- конец теста ---
+    async def finish_check(self) -> str | None:
+        """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
+        if not self.ready:
             return None
-        finally:
-            try:
-                await frame.evaluate(_BADGES_JS, [[], False])
-            except Exception:
-                pass
+        await self.tab.close_popups()
+        snap = await self.waiter.wait(timeout=8, force=True)
+        left = len(self._unanswered(snap))
+        if not left and self._unseen(snap) and self.unseen_refusals < 3:
+            self.unseen_refusals += 1
+            return (f"на экране вопрос {self._unseen(snap)}, на него ещё не отвечали, а скрипт его не распознал. Сделай screenshot и "
+                    "ответь через click / input / drag_and_drop, потом нажми «Ответить»")
+        if not left and await self.press_continue():
+            snap = await self.waiter.wait(timeout=8, force=True)
+            left = len(self._unanswered(snap))
+        if left:
+            return f"на странице есть неотвеченные вопросы ({left}) — ответь на них"
+        await self.result.wait_counting()
+        if await self.result.is_result_page():
+            await self.result.notice_score()
+        if snap.final_buttons or self.empty_seen >= _EMPTY_STEPS_TO_FINISH or await self.result.is_result_page():
+            return None   # видна финальная кнопка или уже страница результата — счётчик («7 из 10» в разборе) не важен
+        prog = await self._progress.update()
+        if prog and prog[0] < prog[1] and self.finish_refusals < 2:
+            self.finish_refusals += 1
+            return (f"по счётчику на странице это вопрос {prog[0]} из {prog[1]}. Если есть кнопка перехода "
+                    "дальше (Далее / Продолжить / Следующий) — нажми её через click, иначе wait")
+        return None
 
     async def press_continue(self) -> str | None:
         """Все вопросы отвечены, «Далее» нет, но тест идёт дальше через кнопку с необычным
         текстом («Проверить пересечение»). Жмёт последнюю ещё не нажатую такую кнопку во фрейме теста."""
-        frame = self._test_frame
-        if frame is None or frame.is_detached():
+        frame = self.tab.live_test_frame
+        if frame is None:
             return None
         try:
             cands = await asyncio.wait_for(frame.evaluate(_CONTINUE_JS), 4)
@@ -278,474 +253,21 @@ class QuizDriver:
             return None
         c = cands[-1]
         self._continue_pressed.add(c["text"].lower())
+        button = frame.locator(f'[data-qa-c="{c["id"]}"]').first
         try:
-            await frame.locator(f'[data-qa-c="{c["id"]}"]').first.click(timeout=3000)
+            await button.click(timeout=3000)
         except Exception:
             try:
-                await frame.locator(f'[data-qa-c="{c["id"]}"]').first.evaluate("e => e.click()")
+                await button.evaluate("e => e.click()")
             except Exception:
                 return None
         logging.info("➡️  Вопросов нет — нажимаю кнопку перехода «%s».", c["text"])
         self.stale = True
-        self._idle_sig = None
+        self.waiter.button_pressed()
         await asyncio.sleep(1.0)
         return c["text"]
 
-    async def progress(self) -> tuple[int, int] | None:
-        best = None
-        for r in await self._each_frame(_PROGRESS_JS):
-            if r and (best is None or r[1] > best[1] or (r[1] == best[1] and r[0] > best[0])):
-                best = tuple(r)
-        # запоминаем: на карточке разбора счётчика «Чертёж 1/5» может уже не быть
-        if best and (self.max_progress is None or best[1] > self.max_progress[1]
-                     or (best[1] == self.max_progress[1] and best[0] > self.max_progress[0])):
-            self.max_progress = best
-        return self.max_progress
-
-    async def analyze(self) -> dict:
-        """Разбор страницы. Когда фрейм с тестом известен — только он; если там пусто
-        (тест перешёл в другой фрейм / закончился) — все фреймы, кроме рекламы, параллельно."""
-        tf = self._test_frame
-        if tf is not None and not tf.is_detached():
-            snap = await self._analyze_frames([tf])
-            if snap["questions"] or snap["nav"] or snap["final"]:
-                return snap
-        # фрейм теста запоминается после первого ответа (в answer), до него — смотрим все
-        return await self._analyze_frames(self._frames())
-
-    async def _analyze_frames(self, frames: list) -> dict:
-        self.gen += 1
-        snap = {"questions": [], "nav": [], "final": [], "counter": ""}
-        gen = self.gen
-        results = await self._eval_frames(frames, _ANALYZE_JS, lambda i: f"q{gen}f{i}_", timeout=6)
-        for frame, res in zip(frames, results):
-            if not res:
-                continue
-            found = [Question.from_page(data, frame) for data in res["questions"]]
-            for q in self._cleaner.clean(found):
-                self._restore_pair_texts(q)
-                q.key = q.make_key()
-                if self.pic_text.get(q.key):
-                    q.use_text_from_picture(self.pic_text[q.key])
-                snap["questions"].append(q)
-            snap["counter"] = snap["counter"] or res.get("counter") or ""
-            for kind in ("nav", "final"):
-                snap[kind] += [dict(b, frame=frame) for b in res[kind]]
-        return snap
-
-    def _restore_pair_texts(self, q: Question) -> None:
-        """«Лапласа¹», «∇²φ = 0¹»: номер дописал сайт после соединения — возвращаем исходный текст."""
-        now = q.pairs.left + q.pairs.right
-        for left, right in self.pairs_seen:
-            was = left + right
-            if q.type is QuestionType.PAIRS and len(now) == len(was) and all(
-                    old in new and len(new) <= len(old) + 4 for new, old in zip(now, was)):
-                q.pairs.left, q.pairs.right = left, right
-                return
-
-    async def wait_for_question(self, timeout: float = NEXT_QUESTION_WAIT, force: bool = False) -> dict:
-        """Сразу после ответа следующий вопрос может ещё дорисовываться (WebAsk) или появляться
-        только при прокрутке — ждём и листаем вниз, чтобы модель не увидела пустую страницу
-        и не завершила тест раньше времени."""
-        snap = await self.analyze()
-        if not force and time.perf_counter() - self._last_answer_ts > 60:
-            return snap
-        # страница та же, что и в прошлый раз, когда мы уже прождали впустую, — не ждём снова
-        sig = (frozenset(q.key for q in snap["questions"]), tuple(b["text"] for b in snap["nav"]),
-               self._last_answer_ts)
-        if sig == self._idle_sig and not force:
-            return snap
-        start = time.perf_counter()
-        deadline, scrolled = start + timeout, 0
-        while time.perf_counter() < deadline and not any(not self.is_answered(q) for q in snap["questions"]):
-            await asyncio.sleep(0.4)
-            if time.perf_counter() - start > 2.5 * (scrolled + 1) and scrolled < 2:  # прокрутка вниз, не чаще
-                scrolled += 1
-                await self._scroll_test()
-            snap = await self.analyze()
-        if not any(not self.is_answered(q) for q in snap["questions"]):
-            self._idle_sig = (frozenset(q.key for q in snap["questions"]),
-                              tuple(b["text"] for b in snap["nav"]), self._last_answer_ts)
-        return snap
-
-    async def unanswered_left(self) -> int:
-        """Сколько неотвеченных вопросов на странице (с ожиданием дорисовки)."""
-        if not self.ready:
-            return 0
-        snap = await self.wait_for_question()
-        return sum(not self.is_answered(q) for q in snap["questions"])
-
-    async def finish_check(self) -> str | None:
-        """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
-        if not self.ready:
-            return None
-        await self.close_popups()
-        snap = await self.wait_for_question(timeout=8, force=True)
-        left = sum(not self.is_answered(q) for q in snap["questions"])
-        if not left and self._unseen(snap) and self.unseen_refusals < 3:
-            self.unseen_refusals += 1
-            return (f"на экране вопрос {self._unseen(snap)}, на него ещё не отвечали, а скрипт его не распознал. Сделай screenshot и "
-                    "ответь через click / input / drag_and_drop, потом нажми «Ответить»")
-        if not left and await self.press_continue():
-            snap = await self.wait_for_question(timeout=8, force=True)
-            left = sum(not self.is_answered(q) for q in snap["questions"])
-        if left:
-            return f"на странице есть неотвеченные вопросы ({left}) — ответь на них"
-        await self._wait_counting()
-        if await self._result_page():
-            self.score_seen = await _read_score_once(self) or self.score_seen
-        if snap["final"] or self.empty_seen >= 3 or await self._result_page():
-            return None   # видна финальная кнопка или уже страница результата — счётчик («7 из 10» в разборе) не важен
-        prog = await self.progress()
-        if prog and prog[0] < prog[1] and self.finish_refusals < 2:
-            self.finish_refusals += 1
-            return (f"по счётчику на странице это вопрос {prog[0]} из {prog[1]}. Если есть кнопка перехода "
-                    "дальше (Далее / Продолжить / Следующий) — нажми её через click, иначе wait")
-        return None
-
-    async def _wait_counting(self, limit: float = 20) -> None:
-        """«Идёт подсчёт результатов… 9» — результат появится через несколько секунд: ждём его."""
-        end = time.perf_counter() + limit
-        while time.perf_counter() < end:
-            try:
-                t = await asyncio.wait_for(self.page.evaluate(_DEEP_TEXT_JS, 20000), 3)
-            except Exception:
-                return
-            if not re.search(r"(?:ид[её]т|выполняется)\s+(?:подсч[её]т|обработк|проверк)\w*\s+(?:результат|ответ)", t, re.I):
-                return
-            await asyncio.sleep(1.5)
-
-    async def _result_page(self) -> bool:
-        """Страница результата («Ваш результат: 19 баллов», «Правильных ответов 7 из 10»)."""
-        for frame in ([self._test_frame] if self._test_frame else []) + self._frames():
-            try:
-                if frame.is_detached():
-                    continue
-                t = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 6000), 3)
-            except Exception:
-                continue
-            if RESULT_PAGE_RE.search(t):
-                return True
-        return False
-
-    def is_answered(self, q: Question) -> bool:
-        if q.key in self.skipped:
-            return True
-        if self._hard_fails.get(q.key):
-            return False   # последний ответ встал не целиком (часть галочек) — вопрос ещё не готов
-        return q.key in self.answered or q.is_answered
-
-    async def _wait_images(self, limit: float = 3.0) -> bool:
-        """Ждёт, пока догрузятся картинки на экране (не дольше limit). True — пришлось ждать.
-        Без этого вопрос по рисунку выглядит обычным текстом, и модель отвечает вслепую."""
-        js = """() => [...document.images].some(i => !i.complete && i.loading !== 'lazy' && i.getAttribute('src')
-                 && i.getBoundingClientRect().top < innerHeight * 1.5 && getComputedStyle(i).display !== 'none')"""
-        end, waited = time.perf_counter() + limit, False
-        while time.perf_counter() < end:
-            if not any(await self._each_frame(js)):
-                break
-            waited = True
-            await asyncio.sleep(0.15)
-        return waited
-
-    async def observe(self) -> str | None:
-        """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
-        self.stale = False
-        await self.close_popups()
-        # «Справка: матрица переходов ▸» — данные для задачи бывают спрятаны под раскрывающейся строкой
-        await self._each_frame("""() => { document.querySelectorAll('main details:not([open]),form details:not([open]),[class*=quiz] details:not([open]),[class*=test] details:not([open]),[class*=question] details:not([open])')
-            .forEach(d => { if (!d.closest('header,nav,footer,aside')) d.open = true; }); return true; }""")
-        snap = await self.wait_for_question()
-        if snap["questions"] and await self._wait_images():
-            snap = await self.analyze()   # картинка догрузилась — теперь она видна как часть вопроса
-        qs = snap["questions"]
-        todo = [q for q in qs if not self.is_answered(q)]
-
-        # Всё на странице отвечено, а «Далее» не нажата (например, после «Ответить» появилась «Далее»).
-        # Только если отвечал сам скрипт: иначе «отвечено» может оказаться ошибкой распознавания.
-        navs = [b for b in snap["nav"] if not b["disabled"]]
-        recent = time.perf_counter() - self._last_answer_ts < 90
-        if not qs and navs and not self.answered:
-            # тест ещё не начат, вопросов нет, а «Далее» есть (страница-вступление после «Пройти тест»):
-            # жмём сами — слабые модели здесь путаются и кликают по чему попало
-            state = frozenset({"intro:" + navs[0]["text"]})
-            if self._nav_pressed.get(state, 0) < 2 and not _ANSWER_BTN_RE.search(navs[0]["text"]):
-                logging.info("Вопросов ещё нет, есть «%s» — нажимаю её сам (вступление теста).", navs[0]["text"])
-                await self._press_nav(snap, state)
-                self.stale = False
-                snap = await self.wait_for_question()
-                qs = snap["questions"]
-                todo = [q for q in qs if not self.is_answered(q)]
-                navs = [b for b in snap["nav"] if not b["disabled"]]
-        if not todo and navs and recent:
-            # число ответов — чтобы одинаково «пустые» страницы разных вопросов не считались одной и той же
-            state = frozenset(q.key for q in qs) | {"nav:" + navs[0]["text"], f"answered:{len(self.answered)}"}
-            if self._nav_pressed.get(state, 0) < 1 and self._may_press(snap, navs[0]["text"]):
-                logging.info("Все вопросы на странице отвечены — нажимаю «%s».", navs[0]["text"])
-                await self._press_nav(snap, state)
-                self.stale = False
-                snap = await self.wait_for_question()
-                qs = snap["questions"]
-                todo = [q for q in qs if not self.is_answered(q)]
-        stuck = [q for q in qs if q.key in self.skipped and not q.is_answered]
-        if not todo and stuck and self._skip_seen.get(stuck[0].key, 0) >= 1:
-            # пропуск не помог: сайт без ответа дальше не пускает — возвращаем вопрос, ответ через click
-            for q in stuck:
-                self.skipped.discard(q.key)
-                self._hard_fails[q.key] = 0
-                self.click_hint.add(q.key)
-            logging.info("↩️  Пропущенный вопрос всё ещё на экране (без ответа дальше не пустит) — возвращаю его.")
-            todo = [q for q in qs if not self.is_answered(q)]
-        for q in stuck:
-            self._skip_seen[q.key] = self._skip_seen.get(q.key, 0) + 1
-        await self.progress()
-        if not todo and self.answered and not self._unseen(snap):
-            if await self.press_continue():
-                self.stale = False
-                snap = await self.wait_for_question(force=True)
-                qs = snap["questions"]
-                todo = [q for q in qs if not self.is_answered(q)]
-
-        # Долистать до последнего варианта каждого вопроса: варианты ниже экрана могут подгружаться
-        if todo and await self._reveal(todo[:self._show_count(todo)]):
-            await asyncio.sleep(0.7)
-            snap = await self.analyze()
-            qs = snap["questions"]
-            todo = [q for q in qs if not self.is_answered(q)]
-        self.shown = todo[:self._show_count(todo)]
-        self.images = []
-        for n, q in enumerate(self.shown, 1):
-            if q.picture.holds_question and q.key not in self.pic_text:
-                await self._read_picture(n, q)
-        # отрывки из справочного текста (конспект / текст произведения) к каждому вопросу
-        budget = 3500
-        for q in self.shown:
-            # вопрос на смысл без цитаты («Почему Герасим ушёл?», «Тема произведения») — отрывки по словам
-            # приходят случайные и сбивают; там работают размышления + поиск готового разбора
-            analysis = self.literary and _LIT_ANALYSIS_RE.search(q.text) and not re.search(r"[«\"“][^»\"”]{15,}[»\"”]", q.text)
-            if REF.chunks and budget > 0 and not analysis and not self.rules.is_opinion(q):
-                for p in [p for p in REF.find(q.text, q.all_words()) if _passage_relevant(p, q)]:
-                    if budget - len(p) < 0:
-                        break
-                    q.passages.append(p)
-                    budget -= len(p)
-                # отрывки с ключевыми словами вопроса — ответ в них; только с вариантом — поиск всё равно нужен
-                key = {s for s in _stems(q.text) if s not in _REF_STOP}
-                # ответ в отрывке: ≥2 слова вопроса, или слово вопроса + ≥2 варианта («Проводники: медь, графит…»)
-                opts = [o.text.lower().replace("ё", "е").strip(" .…;,") for o in q.options]
-                qlow = q.text.lower().replace("ё", "е")
-                def _opt_in(o, low):
-                    if len(o) >= 3 and o[:max(3, len(o) - 2)] in low:
-                        return True
-                    # многословный вариант: хоть одно его слово (не из вопроса) есть в отрывке
-                    ws = [w for w in re.findall(r"[а-яa-z0-9]{4,}", o) if w[:5] not in qlow]
-                    return any(w[:max(4, len(w) - 2)] in low for w in ws)
-                def _strong(p):
-                    low = p.lower().replace("ё", "е")
-                    k = sum(s in low for s in key)
-                    v = sum(_opt_in(o, low) for o in opts)
-                    if opts and not v:
-                        return False   # отрывок про тему вопроса, но ни одного варианта в нём нет — ответа там нет
-                    return k >= 2 or (k >= 1 and v >= 2)
-                q.passages_have_answer = any(_strong(p) for p in q.passages)
-        if IMAGE_OPTIONS:
-            for n, q in enumerate(self.shown, 1):
-                if q.options_are_pictures and len(self.images) < 2:
-                    await self._label_images(n, q)
-                    shot = await self._snapshot(q)
-                    if shot:
-                        self.images.append(shot)
-                        logging.info("🖼️  В%d: варианты — картинки, прикладываю снимок с номерами.", n)
-                elif q.picture.block_id and len(self.images) < 2:
-                    src_url = q.picture.url
-                    # поиск по картинке — только когда вопрос про неё (ребус, схема, портрет);
-                    # иллюстрации («пловец», «лыжник») дают в Яндексе шум и сбивают модель
-                    if (IMAGE_SEARCH and src_url and q.picture.is_subject and self.img_fails < 2 and self.browser is not None
-                            and self.img_searches < MAX_IMAGE_SEARCHES):
-                        if src_url not in self.img_cache:
-                            logging.info("🔍 В%d: ищу картинку из вопроса в Яндексе…", n)
-                            self.img_searches += 1
-                            try:
-                                label, _ = await asyncio.wait_for(image_search(self.browser, src_url), IMAGE_SEARCH_TIMEOUT)
-                            except Exception:
-                                label = None
-                            self.img_cache[src_url] = label
-                        if self.img_cache.get(src_url):
-                            q.picture.search_hint = self.img_cache[src_url]
-                    shot = await self._snapshot(q, q.picture.block_id, badges=False)
-                    if shot:
-                        self.images.append(shot)
-                        q.picture.is_attached = True
-                        logging.info("🖼️  В%d: в вопросе картинка — прикладываю снимок вопроса.", n)
-        self.all_done = bool(self.answered) and not todo and not [b for b in snap["nav"] if not b["disabled"]]
-        lines = ["=== ВОПРОСЫ НА СТРАНИЦЕ (их нашёл скрипт; отвечай действием answer) ==="]
-        if not todo and self.answered:   # вопросы кончились — возможно, на экране итог: запоминаем его сразу
-            self.score_seen = await _read_score_once(self) or self.score_seen
-        empty = bool(self.answered) and not qs and not snap["final"] and not [b for b in snap["nav"] if not b["disabled"]]
-        self.empty_seen = self.empty_seen + 1 if empty else 0
-        if self.empty_seen == 3:
-            logging.info("Вопросов и кнопок нет уже 3 шага подряд — считаю тест законченным.")
-        if not todo and self.answered and (self.empty_seen >= 3 or await self._result_page()):
-            lines.append("На экране РЕЗУЛЬТАТ теста — тест завершён. Ничего не нажимай (особенно «Пройти ещё раз» / "
-                         "«Показать ответы»), сразу вызови finish_test.")
-            return "\n".join(lines)
-        if not todo and self.answered and self._unseen(snap):
-            lines.append(f"На экране вопрос {self._unseen(snap)} необычного вида: скрипт его не распознал, ответа ещё НЕТ. Сделай "
-                         "screenshot и ответь через click / input / drag_and_drop по индексам, потом нажми «Ответить». "
-                         "НЕ нажимай «Пропустить» и не вызывай finish_test.")
-            self.all_done = False
-            return "\n".join(lines)
-        elif not todo and self.answered:
-            lines.append("Новых вопросов пока нет (скрипт подождал и прокрутил страницу). Тест уже идёт — "
-                         "НЕ нажимай «Начать» / «Пройти тест». Если на странице разбор ответов и есть кнопка "
-                         "перехода дальше (Далее / Продолжить / Следующий вопрос) — нажми её через click, иначе — wait.")
-        elif not qs and not snap["final"]:
-            lines.append("Вопросов не найдено. Если это стартовая страница — нажми «Начать» через click. "
-                         "Если вопрос есть, но его нет здесь (необычная механика) — click / input / "
-                         "select_dropdown / drag_and_drop по индексам" + ("; если не понимаешь страницу — screenshot." if VISION_ON_DEMAND else "."))
-        for n, q in enumerate(self.shown, start=1):
-            lines.append(await self._describe(n, q))
-            if q.key in self.click_hint and q.type is QuestionType.ORDER:
-                lines.append("   ⚠️ Порядок через answer не встал. Ещё раз передай ВСЕ элементы, скопировав их текст точно; "
-                             "если снова не выйдет — двигай элементы по одному (кнопки вверх/вниз через click или drag_and_drop).")
-            elif q.key in self.click_hint and q.type is QuestionType.TEXT:
-                lines.append("   ⚠️ Прошлый ответ поле не приняло. Дай другой через answer: только цифры, без пробелов и "
-                             "запятых (для вопроса с вариантами — номера верных подряд, например 124).")
-            elif q.key in self.click_hint:
-                lines.append(f"   ⚠️ Через answer этот ответ не встал. Поставь его через click: найди вариант в списке "
-                             "элементов и передай его index и text (точный текст варианта).")
-        if len(todo) > len(self.shown):
-            lines.append(f"…и ещё неотвеченных вопросов ниже: {len(todo) - len(self.shown)} (покажу после ответа на этот блок).")
-        done = len(qs) - len(todo)
-        if done:
-            lines.append(f"Уже отвечено на странице: {done} (их не трогай).")
-        nav_on = [b for b in snap["nav"] if not b["disabled"]]
-        if snap["nav"]:
-            if todo:
-                lines.append(f"Кнопка «{snap['nav'][0]['text']}» есть — её нажмёт скрипт сам после ответа.")
-            elif nav_on:
-                lines.append(f"Вопросов без ответа на экране нет — кнопку «{nav_on[0]['text']}» нажми сам через click "
-                             "(index и text из списка элементов).")
-        if snap["final"]:
-            names = ", ".join(f"«{b['text']}»" for b in snap["final"][:2])
-            if todo:
-                lines.append(f"Финальная кнопка {names}: сначала ответь на все вопросы.")
-            elif nav_on:
-                lines.append(f"Финальная кнопка {names} пока не нужна: тест идёт дальше, сначала «{nav_on[0]['text']}».")
-            else:
-                lines.append(f"Все вопросы отвечены, видна финальная кнопка {names} — " + _FINAL_INSTRUCTION)
-        return "\n".join(lines)
-
-    async def _describe(self, n: int, q: Question) -> str:
-        qt = q.text if len(q.text) <= 400 else "…" + q.text[-400:]
-        cut = lambda s: s if len(s) <= 150 else s[:150] + "…"
-        tname = _TYPE_TITLES[q.type] if not q.required_count else f"нужно выбрать РОВНО {q.required_count} варианта(ов)"
-        head = f"В{n} [{tname}] «{qt or '(текст вопроса не найден — смотри страницу)'}»"
-        if q.is_choice and self.rules.asks_exception(q):
-            head += ("\n   Ищешь ОШИБКУ / ЛИШНЕЕ / ИСКЛЮЧЕНИЕ: проверь каждый вариант по отдельности и выбери тот, что "
-                     "не подходит. В memory — одна короткая строка: «верно: …; ошибка/лишнее: …». "
-                     "Не отвечай «все верны» — такой вариант есть.")
-        if q.picture.holds_question:
-            head += ("\n   Сам вопрос — НА КАРТИНКЕ (снимок приложен). Сначала перепиши с неё задание и все числа по строкам "
-                     "(не потеряй минусы), потом реши по шагам и сверь с вариантами. В интернете не ищи."
-                     if q.picture.is_attached else "\n   Сам вопрос — на картинке, а снимок не получился: вызови screenshot и прочитай его.")
-        elif q.picture.is_attached:
-            head += ("\n   В вопросе картинка (ребус / схема / рисунок) — она на приложенном снимке. "
-                     "Сначала опиши в memory, что на ней, потом отвечай." if q.picture.is_subject else
-                     "\n   В вопросе есть картинка (на приложенном снимке). Если вопрос про неё (прибор, схема, "
-                     "график) — опиши её в memory и отвечай по ней; если это просто иллюстрация — отвечай по сути вопроса.")
-        for hint in (solver.hint(q.text) for solver in self._solvers):
-            if hint:
-                head += "\n   " + hint
-        if q.passages and not self.literary:
-            head += ("\n   📒 Отрывки из конспекта (скрипт подобрал их по словам вопроса — могут быть и НЕ про то). "
-                     "Если ответ прямо виден в отрывке — отвечай ПО КОНСПЕКТУ, даже если в интернете или в твоей памяти "
-                     "сказано иначе: тест составлен по нему (те же определения, формулировки, даты). "
-                     "Если отрывки не про этот вопрос — отвечай как обычно:\n"
-                     + "\n".join(f"      «{p}»" for p in q.passages))
-        elif q.passages:
-            head += ("\n   📖 Отрывки из текста (скрипт подобрал их по словам вопроса — могут быть и НЕ про то). "
-                     "Если ответ прямо виден в отрывке — отвечай по нему. Если отрывки не про это или вопрос на смысл "
-                     "(тема, идея, почему, приём) — отвечай по своему знанию произведения и школьному разбору, "
-                     "НЕ выбирай вариант только потому, что его слов нет в отрывках:\n"
-                     + "\n".join(f"      «{p}»" for p in q.passages))
-        if q.picture.search_hint:
-            head += (f"\n   Поиск по этой картинке в Яндексе: {q.picture.search_hint}\n   "
-                     "(для ребуса это часто прямо подсказывает слово; сверь с вариантами. "
-                     "Если зашифровано понятие, а варианты — определения, выбери определение этого понятия.)")
-        if q.type is QuestionType.GRID:
-            body = ("строки: " + " | ".join(f"«{r}»" for r in q.table.rows)
-                    + "\n   столбцы: " + " | ".join(f"«{c}»" for c in q.table.columns))
-        elif q.is_choice and q.options_are_pictures:
-            body = ("варианты — картинки без подписи, см. приложенный снимок: красные номера 1, 2, 3… стоят у вариантов. "
-                    "Ответ — values=['Картинка N']:\n   "
-                    + "\n   ".join(f"«{o.text}»" + (f" — {o.hint}" if o.hint.startswith("Яндекс") else f" (файл: {o.hint})")
-                                     if o.hint else f"«{o.text}»" for o in q.options))
-        elif q.is_choice:
-            body = "варианты: " + " | ".join(f"«{cut(o.text)}»" for o in q.options)
-        elif q.type is QuestionType.TEXT and q.has_slider:
-            body = ("ползунок — values=[число] для каждого ползунка по порядку: "
-                    + " | ".join(f"{i}) «{f.label or 'ползунок'}» от {f.min:g} до {f.max:g}, шаг {f.step:g}"
-                                 for i, f in enumerate(q.fields, 1)))
-        elif q.type is QuestionType.TEXT:
-            def _ctx(f):  # пропуск в контексте: «…с помощью ___ идентификации…»
-                lab, aft = (f.label or (q.text if len(q.fields) == 1 else ""))[-70:], f.after or ""
-                return f"«{lab} ___ {aft}»" if aft and not re.fullmatch(r"[\W\d]*", aft) else f"«{lab or '…'}»"
-            blanks = any((f.after or "").strip() and re.search(r"[а-яёa-z]{2}", f.after or "", re.I)
-                         for f in q.fields)
-            if len(q.fields) == 1:
-                f = q.fields[0]
-                body = ("пропуск в тексте: " + _ctx(f)) if blanks else (
-                    "поле для ответа" + (f" ({f.label})" if f.label else ""))
-                body += " — values=['ответ']"
-            else:
-                body = (f"полей: {len(q.fields)} — values по порядку полей: "
-                        + " | ".join(f"{i}) {_ctx(f)}" for i, f in enumerate(q.fields, 1)))
-                gaps = list(re.finditer(r"\.{3,}|…|_{2,}", q.text))
-                if len(gaps) == len(q.fields):
-                    k = iter(range(1, len(gaps) + 1))
-                    numbered = re.sub(r"\.{3,}|…|_{2,}", lambda m: f"[{next(k)}]", q.text)
-                    body = (f"полей: {len(q.fields)} — пропуски в тексте пронумерованы, values — слово для "
-                            f"[1], [2], … по порядку: «{numbered.strip(' *')}»")
-                    blanks = True
-            if blanks:
-                body += ("\n   Это пропуски в тексте: впиши слово в такой форме (род, число, падеж), чтобы оно "
-                         "грамматически подходило к словам ДО и ПОСЛЕ пропуска.")
-        elif q.has_lists:
-            opts = [item.text for item in q.rows[0].choices]
-            if not opts:
-                opts = await self._peek_dropdown(q, q.rows[0])
-            def _lbl(s):  # расшифровка номеров из той же строки таблицы — не часть подписи строки
-                for code, txt in (q.legend).items():
-                    s = re.sub(rf"\s*{re.escape(code)}\s*[).:\-—–]\s*{re.escape(txt[:40])}.*$", "", s)
-                return s.strip()
-            body = ("строки: " + " | ".join(f"«{_lbl(r.label)}»" for r in q.rows) + "\n   " if q.type is QuestionType.MATCH else "")
-            legend = q.legend
-            if legend and opts:
-                body += "варианты (номер — что он значит; в ответе пиши номер):\n   " + "\n   ".join(
-                    f"«{o}» — {legend[o]}" if o in legend else f"«{o}»" for o in opts)
-            else:
-                body += "варианты: " + (" | ".join(f"«{o}»" for o in opts) if opts else "(откроются при выборе — напиши текст варианта)")
-                if q.key in self._dd_search:
-                    body += ("\n   (это НЕ все варианты: список с поиском, показано начало. Знаешь ответ — напиши его, "
-                             "даже если здесь его нет: скрипт найдёт сам)")
-            order_like = re.search(r"последовательн|по порядку|в порядке|хронологи|очерёдност|очередност|порядок", q.text, re.I)
-            if not legend and opts and order_like and all(re.fullmatch(r"[0-9]{1,2}", o) for o in opts):
-                body += ("\n   (номер = место в последовательности: 1 — первое, 2 — второе…; каждому событию "
-                         "строки поставь его место)")
-            elif not legend and opts and all(re.fullmatch(r"[0-9]{1,2}|[А-ЯЁA-Z]", o, re.I) for o in opts):
-                body += ("\n   (что значат номера, скрипт не нашёл — посмотри на странице: screenshot; "
-                         "НЕ расставляй номера по порядку наугад)")
-        elif q.type is QuestionType.ORDER:
-            body = "элементы (сейчас): " + " | ".join(f"«{i.text}»" for i in q.cards)
-        elif q.type is QuestionType.PAIRS:
-            body = ("слева: " + " | ".join(f"«{x}»" for x in q.pairs.left)
-                    + "\n   справа: " + " | ".join(f"«{x}»" for x in q.pairs.right))
-        else:
-            body = ("элементы: " + " | ".join(f"«{i.text}»" for i in q.cards)
-                    + "\n   места: " + " | ".join(f"«{z.text}»" for z in q.places))
-        return f"{head}\n   {body}"
-
+    # --- вопросы на экране и поиск по ним ---
     def is_opinion(self, n: int) -> bool:
         """Вопрос о самом проходящем (тесты-личности, опросы): «Какой твой любимый цвет?»."""
         return 1 <= n <= len(self.shown) and (self.opinion_test or self.rules.is_opinion(self.shown[n - 1]))
@@ -913,7 +435,7 @@ class QuizDriver:
         try:
             await loc.click(timeout=3000)
         except Exception:
-            if await self.close_popups():  # клик перехватило всплывающее окно
+            if await self.tab.close_popups():  # клик перехватило всплывающее окно
                 try:
                     await loc.click(timeout=3000)
                     await asyncio.sleep(0.15)
@@ -925,7 +447,7 @@ class QuizDriver:
             except Exception as e:
                 return f"не удалось кликнуть ({str(e).splitlines()[0][:120]})"
         try:  # убрать мышь: подсветка при наведении не должна сойти за выбор
-            await self.page.mouse.move(2, 2)
+            await self.tab.page.mouse.move(2, 2)
         except Exception:
             pass
         await asyncio.sleep(0.15)
@@ -936,7 +458,7 @@ class QuizDriver:
         while time.perf_counter() < deadline:
             await asyncio.sleep(0.3)
             try:
-                now = {q.key for q in (await self.analyze())["questions"]}
+                now = {q.key for q in (await self.reader.read()).questions}
             except Exception:
                 continue
             if not keys & now:
@@ -967,8 +489,8 @@ class QuizDriver:
             logging.info("Ударение по выдаче поиска: «%s», модель выбрала «%s» — ставлю «%s».", hint, values[0], hint)
             values = [hint]
 
-        snap = await self.analyze()
-        q = next((x for x in snap["questions"] if x.key == key), None)
+        snap = await self.reader.read()
+        q = snap.find(key)
         if q is None:
             self.stale = True
             return ActionResult(extracted_content=f"В{n} пропущен: вопроса уже нет на странице (она сменилась).")
@@ -1025,8 +547,8 @@ class QuizDriver:
         self.answered[key] = values
         if q.site_number:
             self.done_counters.add(q.site_number)
-        self._test_frame = q.frame
-        self._last_answer_ts = time.perf_counter()
+        self.tab.test_frame = q.frame
+        self.waiter.answer_given()
         entry = {"type": q.type.value, "question": q.text, "answer": values, "searched": searched, "nav": ""}
         self.log.append(entry)
         logging.info("✍️  В%d [%s] «%s» → %s", n, q.type.value, short(q.text), " | ".join(values))
@@ -1038,83 +560,83 @@ class QuizDriver:
             long_term_memory=f"Ответил на «{short(q.text, 60)}»: {' | '.join(values)}",
         )
 
-    async def _after_answer(self, q: Question, before: dict) -> str:
+    async def _after_answer(self, q: Question, before: PageSnapshot) -> str:
         """Автопереход или «Далее»: решает код, сравнивая вопросы до и после."""
         key = q.key
-        others = {x.key for x in before["questions"]} - {key}
+        others = {x.key for x in before.questions} - {key}
 
         qtext = _norm(q.text)
 
         def advanced(s) -> bool:
-            now = {x.key for x in s["questions"]}
+            now = {x.key for x in s.questions}
             if q.type in (QuestionType.ORDER, QuestionType.MATCH_DRAG):  # после перетаскивания вопрос «меняет вид» — не признак
                 return False
             # ключ вопроса после ответа может измениться (выбранный пункт списка, текст в поле) —
             # если на странице тот же текст вопроса того же типа, вопрос никуда не делся
-            if any(_norm(x.text) == qtext and x.type == q.type for x in s["questions"]):
+            if any(_norm(x.text) == qtext and x.type == q.type for x in s.questions):
                 return False
             return key not in now and not (others & now)
 
-        snap = await self.analyze()
+        snap = await self.reader.read()
         if advanced(snap):
             self.stale = True
             return "Вопрос сменился сам (автопереход)."
-        if any(not self.is_answered(x) for x in snap["questions"]):
+        if any(not self.is_answered(x) for x in snap.questions):
             return ""  # на странице есть ещё вопросы — сначала они
         await asyncio.sleep(AUTO_ADVANCE_WAIT)
-        snap = await self.analyze()
-        keys = frozenset(x.key for x in snap["questions"]) | {key}
+        snap = await self.reader.read()
+        keys = frozenset(x.key for x in snap.questions) | {key}
         if advanced(snap):
             self.stale = True
             return "Вопрос сменился сам (автопереход)."
-        navs = [b for b in snap["nav"] if not b["disabled"]]
+        navs = snap.active_next_buttons
         if navs:
             return await self._press_nav(snap, keys)
-        if snap["final"]:
-            return f"Все вопросы отвечены, видна финальная кнопка «{snap['final'][0]['text']}» — {_FINAL_INSTRUCTION}"
+        if snap.final_buttons:
+            return f"Все вопросы отвечены, видна финальная кнопка «{snap.final_buttons[0].text}» — {_FINAL_INSTRUCTION}"
         return ("Кнопки «Далее» нет. Если вопрос не сменится — возможно, вопросы ниже: прокрути страницу (scroll), "
                 "или нажми нужную кнопку через click.")
 
-    def _unseen(self, snap: dict) -> str:
+    def _unseen(self, snap: PageSnapshot) -> str:
         """Номер вопроса на экране («Вопрос 3 из 10»), если на него ещё не отвечали, иначе ''."""
-        c = "" if snap["questions"] else snap.get("counter") or ""
+        c = "" if snap.questions else snap.counter
         return c if c and self.done_counters and c not in self.done_counters else ""
 
-    def _may_press(self, snap: dict, text: str) -> bool:
+    def _may_press(self, snap: PageSnapshot, text: str) -> bool:
         """Можно ли скрипту нажать «Далее»/«Ответить» самому. Нельзя, если вопрос на странице не распознан:
         сортировка и сопоставление часто оживают на полсекунды позже кнопок, и вопрос ушёл бы без ответа."""
-        if snap["questions"]:
+        if snap.questions:
             return True
         return not _ANSWER_BTN_RE.search(text) and not self._unseen(snap)
 
-    async def _press_nav(self, snap: dict, keys: frozenset) -> str:
+    async def _press_nav(self, snap: PageSnapshot, keys: frozenset) -> str:
         """Жмёт «Далее»/«Ответить». Если после «Ответить» вопрос закрылся, а новых вопросов нет
         и появилась «Далее» — жмёт и её (до 3 кнопок подряд)."""
-        self._idle_sig = None
+        self.waiter.button_pressed()
         pressed = []
         for _ in range(3):
-            navs = [b for b in snap["nav"] if not b["disabled"]]
+            navs = snap.active_next_buttons
             if not navs:
                 break
             b = navs[0]
-            if pressed and not self._may_press(snap, b["text"]):
+            if pressed and not self._may_press(snap, b.text):
                 return f"Скрипт нажал «{' → '.join(pressed)}» — открывается следующий вопрос."
             self._nav_pressed[keys] = self._nav_pressed.get(keys, 0) + 1
-            err = await self._click(b["frame"], b["id"])
+            err = await self._click(b.frame, b.id)
             if err:
-                return f"Скрипт не смог нажать «{b['text']}» ({err}) — нажми её сам через click."
-            pressed.append(b["text"])
+                return f"Скрипт не смог нажать «{b.text}» ({err}) — нажми её сам через click."
+            pressed.append(b.text)
             self.stale = True
             await self._wait_change(keys)
-            snap = await self.analyze()
-            if any(not self.is_answered(x) for x in snap["questions"]):
+            snap = await self.reader.read()
+            if any(not self.is_answered(x) for x in snap.questions):
                 return f"Скрипт нажал «{' → '.join(pressed)}» — открыт следующий вопрос."
-            if keys & {x.key for x in snap["questions"]}:
+            if keys & {x.key for x in snap.questions}:
                 break  # вопрос остался на месте — повторно не жмём
-            keys = frozenset(x.key for x in snap["questions"]) | {"nav:" + b["text"]}
-        if snap["final"] and not any(not self.is_answered(x) for x in snap["questions"]):
+            keys = frozenset(x.key for x in snap.questions) | {"nav:" + b.text}
+        if snap.final_buttons and not any(not self.is_answered(x) for x in snap.questions):
             return (f"Скрипт нажал «{' → '.join(pressed)}». Все вопросы отвечены, видна финальная кнопка "
-                    f"«{snap['final'][0]['text']}» — {_FINAL_INSTRUCTION}")
+                    f"«{snap.final_buttons[0].text}» — {_FINAL_INSTRUCTION}")
         return f"Скрипт нажал «{' → '.join(pressed)}», но новый вопрос не появился — посмотри на страницу."
 
     async def _states(self, frame, ids: list[str]) -> list:
@@ -1337,27 +859,28 @@ class QuizDriver:
             await frame.evaluate(_POPUP_JS, ["mark", ""])
             await self._click(frame, row.id)
             await asyncio.sleep(0.4)
-            opts = await frame.evaluate(_POPUP_JS, ["list", f"p{self.gen}_"])
+            opts = await frame.evaluate(_POPUP_JS, ["list", f"p{self.reader.reading_number}_"])
             if opts:
                 return opts
         return []
 
-    async def _peek_dropdown(self, q, row) -> list[str]:
-        """Открывает самодельный список, читает пункты и закрывает (для подсказки модели)."""
-        ck = q.key
-        if ck not in self._dd_cache:
+    async def _peek_dropdown(self, q: Question) -> None:
+        """Открывает самодельный список, записывает его пункты в вопрос (для подсказки модели) и закрывает."""
+        row = q.rows[0]
+        if q.key not in self._dd_cache:
             try:
                 opts = await self._open_dropdown(q.frame, row)
-                if opts and await q.frame.evaluate(_POPUP_JS, ["search", f"f{self.gen}_"]):
-                    self._dd_search.add(ck)
-                await self.page.keyboard.press("Escape")
+                if opts and await q.frame.evaluate(_POPUP_JS, ["search", f"f{self.reader.reading_number}_"]):
+                    self._dd_search.add(q.key)
+                await self.tab.page.keyboard.press("Escape")
                 await asyncio.sleep(0.2)
                 if opts and await q.frame.evaluate(_ANY_VISIBLE_JS, [o["id"] for o in opts]):
                     await self._click(q.frame, row.id)  # Escape не закрыл — закрываем кликом
             except Exception:
                 opts = []
-            self._dd_cache[ck] = [o["text"] for o in opts][:20]
-        return self._dd_cache[ck]
+            self._dd_cache[q.key] = [o["text"] for o in opts][:20]
+        q.opened_items = self._dd_cache[q.key]
+        q.opened_items_are_partial = q.key in self._dd_search
 
     async def _choose_dropdown(self, q, row, value):
         frame = q.frame
@@ -1367,17 +890,17 @@ class QuizDriver:
         i, err = OptionMatcher([o["text"] for o in opts], "пункт").find(value)
         if err:
             # список с поиском показывает только часть пунктов — вписываем ответ в его строку поиска
-            find = await frame.evaluate(_POPUP_JS, ["search", f"f{self.gen}_"])
+            find = await frame.evaluate(_POPUP_JS, ["search", f"f{self.reader.reading_number}_"])
             if find:
                 await frame.locator(f'[data-qa="{find[0]["id"]}"]').first.fill(value, timeout=2000)
                 await asyncio.sleep(0.6)
-                found = await frame.evaluate(_POPUP_JS, ["list", f"s{self.gen}_"])
+                found = await frame.evaluate(_POPUP_JS, ["list", f"s{self.reader.reading_number}_"])
                 if found:
                     i, err2 = OptionMatcher([o["text"] for o in found], "пункт").find(value)
                     if not err2:
                         opts, err = found, None
         if err:
-            await self.page.keyboard.press("Escape")
+            await self.tab.page.keyboard.press("Escape")
             await asyncio.sleep(0.15)
             if await frame.evaluate(_ANY_VISIBLE_JS, [o["id"] for o in opts]):
                 await self._click(frame, row.id)   # Escape не закрыл список — закрываем кликом
@@ -1408,7 +931,7 @@ class QuizDriver:
             await src.scroll_into_view_if_needed(timeout=2000)
             sb, db = await src.bounding_box(), await dst.bounding_box()
             if sb and db:
-                m = self.page.mouse
+                m = self.tab.page.mouse
                 sx, sy = sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2
                 dx, dy = db["x"] + db["width"] / 2, db["y"] + db["height"] * (0.25 if up else 0.75)
                 await m.move(sx, sy)
@@ -1452,8 +975,8 @@ class QuizDriver:
                 by_id = {it.id: it for it in st["items"]}
                 if len(cur) == len(by_id) and set(cur) == set(by_id):
                     return [by_id[c] for c in cur]
-                snap = await self.analyze()
-                fresh = next((x for x in snap["questions"] if x.key == q.key), None)
+                snap = await self.reader.read()
+                fresh = snap.find(q.key)
                 if fresh:
                     st["box"], st["items"] = fresh.cards_box_id, fresh.cards
                 else:
@@ -1517,13 +1040,12 @@ class QuizDriver:
         async def js(mode, side="", i=0, new=""):
             return await frame.evaluate(_PAIRS_JS, [q.pairs.box_id, q.pairs.tag, left, right, mode, side, i, new])
 
-        if (left, right) not in self.pairs_seen:
-            self.pairs_seen.append((left, right))
+        self.reader.remember_pairs(left, right)
         await js("mark")   # после первого клика тексты «обрастут» номерами — запоминаем исходные
         for n, (i, j) in enumerate(sorted(plan.items())):
             before = await js("state")
             for side, k in (("l", i), ("r", j)):
-                el = await js("find", side, k, f"pair{self.gen}_{n}{side}")
+                el = await js("find", side, k, f"pair{self.reader.reading_number}_{n}{side}")
                 if not el:
                     if n:   # на части сайтов верно соединённые пары исчезают — но этот элемент ещё не трогали
                         return f"элемент «{(left if side == 'l' else right)[k]}» пропал со страницы."
@@ -1561,7 +1083,7 @@ class QuizDriver:
                 return err or err2
             it, z = items[i], zones[j]
             card = it.code or it.text   # что написано на самой карточке
-            find = [q.places_box_id, card, j, len(zones), f"dr{self.gen}_{i}_", _ZONE_SEL]
+            find = [q.places_box_id, card, j, len(zones), f"dr{self.reader.reading_number}_{i}_", _ZONE_SEL]
             now = await q.frame.evaluate(_DRAG_FIND_JS, find)
             if now and now[2]:
                 continue

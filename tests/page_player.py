@@ -85,17 +85,10 @@ class PageAgent(Protocol):
 
 
 class DriverAgent:
-    """Переходник к QuizDriver: такой класс есть и в original/agent.py, и пока в solver/driver.py."""
+    """Общее у старого и нового QuizDriver: показать вопросы и поставить ответ."""
 
-    def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        self._driver = module.QuizDriver()
-        self._driver.browser = browser
-        self._driver.page = page
-
-    @property
-    def questions(self) -> list[dict]:
-        """Вопросы, показанные модели. Нужны только для составления сценария по старому агенту."""
-        return self._driver.shown
+    def __init__(self, driver: Any) -> None:
+        self._driver = driver
 
     async def observe(self) -> str:
         return await self._driver.observe() or ""
@@ -103,6 +96,27 @@ class DriverAgent:
     async def answer(self, number: int, values: list[str]) -> str:
         result = await self._driver.answer(number, values)
         return result.error or result.extracted_content or ""
+
+
+class OriginalAgent(DriverAgent):
+    """Переходник к original/agent.py: там браузер и страница лежат прямо в QuizDriver."""
+
+    def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
+        super().__init__(module.QuizDriver())
+        self._driver.browser, self._driver.page = browser, page
+
+    @property
+    def questions(self) -> list[dict]:
+        """Вопросы, показанные модели. Нужны только для составления сценария по старому агенту."""
+        return self._driver.shown
+
+
+class SolverAgent(DriverAgent):
+    """Переходник к новому агенту: страницей владеет TestPage."""
+
+    def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
+        super().__init__(module.QuizDriver())
+        self._driver.tab.browser, self._driver.tab.page = browser, page
 
 
 @dataclass(frozen=True)
@@ -189,7 +203,7 @@ class PagePlayer:
     async def record(self, original: ModuleType) -> tuple[Playthrough, list[ScriptedAnswer]]:
         """Старый агент: проходит страницу и составляет сценарий."""
         play, page = await self._open()
-        agent, guesser, script = DriverAgent(original, self._browser, page), AnswerGuesser(), []
+        agent, guesser, script = OriginalAgent(original, self._browser, page), AnswerGuesser(), []
         for step in range(self._max_steps):
             play.seen.append(await agent.observe())
             questions = list(agent.questions)
@@ -207,7 +221,7 @@ class PagePlayer:
     async def repeat(self, new: ModuleType, script: list[ScriptedAnswer], steps: int) -> Playthrough:
         """Новый агент: повторяет сценарий старого."""
         play, page = await self._open()
-        agent: PageAgent = DriverAgent(new, self._browser, page)
+        agent: PageAgent = SolverAgent(new, self._browser, page)
         for step in range(steps):
             play.seen.append(await agent.observe())
             for answer in [item for item in script if item.step == step]:
