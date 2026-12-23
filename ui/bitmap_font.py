@@ -19,9 +19,9 @@ ELLIPSIS = "..."
 class BitmapFont:
     """Шрифт одного размера. Отдаёт текст строками из точек, как значки в pictures.py."""
 
-    def __init__(self, data: bytes, bold: bool = False) -> None:
+    def __init__(self, data: bytes, thick: bool = False) -> None:
         self._data = data
-        self._bold = bold
+        self._thick = thick
         self._first, self._last = data[95], data[96]
         self.height: int = struct.unpack_from("<H", data, 88)[0]
         ascent = struct.unpack_from("<H", data, 74)[0]
@@ -29,7 +29,7 @@ class BitmapFont:
         self.capital_height: int = ascent - self.top_gap
 
     def width(self, text: str) -> int:
-        return sum(self._letter_place(code)[0] + self._bold for code in self._codes(text))
+        return sum(self._letter_place(code)[0] + self._thick for code in self._codes(text))
 
     def rows(self, text: str) -> Rows:
         letters = [self._letter(code) for code in self._codes(text)]
@@ -58,19 +58,19 @@ class BitmapFont:
         for y in range(self.height):
             # Рисунок хранится столбиками по 8 точек шириной.
             dots = [self._data[start + x // 8 * self.height + y] >> (7 - x % 8) & 1 for x in range(width)]
-            if self._bold:    # как в Windows 98: буква и её копия, сдвинутая на точку вправо
+            if self._thick:    # буква и её копия, сдвинутая на точку вправо: линии вдвое толще
                 dots = [left | right for left, right in zip(dots + [0], [0] + dots)]
             rows.append("".join("#" if dot else "." for dot in dots))
         return tuple(rows)
 
 
 @lru_cache
-def load_font(file_name: str, points: int, bold: bool = False) -> BitmapFont:
+def load_font(file_name: str, points: int, thick: bool = False) -> BitmapFont:
     """Находит в файле шрифт нужного размера. Прочитанное запоминается."""
     path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / file_name
     for data in _fonts_in_file(path.read_bytes()):
         if struct.unpack_from("<H", data, 68)[0] == points:
-            return BitmapFont(data, bold)
+            return BitmapFont(data, thick)
     raise ValueError(f"В шрифте {file_name} нет размера {points}")
 
 

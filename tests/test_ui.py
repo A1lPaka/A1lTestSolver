@@ -146,13 +146,13 @@ def test_check_box_toggles(window):
 # --- список и прокрутка ---
 
 def test_list_selects_clicked_row(window):
-    box = shown(ListBox(window, ["один", "два", "три"]), height=44)
-    click(box, 10, 2 + 10 + 3)
+    box = shown(ListBox(window, ["один", "два", "три"]), height=48)
+    click(box, 10, 2 + 11 + 3)
     assert box.current == 1
 
 
 def test_list_scrolls_to_selected(window):
-    box = shown(ListBox(window, [str(number) for number in range(20)]), height=44)   # видно 4 строки
+    box = shown(ListBox(window, [str(number) for number in range(20)]), height=48)   # видно 4 строки
     box.select(10)
     click(box, 10, 4)
     assert box.current == 7
@@ -188,7 +188,7 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("text, zoom, points", [(12, 2, 10), (18, 3, 14), (24, 4, 18)])
+@pytest.mark.parametrize("text, zoom, points", [(12, 2, 12), (18, 3, 18), (24, 4, 24)])
 def test_look_follows_system_text(text, zoom, points):
     theme = fit_to_text(Win98Theme(), text)
     assert (theme.zoom, theme.font_points) == (zoom, points)

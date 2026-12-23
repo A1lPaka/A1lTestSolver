@@ -47,7 +47,7 @@ class Win98Sizes:
     big_button_height: int = 22      # кнопка с иконкой, как «Запустить браузер»
     button_padding: int = 7         # от края кнопки до текста
     icon_gap: int = 4                # от иконки до текста
-    row_height: int = 10             # строка списка
+    row_height: int = 11             # строка списка
     row_padding: int = 3
     scroll_width: int = 11           # ширина полосы прокрутки и высота её стрелок
     scroll_thumb_min: int = 10
@@ -67,18 +67,19 @@ class Win98Theme:
     """Весь вид целиком. zoom — сколько пикселей экрана занимает точка рисунка, только целое число: иначе мыло."""
     zoom: int = 2
     font_file: str = "sserifer.fon"    # MS Sans Serif с русскими буквами: им писала окна сама Windows 98
-    font_points: int = 10              # обычный текст рисуется без увеличения; в файле есть 8, 10, 12, 14, 18 и 24
-    title_points: int = 8              # название увеличивается вместе с окном, поэтому выходит крупным
+    font_points: int = 12              # обычный текст рисуется без увеличения; в файле есть 8, 10, 12, 14, 18 и 24
+    title_file: str = "smaller.fon"    # Small Fonts: название увеличивается вместе с окном, поэтому шрифт мелкий
+    title_points: int = 7              # в файле есть 2-7
     colors: Win98Colors = field(default_factory=Win98Colors)
     sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
     @property
     def font(self) -> BitmapFont:
-        return load_font(self.font_file, self.font_points)
+        return load_font(self.font_file, self.font_points, thick=True)
 
     @property
     def title_font(self) -> BitmapFont:
-        return load_font(self.font_file, self.title_points, bold=True)
+        return load_font(self.title_file, self.title_points, thick=True)
 
     def text_width(self, text: str) -> int:
         """Сколько точек рисунка займёт обычный текст. Буквы мельче точек, поэтому округляем вверх."""
