@@ -1,10 +1,9 @@
 """Вид окна: все цвета и размеры в одном месте. Хочешь поправить внешний вид — начинай отсюда.
 
-Размеры записаны как в настоящей Windows 98, это 100 %. Насколько крупнее рисовать — Win98Theme.scale.
-Линии рамок при этом остаются тонкими, а точка — везде одного размера.
+Размеры указаны в точках рисунка, как в настоящей Windows 98. Окно рисуется в этом размере со шрифтом 8 pt,
+а потом готовая картинка увеличивается в zoom раз, чтобы были видны пиксели.
 """
-from dataclasses import dataclass, field, fields
-from functools import cached_property
+from dataclasses import dataclass, field
 
 from PySide6.QtGui import QFont, QFontMetrics
 
@@ -31,13 +30,13 @@ class Win98Colors:
 
 @dataclass(frozen=True)
 class Win98Sizes:
-    """Размеры в точках рисунка при 100 %."""
+    """Размеры в точках рисунка."""
     border: int = 2                  # толщина объёмной рамки
     window_padding: int = 1          # от рамки окна до заголовка
     content_padding: int = 6         # от края окна до содержимого
     tight_padding: int = 3           # то же в начальном окне, где только одна кнопка
     gap: int = 6                     # между соседними деталями
-    font: int = 11                   # при 100 % это 8 pt, стандарт Windows 98
+    font: int = 11                   # это 8 pt, стандартный шрифт Windows 98
     title_height: int = 18
     title_button_width: int = 16
     title_button_height: int = 14
@@ -54,42 +53,15 @@ class Win98Sizes:
     progress_height: int = 16
     progress_block: int = 8          # ширина одного кубика полосы хода
     progress_gap: int = 2
-    icon: int = 16
-    cross_glyph: int = 8             # ширина крестика
-    dash_glyph: int = 6              # ширина «минуса»
-    glyph_stroke: int = 2            # толщина крестика и «минуса»
-    check_glyph: int = 7
-    arrow_glyph: int = 4             # высота стрелки прокрутки
-
-    def scaled(self, percent: int) -> "Win98Sizes":
-        """Те же размеры крупнее или мельче. Рамка не меняется: она всегда из двух линий."""
-        values = {item.name: scale_length(getattr(self, item.name), percent) for item in fields(self)}
-        values["border"] = self.border
-        values["window_padding"] = self.window_padding
-        return Win98Sizes(**values)
-
-
-def scale_length(length: int, percent: int) -> int:
-    return max(1, round(length * percent / 100))
 
 
 @dataclass(frozen=True)
 class Win98Theme:
-    """Весь вид целиком."""
-    scale: int = 150                 # размер деталей и букв в процентах от Windows 98
-    pixel: int = 1                   # сколько пикселей экрана занимает точка рисунка
+    """Весь вид целиком. zoom — во сколько раз увеличена готовая картинка."""
+    zoom: float = 1.5
     font_family: str = "Microsoft Sans Serif"   # есть в каждой Windows, знает русские буквы
     colors: Win98Colors = field(default_factory=Win98Colors)
-    base_sizes: Win98Sizes = field(default_factory=Win98Sizes)
-
-    @cached_property
-    def sizes(self) -> Win98Sizes:
-        """Размеры с учётом scale: ими пользуются все детали."""
-        return self.base_sizes.scaled(self.scale)
-
-    def scaled(self, length: int) -> int:
-        """Для размеров, которых нет в Win98Sizes: например, ширина одного окна."""
-        return scale_length(length, self.scale)
+    sizes: Win98Sizes = field(default_factory=Win98Sizes)
 
     def font(self, bold: bool = False) -> QFont:
         font = QFont(self.font_family)

@@ -95,7 +95,7 @@ class Canvas:
 
     def glyph(self, area: Area, rows: Rows, color: str) -> None:
         """Одноцветный значок посередине."""
-        self.picture(area, picture_from_rows(rows, color))
+        self.picture(area, picture_from_rows(rows, {"#": color}))
 
     def picture(self, area: Area, image: QImage) -> None:
         """Картинка посередине, точка в точку."""

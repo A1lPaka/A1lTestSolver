@@ -46,7 +46,7 @@ class Win98Window(PixelWidget):
     def fit_to_content(self) -> None:
         """Подгоняет окно под содержимое. Вызвать, когда все детали созданы."""
         size = self.preferred_size()
-        self.setFixedSize(size.width * self.theme.pixel, size.height * self.theme.pixel)
+        self.setFixedSize(round(size.width * self.theme.zoom), round(size.height * self.theme.zoom))
 
     def apply_theme(self, theme: Win98Theme) -> None:
         super().apply_theme(theme)

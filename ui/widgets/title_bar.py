@@ -4,7 +4,7 @@ from PySide6.QtGui import QMouseEvent
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
-from ui.pictures import close_glyph, minimize_glyph
+from ui.pictures import CLOSE, MINIMIZE
 from ui.pixel_widget import PixelWidget
 from ui.widgets.button import TitleButton
 
@@ -18,13 +18,13 @@ class TitleBar(PixelWidget):
         super().__init__(parent)
         self._text = text
         self._grab: QPoint | None = None    # где внутри окна взялись мышью
-        self._minimize = TitleButton(self, minimize_glyph)
+        self._minimize = TitleButton(self, MINIMIZE)
         self._minimize.clicked.connect(self.minimize_clicked)
-        self._close = TitleButton(self, close_glyph)
+        self._close = TitleButton(self, CLOSE)
         self._close.clicked.connect(self.close_clicked)
 
     def preferred_size(self) -> Size:
-        return Size(self.theme.scaled(100), self.theme.sizes.title_height)
+        return Size(100, self.theme.sizes.title_height)
 
     def arrange(self, area: Area) -> None:
         for button in (self._close, self._minimize):
@@ -40,7 +40,7 @@ class TitleBar(PixelWidget):
             canvas.gradient(area, colors.title_start, colors.title_end)
         else:
             canvas.gradient(area, colors.idle_title_start, colors.idle_title_end)
-        area.cut_right(area.width - self._minimize.x() // self.theme.pixel)
+        area.cut_right(2 * (self._minimize.preferred_size().width + self.theme.sizes.title_padding))
         canvas.text(area.shrink(self.theme.sizes.title_padding + 1, 0), self._text,
                     colors.title_text if is_active else colors.idle_title_text, bold=True)
 

@@ -25,7 +25,7 @@ def application():
 
 @pytest.fixture
 def window(application):
-    window = Win98Window(Win98Theme(scale=100, pixel=PIXEL), "Проверка")
+    window = Win98Window(Win98Theme(zoom=PIXEL), "Проверка")
     window.resize(400, 400)
     window.show()
     yield window
@@ -119,6 +119,18 @@ def test_list_selects_clicked_row(window):
     assert box.current == 1
 
 
+def test_click_hits_row_at_fractional_zoom(application):
+    window = Win98Window(Win98Theme(zoom=1.5), "Проверка")
+    window.resize(400, 400)
+    window.show()
+    box = shown(ListBox(window, ["один", "два", "три"]))
+    for row in range(3):
+        middle = (2 + 14 * row + 7) * 1.5
+        QTest.mouseClick(box, LEFT, pos=QPoint(20, round(middle)))
+        assert box.current == row
+    window.close()
+
+
 def test_list_scrolls_to_selected(window):
     box = shown(ListBox(window, [str(number) for number in range(20)]))   # видно 4 строки
     box.select(10)
@@ -174,7 +186,7 @@ def test_title_bar_moves_window(window):
 
 
 def test_start_window_gives_way_to_next(application):
-    showcase = Showcase(Win98Theme(scale=100, pixel=PIXEL))
+    showcase = Showcase(Win98Theme(zoom=PIXEL))
     showcase.start.show()
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
@@ -182,8 +194,8 @@ def test_start_window_gives_way_to_next(application):
 
 
 def test_showcase_draws_and_changes_scale(application):
-    window = ShowcaseWindow(Win98Theme(scale=100))
-    width = window.width()
-    window.apply_theme(Win98Theme(scale=150))
-    assert width * 1.4 < window.width() < width * 1.6
+    window = ShowcaseWindow(Win98Theme(zoom=2))
+    size = window.size()
+    window.apply_theme(Win98Theme(zoom=1.5))
+    assert window.width() * 4 == size.width() * 3
     assert not window.grab().isNull()

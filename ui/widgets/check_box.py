@@ -3,7 +3,7 @@ from PySide6.QtCore import Signal
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
-from ui.pictures import check_glyph
+from ui.pictures import CHECK
 from ui.pixel_widget import PixelWidget
 from ui.widgets.clickable import Clickable
 
@@ -50,9 +50,9 @@ class CheckBox(Clickable):
             canvas.focus(row)
 
     def _draw_box(self, canvas: Canvas, box: Area) -> None:
-        colors, sizes = self.theme.colors, self.theme.sizes
+        colors = self.theme.colors
         is_plain = self.isEnabled() and not self.is_down
         canvas.fill(box, colors.field if is_plain else colors.face)
         canvas.sunken(box)
         if self._is_checked:
-            canvas.glyph(box, check_glyph(sizes), colors.text if self.isEnabled() else colors.shadow)
+            canvas.glyph(box, CHECK, colors.text if self.isEnabled() else colors.shadow)

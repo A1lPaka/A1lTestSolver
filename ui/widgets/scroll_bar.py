@@ -6,7 +6,7 @@ from PySide6.QtGui import QMouseEvent
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
-from ui.pictures import Rows, arrow_down_glyph, arrow_up_glyph
+from ui.pictures import ARROW_DOWN, ARROW_UP, Rows
 from ui.pixel_widget import PixelWidget
 
 FIRST_REPEAT_MS = 300
@@ -68,8 +68,8 @@ class ScrollBar(PixelWidget):
         colors = self.theme.colors
         canvas.checkered(self.cells, colors.face, colors.white)
         up, _, down = self._parts()
-        self._draw_arrow(canvas, up, arrow_up_glyph(self.theme.sizes), self._held is Part.UP)
-        self._draw_arrow(canvas, down, arrow_down_glyph(self.theme.sizes), self._held is Part.DOWN)
+        self._draw_arrow(canvas, up, ARROW_UP, self._held is Part.UP)
+        self._draw_arrow(canvas, down, ARROW_DOWN, self._held is Part.DOWN)
         if self.is_needed:
             thumb = self._thumb()
             canvas.fill(thumb, colors.face)

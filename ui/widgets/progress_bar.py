@@ -23,7 +23,7 @@ class ProgressBar(PixelWidget):
         self.update()
 
     def preferred_size(self) -> Size:
-        return Size(self.theme.scaled(100), self.theme.sizes.progress_height)
+        return Size(100, self.theme.sizes.progress_height)
 
     def draw(self, canvas: Canvas) -> None:
         sizes = self.theme.sizes
