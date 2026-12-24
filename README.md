@@ -11,6 +11,6 @@
 
 ## Авторы
 
-- [A1lPaka](https://github.com/A1lPaka): дизайн приложения и продуктовый дизайн — как геймдизайнер, только для программ.
+- [A1lPaka](https://github.com/A1lPaka): дизайн приложения и продуктовый дизайн.
 - [FirtstSecondLast](https://github.com/FirtstSecondLast): автор идеи и тестер.
 - [Claude](https://claude.com/claude-code): код.
