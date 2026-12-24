@@ -35,6 +35,12 @@ def window(application):
     window.close()
 
 
+def open_fully(window):
+    """Открывает окно и ждёт, пока оно вырастет."""
+    window.bring_to_front()
+    assert wait_for(lambda: window.height() == window.maximumHeight())
+
+
 def shown(widget, width=100, height=60):
     widget.place(Area(10, 30, width, height))
     widget.show()
@@ -258,12 +264,13 @@ def corner_gap(window):
 def test_windows_open_above_tray(application):
     """Даже если прошлое окно почему-то стояло в стороне."""
     showcase = Showcase(Win98Theme(zoom=PIXEL))
-    showcase.start.bring_to_front()
+    open_fully(showcase.start)
     gap = 5 * PIXEL
     assert corner_gap(showcase.start) == (gap, gap)
     showcase.start.move(0, 0)
     click(showcase.start.findChild(Win98Button), 5, 5)
     assert showcase.parts.isVisible() and not showcase.start.isVisible()
+    assert wait_for(lambda: showcase.parts.height() == showcase.parts.maximumHeight())
     assert corner_gap(showcase.parts) == (gap, gap)
     showcase.parts.close()
 
@@ -274,7 +281,7 @@ def test_close_hides_and_window_returns_to_corner(window):
     assert len(title.findChildren(TitleButton)) == 1
     QTest.mouseClick(title.findChild(TitleButton), LEFT)
     assert wait_for(lambda: not window.isVisible())
-    window.bring_to_front()
+    open_fully(window)
     assert window.isVisible() and corner_gap(window) == (5 * PIXEL, 5 * PIXEL)
 
 
@@ -310,7 +317,7 @@ def test_text_box_wraps_everything(window):
 def pair(application):
     """Начальное окно и то, что открывается после него."""
     showcase = Showcase(Win98Theme(zoom=PIXEL))
-    showcase.start.bring_to_front()
+    open_fully(showcase.start)
     yield showcase.start, showcase.parts
     showcase.start.close()
     showcase.parts.close()
@@ -337,7 +344,7 @@ def test_window_hidden_while_growing_opens_whole(pair):
     big.open_instead_of(small)
     QTest.qWait(40)
     big.close()
-    big.bring_to_front()
+    open_fully(big)
     assert big.height() == full
 
 
@@ -348,7 +355,7 @@ def press_cross(window):
 @pytest.mark.parametrize("number", [0, 1])
 def test_cross_flattens_window(pair, number):
     window = pair[number]
-    window.bring_to_front()
+    open_fully(window)
     place, heights = window.geometry(), []
     press_cross(window)
     while window.isVisible() and len(heights) < 200:
@@ -356,17 +363,17 @@ def test_cross_flattens_window(pair, number):
         assert window.geometry().bottom() == place.bottom()
         QTest.qWait(10)
     assert heights == sorted(heights, reverse=True) and len(set(heights)) > 3
-    window.bring_to_front()
+    open_fully(window)
     assert window.geometry() == place
 
 
 def test_window_returns_while_flattening(pair):
     window = pair[1]
-    window.bring_to_front()
+    open_fully(window)
     place = window.geometry()
     press_cross(window)
     QTest.qWait(40)
-    window.bring_to_front()    # щёлкнули по значку в трее
+    open_fully(window)    # щёлкнули по значку в трее
     QTest.qWait(300)
     assert window.isVisible() and window.geometry() == place
 
@@ -377,5 +384,19 @@ def test_cross_while_growing(pair):
     QTest.qWait(30)
     press_cross(big)
     assert wait_for(lambda: not big.isVisible())
-    big.bring_to_front()
+    open_fully(big)
     assert big.minimumHeight() == big.height() == big.preferred_size().height * PIXEL
+
+
+def test_window_grows_from_tray(pair):
+    window = pair[1]
+    window.bring_to_front()
+    heights, bottom = [window.height()], window.geometry().bottom()
+    assert heights[0] < 20
+    while window.height() < window.maximumHeight() and len(heights) < 200:
+        QTest.qWait(10)
+        heights.append(window.height())
+        assert window.geometry().bottom() == bottom
+    assert heights == sorted(heights) and len(set(heights)) > 3
+    window.bring_to_front()    # уже открыто: второй раз не растёт
+    assert window.height() == heights[-1] == window.preferred_size().height * PIXEL

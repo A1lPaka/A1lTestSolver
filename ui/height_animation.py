@@ -1,4 +1,4 @@
-"""Анимация высоты: окно вырастает из прежнего или сплющивается в трей."""
+"""Анимация высоты: окно вырастает из трея или из прежнего окна и сжимается обратно в трей."""
 from PySide6.QtCore import QEasingCurve, QRect, QVariantAnimation
 from PySide6.QtWidgets import QWidget
 

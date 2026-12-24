@@ -64,9 +64,30 @@ class Win98Window(PixelWidget):
     # --- показать ---
 
     def bring_to_front(self) -> None:
-        """Показывает окно над треем и поверх других, даже если оно спрятано."""
+        """Показывает окно над треем и поверх других. Из трея оно вырастает, а открытое просто выходит вперёд."""
+        if not self.isVisible():
+            self._appear(FLAT_HEIGHT)
+        elif self._is_collapsing:    # передумали: щёлкнули по значку, пока окно сжималось
+            self._appear(self.height())
+        else:
+            self._show_above_tray()
+
+    def open_instead_of(self, other: "Win98Window") -> None:
+        """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх из прежнего."""
+        self._appear(other.height() if other.isVisible() else FLAT_HEIGHT)
+        other.close()    # сначала открыть новое: если закрыть единственное окно, витрина завершится
+
+    def _appear(self, start: int) -> None:
+        """Открывает окно высотой start и растит до полной. Если полная меньше, расти некуда: сразу целое."""
         self._make_whole()
+        if start < self.height():
+            self.setMinimumHeight(start)
+            self.resize(self.width(), start)    # открыться сразу маленьким, иначе окно мигнёт во весь рост
         self._show_above_tray()
+        full = self.maximumHeight()    # после показа: размер мог подстроиться под монитор
+        if start < full:
+            self.setMinimumHeight(start)
+            self._animation.play(start, full)
 
     def _show_above_tray(self) -> None:
         self._move_above_tray()
@@ -74,19 +95,6 @@ class Win98Window(PixelWidget):
         self._move_above_tray()    # при показе размер мог подстроиться под монитор
         self.raise_()
         self.activateWindow()
-
-    def open_instead_of(self, other: "Win98Window") -> None:
-        """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх."""
-        self._make_whole()
-        start, end = other.height(), self.height()
-        is_growing = other.isVisible() and start < end
-        if is_growing:
-            self.setMinimumHeight(start)
-            self.resize(self.width(), start)    # открыться сразу маленьким, иначе окно мигнёт во весь рост
-        self._show_above_tray()    # сначала открыть: если закрыть единственное окно, витрина завершится
-        if is_growing:
-            self._animation.play(start, end)
-        other.close()
 
     def collapse(self) -> None:
         """Та же анимация, что при появлении, только обратно: верх опускается к трею, и окно прячется."""
