@@ -9,7 +9,7 @@ from ui.widgets.button import TitleButton
 
 
 class TitleBar(PixelWidget):
-    """Название и «крестик». Что делать по нажатию, решает окно. Цвет один: без фокуса окно прячется в трей."""
+    """Название и «крестик». Что делать по нажатию, решает окно. Цвет один, есть у окна фокус или нет."""
     close_clicked = Signal()
 
     def __init__(self, parent: PixelWidget, text: str) -> None:

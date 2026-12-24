@@ -1,5 +1,5 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QHideEvent, QShowEvent
 from PySide6.QtWidgets import QApplication
 
@@ -11,13 +11,11 @@ from ui.screen_fit import fit_to_screen
 from ui.theme import Win98Theme
 from ui.widgets.title_bar import TitleBar
 
-FOCUS_CHECK_MS = 50
 FLAT_HEIGHT = 1    # до какой высоты сплющивается окно, в пикселях
 
 
 class Win98Window(PixelWidget):
     """Пустое окно. Наследник говорит, сколько места нужно (content_height), и расставляет детали (arrange_content)."""
-    focus_lost = Signal()    # человек перешёл в другое окно
 
     def __init__(self, theme: Win98Theme, title: str) -> None:
         super().__init__(None, theme)
@@ -156,18 +154,3 @@ class Win98Window(PixelWidget):
         """Размер здесь не вернуть: Qt потом откроет окно не на том месте. Его возвращает следующее открытие."""
         super().hideEvent(event)
         self._stop_animation()
-
-    def changeEvent(self, event: QEvent) -> None:
-        """Фокус ушёл из окна: возможно, пора прятаться."""
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
-            QTimer.singleShot(FOCUS_CHECK_MS, self, self._check_focus)
-
-    def _check_focus(self) -> None:
-        """Проверяет чуть позже: фокус мог сразу вернуться. Открыто наше же меню — ждём, пока закроется."""
-        if not self.isVisible() or self.isActiveWindow():
-            return
-        if QApplication.activePopupWidget() is not None:
-            QTimer.singleShot(FOCUS_CHECK_MS, self, self._check_focus)
-        else:
-            self.focus_lost.emit()

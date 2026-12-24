@@ -228,7 +228,6 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `RunThread` | один тест в своём потоке: выбор из окна отдаёт агенту, события агента — окну | `run_thread.py` |
 | `RunScreens` | окна одного теста: что показать по каждому событию | `run_screens.py` |
 | `Background` | мелкие дела вне потока окна: сохранить настройки, открыть Chrome | `background.py` |
-| `AutoHide` | прячет окно в трей, когда оно теряет фокус | `auto_hide.py` |
 | `Watcher` | в своём потоке смотрит, что изменилось, и сообщает окну | `watcher.py` |
 | `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно | `browser_tabs.py` |
 | `ChoiceFile`, `SavedChoice` | модель и образ, которые помнятся между запусками | `saved_choice.py` |

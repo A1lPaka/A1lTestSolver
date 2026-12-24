@@ -137,33 +137,15 @@ def go_to(other):
     QTest.qWait(200)
 
 
-def test_window_hides_without_focus(program, elsewhere):
-    program.show_tabs(TABS)
-    QTest.qWaitForWindowActive(program._settings)
-    go_to(elsewhere)
-    assert not program._settings.isVisible()
-    program._tray.open_clicked.emit()    # этот щелчок и отнял фокус: окно закрывали
-    assert not program._settings.isVisible()
-    QTest.qWait(400)
-    program._tray.open_clicked.emit()
-    assert program._settings.isVisible()
-
-
-def test_window_waits_for_opening_browser(program, elsewhere):
-    """Фокус забрал сам Chrome: окно остаётся, потом получает фокус обратно."""
-    program._auto_hide._resume_timer.setInterval(300)
+def test_window_stays_without_focus(program, elsewhere):
+    """Щёлкнули мимо или фокус забрал Chrome: в трей окно прячет только «крестик»."""
     program.show_tabs(None)
     QTest.qWaitForWindowActive(program._start)
-    QTest.mouseClick(start_button(program._start), LEFT)
     go_to(elsewhere)
     assert program._start.isVisible()
     program.show_tabs(TABS)
     go_to(elsewhere)
     assert program._settings.isVisible()
-    QTest.qWait(300)
-    assert program._settings.isActiveWindow()
-    go_to(elsewhere)
-    assert not program._settings.isVisible()
 
 
 # --- память о выборе ---
@@ -347,15 +329,10 @@ def test_quit_waits_for_test(running):
     assert quits == [1]
 
 
-def test_progress_hides_only_after_chrome_took_focus(running, elsewhere):
-    running._auto_hide._resume_timer.setInterval(100)
-    progress = running._screens.progress
-    go_to(elsewhere)
-    assert progress.isVisible()
+def test_progress_stays_without_focus(running, elsewhere):
     FakeRun.last.happened.emit(StageStarted(Stage.SOLVING))
-    QTest.qWait(200)
     go_to(elsewhere)
-    assert not progress.isVisible()
+    assert running._screens.progress.isVisible()
 
 
 # --- наблюдатель ---
