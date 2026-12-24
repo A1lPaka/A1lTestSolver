@@ -9,6 +9,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from qt_wait import wait_for
 from ui.area import Area
 from ui.screen_fit import fit_to_text
 from ui.showcase import Showcase, ShowcaseWindow
@@ -272,7 +273,7 @@ def test_close_hides_and_window_returns_to_corner(window):
     title = window.findChild(TitleBar)
     assert len(title.findChildren(TitleButton)) == 1
     QTest.mouseClick(title.findChild(TitleButton), LEFT)
-    assert not window.isVisible()
+    assert wait_for(lambda: not window.isVisible())
     window.bring_to_front()
     assert window.isVisible() and corner_gap(window) == (5 * PIXEL, 5 * PIXEL)
 
@@ -338,3 +339,43 @@ def test_window_hidden_while_growing_opens_whole(pair):
     big.close()
     big.bring_to_front()
     assert big.height() == full
+
+
+def press_cross(window):
+    QTest.mouseClick(window.findChild(TitleButton), LEFT)
+
+
+@pytest.mark.parametrize("number", [0, 1])
+def test_cross_flattens_window(pair, number):
+    window = pair[number]
+    window.bring_to_front()
+    place, heights = window.geometry(), []
+    press_cross(window)
+    while window.isVisible() and len(heights) < 200:
+        heights.append(window.height())
+        assert window.geometry().bottom() == place.bottom()
+        QTest.qWait(10)
+    assert heights == sorted(heights, reverse=True) and len(set(heights)) > 3
+    window.bring_to_front()
+    assert window.geometry() == place
+
+
+def test_window_returns_while_flattening(pair):
+    window = pair[1]
+    window.bring_to_front()
+    place = window.geometry()
+    press_cross(window)
+    QTest.qWait(40)
+    window.bring_to_front()    # щёлкнули по значку в трее
+    QTest.qWait(300)
+    assert window.isVisible() and window.geometry() == place
+
+
+def test_cross_while_growing(pair):
+    small, big = pair
+    big.open_instead_of(small)
+    QTest.qWait(30)
+    press_cross(big)
+    assert wait_for(lambda: not big.isVisible())
+    big.bring_to_front()
+    assert big.minimumHeight() == big.height() == big.preferred_size().height * PIXEL

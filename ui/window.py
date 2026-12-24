@@ -5,13 +5,14 @@ from PySide6.QtWidgets import QApplication
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
-from ui.growth import WindowGrowth
+from ui.height_animation import HeightAnimation
 from ui.pixel_widget import PixelWidget
 from ui.screen_fit import fit_to_screen
 from ui.theme import Win98Theme
 from ui.widgets.title_bar import TitleBar
 
 FOCUS_CHECK_MS = 50
+FLAT_HEIGHT = 1    # до какой высоты сплющивается окно, в пикселях
 
 
 class Win98Window(PixelWidget):
@@ -24,10 +25,11 @@ class Win98Window(PixelWidget):
                             | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle(title)
         self._zoomed_for = self.screen()    # под какой монитор подобран размер
-        self._growth = WindowGrowth(self)
-        self._growth.finished.connect(self._finish_growth)
+        self._animation = HeightAnimation(self)
+        self._animation.finished.connect(self._on_animation_end)
+        self._is_collapsing = False
         self._title_bar = TitleBar(self, title)
-        self._title_bar.close_clicked.connect(self.close)
+        self._title_bar.close_clicked.connect(self.collapse)
 
     # --- что пишут наследники ---
 
@@ -63,6 +65,10 @@ class Win98Window(PixelWidget):
 
     def bring_to_front(self) -> None:
         """Показывает окно над треем и поверх других, даже если оно спрятано."""
+        self._make_whole()
+        self._show_above_tray()
+
+    def _show_above_tray(self) -> None:
         self._move_above_tray()
         self.showNormal()
         self._move_above_tray()    # при показе размер мог подстроиться под монитор
@@ -71,19 +77,39 @@ class Win98Window(PixelWidget):
 
     def open_instead_of(self, other: "Win98Window") -> None:
         """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх."""
+        self._make_whole()
         start, end = other.height(), self.height()
         is_growing = other.isVisible() and start < end
         if is_growing:
             self.setMinimumHeight(start)
             self.resize(self.width(), start)    # открыться сразу маленьким, иначе окно мигнёт во весь рост
-        self.bring_to_front()    # сначала открыть: если закрыть единственное окно, витрина завершится
+        self._show_above_tray()    # сначала открыть: если закрыть единственное окно, витрина завершится
         if is_growing:
-            self._growth.grow(start, end)
+            self._animation.play(start, end)
         other.close()
 
-    def _finish_growth(self) -> None:
+    def collapse(self) -> None:
+        """Та же анимация, что при появлении, только обратно: верх опускается к трею, и окно прячется."""
+        if not self._is_collapsing:
+            self._is_collapsing = True
+            self.setMinimumHeight(FLAT_HEIGHT)
+            self._animation.play(self.height(), FLAT_HEIGHT)
+
+    def _on_animation_end(self) -> None:
+        if self._is_collapsing:
+            self.close()
+        else:
+            self._make_whole()
+            self._move_above_tray()
+
+    def _make_whole(self) -> None:
+        """Останавливает анимацию и возвращает окну полный размер."""
+        self._stop_animation()
         self.fit_to_content()
-        self._move_above_tray()
+
+    def _stop_animation(self) -> None:
+        self._animation.stop()
+        self._is_collapsing = False
 
     def _move_above_tray(self) -> None:
         """Правый нижний угол главного монитора, где часы. Место панели задач Windows уже вычла."""
@@ -102,7 +128,7 @@ class Win98Window(PixelWidget):
 
     def arrange(self, area: Area) -> None:
         sizes = self.theme.sizes
-        # Пока окно растёт, детали уже стоят на своих местах, а не сплющены: окно их только открывает.
+        # Пока высота меняется, детали стоят на своих местах: окно их только открывает или закрывает.
         area = Area(area.x, area.y, area.width, max(area.height, self.preferred_size().height))
         edge = sizes.border + sizes.window_padding
         self._title_bar.place(area.shrink(edge).cut_top(sizes.title_height))
@@ -119,11 +145,9 @@ class Win98Window(PixelWidget):
         self._fit_to_screen()
 
     def hideEvent(self, event: QHideEvent) -> None:
-        """Спрятали, пока окно росло: в следующий раз оно откроется уже целым."""
+        """Размер здесь не вернуть: Qt потом откроет окно не на том месте. Его возвращает следующее открытие."""
         super().hideEvent(event)
-        if self._growth.is_running:
-            self._growth.stop()
-            self._finish_growth()
+        self._stop_animation()
 
     def changeEvent(self, event: QEvent) -> None:
         """Фокус ушёл из окна: возможно, пора прятаться."""

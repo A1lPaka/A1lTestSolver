@@ -1,25 +1,27 @@
-"""Анимация: новое окно вырастает из прежнего."""
+"""Анимация высоты: окно вырастает из прежнего или сплющивается в трей."""
 from PySide6.QtCore import QEasingCurve, QRect, QVariantAnimation
 from PySide6.QtWidgets import QWidget
 
 DURATION_MS = 150
 
 
-class WindowGrowth(QVariantAnimation):
-    """Растит окно вверх: низ стоит на месте, меняется только высота. Когда закончит, придёт сигнал finished."""
+class HeightAnimation(QVariantAnimation):
+    """Меняет высоту окна, низ стоит на месте. Когда закончит сама, придёт сигнал finished, а после stop() — нет."""
 
     def __init__(self, window: QWidget) -> None:
         super().__init__()
         self._window = window
         self.setDuration(DURATION_MS)
-        self.setEasingCurve(QEasingCurve.Type.OutCubic)    # быстро начинает и мягко останавливается
 
     @property
     def is_running(self) -> bool:
         return self.state() is QVariantAnimation.State.Running
 
-    def grow(self, start: int, end: int) -> None:
+    def play(self, start: int, end: int) -> None:
         """Высоты в пикселях экрана."""
+        self.stop()    # крестик могли нажать, пока окно ещё росло
+        # Растёт быстро и мягко останавливается, а уменьшается ровно наоборот, как запись задом наперёд.
+        self.setEasingCurve(QEasingCurve.Type.OutCubic if end > start else QEasingCurve.Type.InCubic)
         self.setStartValue(start)
         self.setEndValue(end)
         self.start()
