@@ -9,6 +9,7 @@
 
 Деление начато с версии agent.py от 2026-12-22, SHA-256 `ddd61938efa119a08f3e88e56a115e82b4f29c3cf8b0fc36b57862da738892a5`.
 
-## Автор
+## Авторы
 
-[A1lPaka](https://github.com/A1lPaka): идея, дизайн и иконки. Код пишется вместе с Claude Code.
+- [A1lPaka](https://github.com/A1lPaka): идея, дизайн и иконки. Код пишется вместе с Claude Code.
+- [FirtstSecondLast](https://github.com/FirtstSecondLast): автор идеи и тестер.
