@@ -1,10 +1,11 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QHideEvent, QShowEvent
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
+from ui.growth import WindowGrowth
 from ui.pixel_widget import PixelWidget
 from ui.screen_fit import fit_to_screen
 from ui.theme import Win98Theme
@@ -23,6 +24,8 @@ class Win98Window(PixelWidget):
                             | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle(title)
         self._zoomed_for = self.screen()    # под какой монитор подобран размер
+        self._growth = WindowGrowth(self)
+        self._growth.finished.connect(self._finish_growth)
         self._title_bar = TitleBar(self, title)
         self._title_bar.close_clicked.connect(self.close)
 
@@ -67,9 +70,20 @@ class Win98Window(PixelWidget):
         self.activateWindow()
 
     def open_instead_of(self, other: "Win98Window") -> None:
-        """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх. Плавности пока нет."""
+        """Сменяет другое окно. Низ у всех окон на одном месте, поэтому новое вырастает вверх."""
+        start, end = other.height(), self.height()
+        is_growing = other.isVisible() and start < end
+        if is_growing:
+            self.setMinimumHeight(start)
+            self.resize(self.width(), start)    # открыться сразу маленьким, иначе окно мигнёт во весь рост
         self.bring_to_front()    # сначала открыть: если закрыть единственное окно, витрина завершится
+        if is_growing:
+            self._growth.grow(start, end)
         other.close()
+
+    def _finish_growth(self) -> None:
+        self.fit_to_content()
+        self._move_above_tray()
 
     def _move_above_tray(self) -> None:
         """Правый нижний угол главного монитора, где часы. Место панели задач Windows уже вычла."""
@@ -88,6 +102,8 @@ class Win98Window(PixelWidget):
 
     def arrange(self, area: Area) -> None:
         sizes = self.theme.sizes
+        # Пока окно растёт, детали уже стоят на своих местах, а не сплющены: окно их только открывает.
+        area = Area(area.x, area.y, area.width, max(area.height, self.preferred_size().height))
         edge = sizes.border + sizes.window_padding
         self._title_bar.place(area.shrink(edge).cut_top(sizes.title_height))
         inside = area.shrink(sizes.border)
@@ -101,6 +117,13 @@ class Win98Window(PixelWidget):
         """Окно могли открыть не на том мониторе, для которого оно создано."""
         super().showEvent(event)
         self._fit_to_screen()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Спрятали, пока окно росло: в следующий раз оно откроется уже целым."""
+        super().hideEvent(event)
+        if self._growth.is_running:
+            self._growth.stop()
+            self._finish_growth()
 
     def changeEvent(self, event: QEvent) -> None:
         """Окно стало активным или наоборот: заголовок меняет цвет."""

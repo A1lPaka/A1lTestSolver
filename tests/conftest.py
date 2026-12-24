@@ -1,5 +1,7 @@
 """Общее для всех проверок: загрузка старого агента и запрет на настоящую модель."""
+import gc
 import importlib.util
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -23,3 +25,16 @@ def original() -> ModuleType:
 @pytest.fixture(autouse=True)
 def no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ollama, "AsyncClient", FakeOllama)
+
+
+@pytest.fixture(autouse=True)
+def windows_are_removed_between_tests(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Проверки создают и выбрасывают десятки окон. Python мог убрать их посреди создания нового окна или из чужого
+    потока, и процесс изредка падал. Поэтому убираем сами, когда проверка закончилась."""
+    if "application" not in request.fixturenames:
+        yield
+        return
+    gc.disable()
+    yield
+    gc.collect()
+    gc.enable()

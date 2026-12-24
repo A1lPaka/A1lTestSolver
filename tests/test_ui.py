@@ -301,3 +301,40 @@ def test_text_box_wraps_everything(window):
     assert box._scroll.position == 1
     box.set_text("Коротко")
     assert box._items == ["Коротко"] and box._scroll.position == 0
+
+
+# --- окно вырастает из прежнего ---
+
+@pytest.fixture
+def pair(application):
+    """Начальное окно и то, что открывается после него."""
+    showcase = Showcase(Win98Theme(zoom=PIXEL))
+    showcase.start.bring_to_front()
+    yield showcase.start, showcase.parts
+    showcase.start.close()
+    showcase.parts.close()
+
+
+def test_window_grows_from_previous(pair):
+    small, big = pair
+    bottom, full = small.geometry().bottom(), big.height()
+    big.open_instead_of(small)
+    assert big.height() == small.height() and not small.isVisible()
+    heights = []
+    while big.height() < full and len(heights) < 200:
+        QTest.qWait(10)
+        heights.append(big.height())
+        assert big.geometry().bottom() == bottom
+    assert heights == sorted(heights) and len(set(heights)) > 3
+    QTest.qWait(50)
+    assert big.minimumHeight() == big.maximumHeight() == full
+
+
+def test_window_hidden_while_growing_opens_whole(pair):
+    small, big = pair
+    full = big.height()
+    big.open_instead_of(small)
+    QTest.qWait(40)
+    big.close()
+    big.bring_to_front()
+    assert big.height() == full
