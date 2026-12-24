@@ -24,9 +24,6 @@ class Win98Colors:
     title_start: str = "#000080"
     title_end: str = "#1084d0"
     title_text: str = "#ffffff"
-    idle_title_start: str = "#757575"   # заголовок, когда активно другое окно
-    idle_title_end: str = "#b8b8b8"
-    idle_title_text: str = "#dadada"
 
 
 @dataclass(frozen=True)

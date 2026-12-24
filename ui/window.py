@@ -126,12 +126,10 @@ class Win98Window(PixelWidget):
             self._finish_growth()
 
     def changeEvent(self, event: QEvent) -> None:
-        """Окно стало активным или наоборот: заголовок меняет цвет."""
+        """Фокус ушёл из окна: возможно, пора прятаться."""
         super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange:
-            self._title_bar.update()
-            if not self.isActiveWindow():
-                QTimer.singleShot(FOCUS_CHECK_MS, self, self._check_focus)
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            QTimer.singleShot(FOCUS_CHECK_MS, self, self._check_focus)
 
     def _check_focus(self) -> None:
         """Проверяет чуть позже: фокус мог сразу вернуться. Открыто наше же меню — ждём, пока закроется."""

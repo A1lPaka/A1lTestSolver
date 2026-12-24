@@ -9,7 +9,7 @@ from ui.widgets.button import TitleButton
 
 
 class TitleBar(PixelWidget):
-    """Название и «крестик». Что делать по нажатию, решает окно."""
+    """Название и «крестик». Что делать по нажатию, решает окно. Цвет один: без фокуса окно прячется в трей."""
     close_clicked = Signal()
 
     def __init__(self, parent: PixelWidget, text: str) -> None:
@@ -29,11 +29,7 @@ class TitleBar(PixelWidget):
     def draw(self, canvas: Canvas) -> None:
         colors = self.theme.colors
         area = self.cells
-        is_active = self.isActiveWindow()
-        if is_active:
-            canvas.gradient(area, colors.title_start, colors.title_end)
-        else:
-            canvas.gradient(area, colors.idle_title_start, colors.idle_title_end)
+        canvas.gradient(area, colors.title_start, colors.title_end)
         area.cut_right(self._close.preferred_size().width + self.theme.sizes.title_padding)
         area.cut_left(self.theme.sizes.title_indent)
-        canvas.title(area, self._text, colors.title_text if is_active else colors.idle_title_text)
+        canvas.title(area, self._text, colors.title_text)

@@ -2,7 +2,7 @@
 from PySide6.QtCore import QEasingCurve, QRect, QVariantAnimation
 from PySide6.QtWidgets import QWidget
 
-DURATION_MS = 220
+DURATION_MS = 150
 
 
 class WindowGrowth(QVariantAnimation):
