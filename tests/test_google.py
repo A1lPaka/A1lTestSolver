@@ -1,5 +1,6 @@
 """Решатель «Google ИИ-поиск»: Google подставной, страницы теста настоящие (tests/pages), в скрытом браузере."""
 import asyncio
+import io
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 from playwright.async_api import Page, async_playwright
 
 from page_player import PagePlayer
@@ -16,12 +18,13 @@ from solver.google.exact_answer import ExactAnswer
 from solver.google.forms import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
+from solver.privacy import PrivacyFilter
 from solver.questions import Question, QuestionRules
 from solver.run.settings import Settings
 from solver.run.preparation import TestPreparation
 from solver.session import TestSubject
 from solver.sources import ReferenceLibrary
-from solver.sources.ai_mode_page import AiPageState
+from solver.sources.ai_mode_page import AiModePage, AiPageState
 
 PAGES = Path(__file__).resolve().parent / "pages"
 FINAL_BUTTON = re.compile(r"клик: .*(сдать|завершить|закончить|готово|проверить ответы)", re.I)
@@ -82,7 +85,8 @@ def test_text_and_slider() -> None:
 def prompt_maker(settings: Settings = Settings(), notes: str = "", **subject: Any) -> GooglePrompt:
     library, rules = ReferenceLibrary(settings), QuestionRules()
     library.add("конспект", notes)
-    return GooglePrompt(settings, TestSubject(**subject), library, rules)
+    return GooglePrompt(settings, TestSubject(**subject), library, rules,
+                        PrivacyFilter([settings.registration_name, settings.registration_school]))
 
 
 def test_prompt_has_no_private_data() -> None:
@@ -141,9 +145,11 @@ class FakeGoogle:
         self._answers = answers
         self._first = list(first_replies)   # что ответить на первые запросы вместо верного
         self.prompts: list[str] = []
+        self.shots: list[bytes | None] = []
 
-    async def ask(self, browser: Any, prompt: str) -> AiPageState:
+    async def ask(self, browser: Any, prompt: str, jpeg: bytes | None = None) -> AiPageState:
         self.prompts.append(prompt)
+        self.shots.append(jpeg)
         reply = self._first.pop(0) if self._first else self._reply(prompt)
         return reply if isinstance(reply, AiPageState) else AiPageState(reply, True)
 
@@ -161,18 +167,20 @@ class FakeGoogle:
             return "ОТВЕТ:\n" + " | ".join(self._for_place(place) for place in places) + "\nХотите, объясню?"
         wanted = next(answers for words, answers in self._answers.items() if words in prompt.split("\n")[0])
         numbers = {text: number for number, text in re.findall(r"^(\d+)\) (.*)$", prompt, re.M)}
+        if "написаны красным" in prompt:
+            return "ОТВЕТ: " + ", ".join(wanted)
         if "Варианты:" in prompt:
             return "ОТВЕТ: " + ", ".join(numbers[text] for text in wanted) + "\nХотите, объясню?"
         return "ОТВЕТ:\n" + " | ".join(wanted) + "\nХотите, объясню?"
 
 
-async def solve(name: str, google: FakeGoogle, listen: Callable[[Page, Event], Any] = lambda page, event: None,
+async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Event], Any] = lambda page, event: None,
                 stop_at_human: bool = False, **settings: Any) -> SimpleNamespace:
     """Проходит страницу до конца. listen — человек: может вмешаться, получив событие.
     stop_at_human — человек не пришёл, и через секунду нажали «Стоп»."""
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=["--host-resolver-rules=MAP * ~NOTFOUND"])
-        play, page = await PagePlayer(browser, (PAGES / f"{name}.html").as_uri(), 0)._open()
+        play, page = await PagePlayer(browser, (name if isinstance(name, Path) else PAGES / f"{name}.html").as_uri(), 0)._open()
         events, tasks = [], []
 
         def tell(event: Event) -> None:
@@ -199,7 +207,7 @@ async def solve(name: str, google: FakeGoogle, listen: Callable[[Page, Event], A
         work.cancel()
         inputs = await page.evaluate("""() => [...document.querySelectorAll('input')].map(e =>
             /radio|checkbox/.test(e.type) ? (e.checked ? '+' + e.closest('label').innerText.trim() : '') : e.value).filter(Boolean)""")
-        found = SimpleNamespace(events=events, inputs=inputs, actions=play.actions, error=error, prompts=google.prompts,
+        found = SimpleNamespace(events=events, inputs=inputs, actions=play.actions, error=error, prompts=google.prompts, shots=google.shots,
                                 answers=[record.values for record in solver.answers])
         await browser.close()
         assert not [action for action in found.actions if FINAL_BUTTON.search(action)], "нажата кнопка сдачи теста"
@@ -309,3 +317,114 @@ def test_captcha_waits_for_human() -> None:
     state = asyncio.run(solver._chat.ask(None, "вопрос"))
     assert state.answer == "ОТВЕТ: 2" and page.opened == 1   # второго запроса после капчи нет
     assert [type(event) for event in events] == [HumanNeeded, HumanDone] and events[0].place is HumanPlace.GOOGLE
+
+
+# --- вопросы картинками ---
+def test_pictures_in_options() -> None:
+    """Отмеченный вариант на этой странице выглядит иначе: программа не должна спрашивать о вопросе второй раз."""
+    google = FakeGoogle({"y = |x|": ["3"], "Бельгии": ["4"], "куб": ["2"], "вольтметр": ["2"]})
+    done = asyncio.run(solve("10b_otvety_kartinki", google))
+    assert done.error is None and done.answers == [["Вариант В"], ["Вариант Г"], ["Вариант Б"], ["Вариант Б"]]
+    assert len(done.prompts) == 4 and all(done.shots)
+
+
+def test_everything_on_picture() -> None:
+    google = FakeGoogle({f"рисунке {n}": [letter] for n, letter in enumerate("БГАВ", 1)})
+    done = asyncio.run(solve("10d_vsyo_na_kartinke", google))
+    assert done.error is None and done.answers == [["Б"], ["Г"], ["А"], ["В"]] and all(done.shots)
+
+
+def test_picture_above_fields() -> None:
+    google = FakeGoogle({"графику": ["-3"], "сопротивление": ["6"], "длину": ["13"], "билетов": ["25"], "прибор": ["34"]})
+    done = asyncio.run(solve("10a_kartinka_vopros", google))
+    assert done.error is None and done.answers == [["-3"], ["6"], ["13"], ["25"], ["34"]] and all(done.shots)
+
+
+def test_question_text_is_picture() -> None:
+    """Третий вопрос — сортировка, такие пока отвечает человек."""
+    google = FakeGoogle({}, "ОТВЕТ: вырожденной", "ОТВЕТ: 3")
+    done = asyncio.run(solve("21a_kartinki_matritsy", google, stop_at_human=True))
+    assert done.answers == [["вырожденной"], ["93"]] and "на приложенной картинке" in done.prompts[0]
+
+
+PICTURE = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='{}'/></svg>"
+SITE = """<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">
+<div style="position:fixed;top:0;left:0;width:100%;height:150px;background:#f00">Иванов Иван</div>
+<div class="who">Студент: Иванов Иван, ИС-21, ivan@mail.test</div><div style="height:60px"></div><main id="quiz"></main><script>
+const colors = COLORS; let n = 0;
+function draw() {
+  document.getElementById('quiz').innerHTML = `<div class="question"><p>Какого цвета фигура на рисунке?</p>
+    <div>CAPTION<img width="300" height="200" src="${colors[n]}"></div>
+    <label><input type="radio" name="v">Зелёная</label><label><input type="radio" name="v">Синяя</label></div>
+    <button onclick="next()">${n < colors.length - 1 ? 'Далее' : 'Сдать тест'}</button>`;
+}
+function next() { if (n < colors.length - 1) { n++; draw(); } }
+draw();</script>"""
+
+
+def site(folder: Path, *colors: str, caption: str = "") -> Path:
+    page = folder / "site.html"
+    addresses = [PICTURE.format(color) if color else "нет_такой.png" for color in colors]
+    page.write_text(SITE.replace("COLORS", repr(addresses)).replace("CAPTION", caption), encoding="utf-8")
+    return page
+
+
+def test_shot_has_only_picture_and_same_text_is_not_same_question(tmp_path: Path) -> None:
+    done = asyncio.run(solve(site(tmp_path, "lime", "blue"), FakeGoogle({}, "ОТВЕТ: 1", "ОТВЕТ: 2")))
+    assert done.error is None and done.answers == [["Зелёная"], ["Синяя"]]
+    for jpeg, color in zip(done.shots, [(0, 255, 0), (0, 0, 255)], strict=True):
+        colors = Image.open(io.BytesIO(jpeg)).convert("RGB").resize((60, 40), Image.Resampling.NEAREST).getcolors()
+        seen = {max(((sum(abs(a - b) for a, b in zip(rgb, known)), known) for known in KNOWN), key=lambda pair: -pair[0])[1]
+                for count, rgb in colors if count > 20}
+        assert seen == {(255, 255, 255), color}   # красной шапки с именем на снимке нет
+    assert not re.search("Иванов|ИС-21|mail", "".join(done.prompts))
+
+
+KNOWN = [(255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)]
+
+
+@pytest.mark.parametrize("color, caption, reason", [
+    ("", "", "не загрузилась"),
+    ("lime", '<img width="300" height="200" src="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\'/>"><p>Петров Пётр</p>', "личные данные"),
+])
+def test_bad_shot_is_not_sent(tmp_path: Path, color: str, caption: str, reason: str) -> None:
+    done = asyncio.run(solve(site(tmp_path, color, caption=caption), FakeGoogle({}), stop_at_human=True))
+    needed = [event.text for event in done.events if isinstance(event, HumanNeeded)]
+    assert done.prompts == [] and done.answers == [] and reason in needed[0]
+
+
+GOOGLE = """<!DOCTYPE html><meta charset="utf-8"><textarea hidden></textarea><textarea id="box"></textarea>
+<button aria-haspopup="menu" aria-label="Добавьте файлы, инструменты и выберите модель" onclick="menu()">+</button>
+<button data-xid="input-plate-send-button" hidden disabled></button>
+<button data-xid="input-plate-send-button" id="send" hidden disabled onclick="send()">Отправить</button><script>
+let picture = '';
+function menu() {
+  const input = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/jpeg,image/png', hidden: true});
+  input.onchange = () => { document.getElementById('send').hidden = false;
+    setTimeout(() => { picture = input.files[0].type + input.files[0].size; document.getElementById('send').disabled = false; }, 400); };
+  document.body.append(input);
+}
+document.getElementById('box').oninput = () => { if (!document.querySelector('[type=file]')) { send_.hidden = send_.disabled = false; } };
+const send_ = document.getElementById('send');
+function send() {
+  document.body.insertAdjacentHTML('beforeend', '<div data-container-id="main-col"><p id="a"></p><p data-xid="Gd7Hsc">Подвал</p></div>');
+  document.getElementById('a').innerText = 'ОТВЕТ: ' + picture + '|' + document.getElementById('box').value.length;
+}
+</script>"""
+
+
+@pytest.mark.parametrize("jpeg, prompt, answer", [(b"1234567", "вопрос", "image/jpeg7|6"), (None, "ж" * 5000, "|5000")])
+def test_typing_into_google(jpeg: bytes | None, prompt: str, answer: str) -> None:
+    """Снимок и длинный вопрос вводятся на странице. «Отправить» — только когда картинка загрузилась."""
+    async def ask() -> AiPageState:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            page = await browser.new_page()
+            await page.route("**/*", lambda route: route.fulfill(body=GOOGLE, content_type="text/html"))
+            google = AiModePage(page)
+            await google.open(prompt, 5, jpeg)
+            state = await google.state()
+            await browser.close()
+            return state
+    state = asyncio.run(ask())
+    assert state.is_done and state.answer == "ОТВЕТ: " + answer

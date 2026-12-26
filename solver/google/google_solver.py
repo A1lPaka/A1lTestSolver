@@ -3,7 +3,8 @@ import logging
 
 from ..answers import WRITER_CLASSES, AnswerError, Mouse
 from ..events import AnswerGiven, HelpNeeded, Listener, QuestionShown
-from ..page import PageSnapshot, QuestionReader, QuestionWaiter, ResultReader, TestPage
+from ..page import PageSnapshot, QuestionWaiter, ResultReader, TestPage
+from ..privacy import PrivacyFilter
 from ..questions import Question, QuestionRules
 from ..run.preparation import TestPreparation
 from ..run.settings import Settings
@@ -20,6 +21,8 @@ from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
 from .human_help import HumanHelp
 from .missed_question import MissedQuestion
+from .question_camera import QuestionCamera
+from .steady_reader import SteadyReader
 
 _BY_HUMAN = "ответил человек"
 
@@ -32,7 +35,7 @@ class GoogleSolver(TestSolver):
         self._tell = tell
         self._tab = TestPage()
         self._book = AnswerBook()
-        self._reader = QuestionReader(self._tab)
+        self._reader = SteadyReader(self._tab)
         self._waiter = QuestionWaiter(self._tab, self._reader, self._book.is_answered, settings)
         mouse = Mouse(self._tab)
         self._writers = {question_type: writer for writer_class in WRITER_CLASSES
@@ -49,8 +52,9 @@ class GoogleSolver(TestSolver):
 
     async def connect(self, ws_url: str, test_tab: ChromeTab, preparation: TestPreparation) -> None:
         rules = QuestionRules()
-        prompt = GooglePrompt(self._settings, preparation.subject, preparation.library, rules)
-        self._adviser = GoogleAdviser(self._chat, prompt, rules)
+        privacy = PrivacyFilter([self._settings.registration_name, self._settings.registration_school])
+        prompt = GooglePrompt(self._settings, preparation.subject, preparation.library, rules, privacy)
+        self._adviser = GoogleAdviser(self._chat, prompt, QuestionCamera(privacy), rules)
         await self._tab.attach(ws_url, test_tab.id)
 
     async def run(self) -> None:
@@ -86,6 +90,7 @@ class GoogleSolver(TestSolver):
     async def _solve(self, question: Question, snapshot: PageSnapshot) -> None:
         self._tell(QuestionShown(question.site_number or str(len(self._book.answers) + 1), question.text))
         logging.info("❓ [%s] %s", question.type.value, short(question.text, 200))
+        self._reader.watch(question)
         advice = await self._adviser.advise(self._tab.browser, question)
         trouble = advice.trouble
         if not trouble:

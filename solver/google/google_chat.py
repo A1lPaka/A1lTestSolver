@@ -21,12 +21,12 @@ class GoogleChat:
         self._human = human
         self._tab = GoogleTab()
 
-    async def ask(self, browser: Browser, prompt: str) -> AiPageState:
+    async def ask(self, browser: Browser, prompt: str, jpeg: bytes | None = None) -> AiPageState:
         """Ответ или причина, по которой его нет."""
-        logging.info("🌐 Запрос в Google:\n%s", prompt)
+        logging.info("🌐 Запрос в Google%s:\n%s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
         started = time.perf_counter()
         try:
-            state = await self._ask(AiModePage(await self._tab.get(browser)), prompt)
+            state = await self._ask(AiModePage(await self._tab.get(browser)), prompt, jpeg)
         except Exception as error:
             reason = str(error).splitlines()[0][:100] if str(error) else repr(error)
             state = AiPageState(trouble=f"не открылся ({reason})")
@@ -36,13 +36,13 @@ class GoogleChat:
     async def close(self) -> None:
         await self._tab.close()
 
-    async def _ask(self, page: AiModePage, prompt: str) -> AiPageState:
-        await page.open(prompt, self._wait)
+    async def _ask(self, page: AiModePage, prompt: str, jpeg: bytes | None) -> AiPageState:
+        await page.open(prompt, self._wait, jpeg)
         state = await self._wait_answer(page)
         while state.is_captcha:
             await self._human.pass_captcha(page)
-            if not page.is_asked:   # после капчи Google обычно сам возвращается к вопросу
-                await page.open(prompt, self._wait)
+            if not page.is_asked(jpeg is not None):   # после капчи Google обычно сам возвращается к вопросу
+                await page.open(prompt, self._wait, jpeg)
             state = await self._wait_answer(page)
         return state
 

@@ -8,28 +8,37 @@ from ..run.settings import Settings
 from ..session import TestSubject
 from ..sources import ReferenceLibrary
 from .forms import AnswerForm
+from .question_camera import Shot
 
 _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.*)$", re.I | re.M)
 _RETRY = "Прошлый ответ был не по форме или такого варианта нет. Ответь строго по форме."
+
+_DRAWN_OPTIONS = "Варианты ответа — на картинке, их номера от 1 до {count} написаны красным."
 
 
 class GooglePrompt:
     """Собирает запрос: вопрос, варианты под номерами, нужная форма. Личные данные вырезает."""
 
-    def __init__(self, settings: Settings, subject: TestSubject, library: ReferenceLibrary, rules: QuestionRules) -> None:
+    def __init__(self, settings: Settings, subject: TestSubject, library: ReferenceLibrary, rules: QuestionRules,
+                 privacy: PrivacyFilter) -> None:
         self._settings = settings
         self._subject = subject
         self._library = library   # конспекты
         self._passages = PassagePicker(library, rules)
         self._rules = rules
-        self._privacy = PrivacyFilter([settings.registration_name, settings.registration_school])
+        self._privacy = privacy
 
-    def build(self, question: Question, form: AnswerForm, is_retry: bool = False) -> str:
+    def build(self, question: Question, form: AnswerForm, shot: Shot | None = None, is_retry: bool = False) -> str:
         """Пустая строка — в вопросе нет текста."""
         text = without_site_number(question.text.lstrip("…")).strip()[-self._settings.google_question_chars:]
-        if not re.search(r"\w", text):
+        if question.picture.holds_question:
+            text = "он на приложенной картинке."
+        elif not re.search(r"\w", text):
             return ""
-        lines = [f"Вопрос теста: {text}", *form.parts(question), *self._context(question)]
+        elif shot:
+            text += " (картинка к вопросу приложена)"
+        options = [_DRAWN_OPTIONS.format(count=len(question.options))] if shot and shot.has_options else form.parts(question)
+        lines = [f"Вопрос теста: {text}", *options, *self._context(question)]
         if is_retry:
             lines.append(_RETRY)
         lines.append(f"Ответь одной строкой без пояснений: «ОТВЕТ: » и {form.instruction(question)}.")

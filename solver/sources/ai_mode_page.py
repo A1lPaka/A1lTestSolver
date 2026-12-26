@@ -13,6 +13,9 @@ _ADDRESS = "https://www.google.com/search?udm=50&hl=ru&q={q}"   # udm=50 — э�
 _EMPTY_ADDRESS = "https://www.google.com/search?udm=50&hl=ru"
 _MAX_ADDRESS = 6000   # знаков: слишком длинный адрес Google не принимает, такой вопрос печатаем в поле
 _QUESTION_BOX = "textarea:visible"
+# Поле для картинки появляется, только когда открыто меню «Добавьте файлы, инструменты и выберите модель»
+_FILES_MENU = 'button[aria-haspopup="menu"][aria-label*="файл" i]:visible'
+_PICTURE_INPUT = 'input[type=file][accept*="image"]'
 _SEND_BUTTON = '[data-xid="input-plate-send-button"]:visible:enabled'
 
 # main-col — столбец с ответом, Gd7Hsc — подвал «В ответах могут быть ошибки»: он появляется, когда ответ дописан.
@@ -62,23 +65,34 @@ class AiModePage:
     def __init__(self, page: Page) -> None:
         self._page = page
 
-    async def open(self, prompt: str, timeout: float) -> None:
+    async def open(self, prompt: str, timeout: float, jpeg: bytes | None = None) -> None:
+        """jpeg — снимок вопроса, если он с картинкой."""
         address = _ADDRESS.format(q=quote(prompt))
-        if len(address) <= _MAX_ADDRESS:
+        if jpeg is None and len(address) <= _MAX_ADDRESS:
             await self._page.goto(address, wait_until="commit", timeout=timeout * 1000)
             return
         await self._page.goto(_EMPTY_ADDRESS, wait_until="domcontentloaded", timeout=timeout * 1000)
-        if not (await self.state()).trouble:
-            await self._type(prompt, timeout)
+        if (await self.state()).trouble:
+            return
+        if jpeg is not None:
+            await self._attach(jpeg, timeout)
+        await self._type(prompt, timeout)
+
+    async def _attach(self, jpeg: bytes, timeout: float) -> None:
+        """Пока картинка загружается, «Отправить» на странице есть, но не нажимается."""
+        await self._page.locator(_FILES_MENU).first.click(timeout=timeout * 1000)
+        picture = {"name": "question.jpg", "mimeType": "image/jpeg", "buffer": jpeg}
+        await self._page.locator(_PICTURE_INPUT).first.set_input_files(picture, timeout=timeout * 1000)
+        await self._page.locator(_SEND_BUTTON).first.wait_for(timeout=timeout * 1000)
 
     async def _type(self, prompt: str, timeout: float) -> None:
         await self._page.locator(_QUESTION_BOX).first.fill(prompt, timeout=timeout * 1000)
         await self._page.locator(_SEND_BUTTON).first.click(timeout=timeout * 1000)
 
-    @property
-    def is_asked(self) -> bool:
-        """Вопрос уже задан: он стоит в адресе."""
-        return "q" in parse_qs(urlparse(self._page.url).query) and _CAPTCHA_PATH not in self._page.url
+    def is_asked(self, with_picture: bool = False) -> bool:
+        """Вопрос уже задан: он стоит в адресе. У вопроса со снимком там же стоит и метка снимка."""
+        asked = parse_qs(urlparse(self._page.url).query)
+        return "q" in asked and (not with_picture or "vsrid" in asked) and _CAPTCHA_PATH not in self._page.url
 
     async def state(self) -> AiPageState:
         address = urlparse(self._page.url)

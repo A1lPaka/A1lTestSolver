@@ -9,6 +9,7 @@ from .exact_answer import ExactAnswer
 from .forms import AnswerForm, form_for
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt, verdict
+from .question_camera import NoPicture, QuestionCamera, Shot
 
 
 @dataclass(frozen=True)
@@ -21,35 +22,43 @@ class Advice:
 class GoogleAdviser:
     """Один вопрос — один запрос. Ответ не по форме — переспрашивает один раз."""
 
-    def __init__(self, chat: GoogleChat, prompt: GooglePrompt, rules: QuestionRules) -> None:
+    def __init__(self, chat: GoogleChat, prompt: GooglePrompt, camera: QuestionCamera, rules: QuestionRules) -> None:
         self._chat = chat
         self._prompt = prompt
+        self._camera = camera
         self._rules = rules
         self._exact = ExactAnswer()
-        self._answers: dict[str, list[str]] = {}   # ключ вопроса → ответ, до конца теста
+        self._answers: dict[str, list[str]] = {}   # вопрос и его картинка → ответ, до конца теста
 
     async def advise(self, browser: Browser, question: Question) -> Advice:
-        if question.key in self._answers:
-            logging.info("🌐 Об этом вопросе уже спрашивал, беру прежний ответ.")
-            return Advice(self._answers[question.key])
         form = form_for(question)
         if self._rules.is_registration_form(question):
             return Advice(trouble="Это форма с личными данными, заполните её сами.")
-        if question.needs_picture:
-            return Advice(trouble="Вопрос с картинкой, такие Google пока не отправляю.")
-        prompt = self._prompt.build(question, form) if form else ""
-        if not prompt:
+        if form is None:
             return Advice(trouble="Вопрос такого вида пока не умею спрашивать у Google.")
-        return await self._ask(browser, question, form, prompt)
+        try:
+            shot = await self._camera.shoot(question)
+        except NoPicture as error:
+            return Advice(trouble=str(error))
+        memory_key = question.key + (shot.source if shot else "")
+        if memory_key in self._answers:
+            logging.info("🌐 Об этом вопросе уже спрашивал, беру прежний ответ.")
+            return Advice(self._answers[memory_key])
+        advice = await self._ask(browser, question, form, shot)
+        if advice.values:
+            self._answers[memory_key] = advice.values
+        return advice
 
-    async def _ask(self, browser: Browser, question: Question, form: AnswerForm, prompt: str) -> Advice:
-        for next_prompt in (prompt, self._prompt.build(question, form, is_retry=True)):
-            state = await self._chat.ask(browser, next_prompt)
+    async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
+        for is_retry in (False, True):
+            prompt = self._prompt.build(question, form, shot, is_retry)
+            if not prompt:
+                return Advice(trouble="В вопросе не нашлось текста.")
+            state = await self._chat.ask(browser, prompt, shot.jpeg if shot else None)
             if state.trouble:
                 return Advice(trouble=f"Google не ответил: {state.trouble}.")
             values = form.values(question, verdict(state.answer))
             if values:
-                self._answers[question.key] = self._exact.check(question, values)
-                return Advice(self._answers[question.key])
+                return Advice(self._exact.check(question, values))
             logging.info("🌐 Ответ не по форме или такого варианта нет.")
         return Advice(trouble="Google дважды ответил не по форме.")

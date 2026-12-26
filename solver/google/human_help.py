@@ -9,6 +9,7 @@ from ..questions import Question
 from ..run.settings import Settings
 from ..sources.ai_mode_page import AiModePage
 from ..text import _norm
+from .steady_reader import picture_mark
 
 _CHECK_EVERY = 1.0   # сек
 _CAPTCHA = "Google просит подтвердить, что вы не робот. Пройдите проверку, дальше программа продолжит сама."
@@ -89,7 +90,8 @@ class HumanHelp:
         """Тот же вопрос на странице: после ответа ключ может измениться, а текст и вид остаются."""
         text = _norm(question.text)
         return snapshot.find(question.key) or next(
-            (other for other in snapshot.questions if other.type is question.type and _norm(other.text) == text), None)
+            (other for other in snapshot.questions if other.type is question.type and _norm(other.text) == text
+             and picture_mark(other) == picture_mark(question)), None)
 
     async def _state(self, snapshot: PageSnapshot, question: Question) -> tuple:
         """Как сейчас отвечено: отметки, порядок карточек и всё введённое."""
