@@ -184,8 +184,9 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `QuestionCamera`, `Shot` | снимает только картинки вопроса и варианты; не вышло или видно имя — `NoPicture` | `question_camera.py` |
 | `PictureSheet` | складывает снятое на белый лист и нумерует варианты | `question_camera.py` |
 | `SteadyReader` | после ответа узнаёт тот же вопрос; одинаковый текст с другой картинкой — другой вопрос | `steady_reader.py` |
-| `GoogleChat` | открыть вопрос, дождаться ответа, на капче позвать человека | `google_chat.py` |
-| `GoogleTab` | одна фоновая вкладка на тест | `google_tab.py` |
+| `GoogleChat` | один чат на тест в окне инкогнито: послать конспект, спросить, дождаться ответа, на капче позвать человека | `google_chat.py` |
+| `WholeQuestion` | полный текст вопроса для Google: задание и места пропусков, без подписей сайта | `whole_question.py` |
+| `ForwardNavigator` | кнопки перехода, но «Вернуться» и «Назад» не нажимает | `forward_navigator.py` |
 | `HumanHelp` | зовёт человека и понимает, когда можно продолжать | `human_help.py` |
 | `MissedQuestion` | замечает вопрос, который чтение страницы пропустило | `missed_question.py` |
 | `ExactAnswer` | сверяет Google с точным расчётом матриц и систем | `exact_answer.py` |
