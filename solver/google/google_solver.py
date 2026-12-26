@@ -16,7 +16,7 @@ from ..session.page_look import PageLook
 from ..sources import ChromeTab
 from ..text import short
 from .forward_navigator import ForwardNavigator
-from .google_adviser import GoogleAdviser
+from .google_adviser import Advice, GoogleAdviser
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
 from .human_help import HumanHelp
@@ -98,21 +98,29 @@ class GoogleSolver(TestSolver):
         await self._reader.watch(question)
         await self._look_inside_lists(question)
         advice = await self._adviser.advise(self._tab.browser, question)
-        trouble = advice.trouble
-        if not trouble:
-            snapshot = await self._reader.read()   # пока ждали Google, страница могла перерисоваться
-            fresh = snapshot.find(question.key)
-            if fresh is None:
-                logging.info("Вопроса уже нет на странице, смотрю заново.")
+        while True:
+            trouble = advice.trouble or await self._place(question, advice.values)
+            if not trouble:
                 return
-            error = await self._write(fresh, advice.values)
-            if not error:
-                await self._go_on(fresh, snapshot, advice.values)
+            values = await self._human.answer(question, trouble, advice.late)
+            if not values:
+                self._remember(question, [_BY_HUMAN])
                 return
-            logging.info("Ответ «%s» не поставлен: %s", " | ".join(advice.values), error)
-            trouble = f"Ответ «{short(' | '.join(advice.values))}» не встал на страницу."
-        await self._human.answer(question, trouble)
-        self._remember(question, [_BY_HUMAN])
+            advice = Advice(values)
+
+    async def _place(self, question: Question, values: list[str]) -> str:
+        """Ставит ответ и идёт дальше. Возвращает, что не вышло; пусто — всё в порядке."""
+        snapshot = await self._reader.read()   # пока ждали Google, страница могла перерисоваться
+        fresh = snapshot.find(question.key)
+        if fresh is None:
+            logging.info("Вопроса уже нет на странице, смотрю заново.")
+            return ""
+        error = await self._write(fresh, values)
+        if error:
+            logging.info("Ответ «%s» не поставлен: %s", " | ".join(values), error)
+            return f"Ответ «{short(' | '.join(values))}» не встал на страницу."
+        await self._go_on(fresh, snapshot, values)
+        return ""
 
     async def _is_submitted(self, snapshot: PageSnapshot) -> bool:
         """Тест уже сдан, а «вопросы» на экране — это поля страницы результата («Ваш балл: 0 1 2», поиск по сайту).

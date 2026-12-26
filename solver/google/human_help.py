@@ -45,20 +45,26 @@ class HumanHelp:
             return not (await page.state()).is_captcha
         await self._wait(_CAPTCHA, HumanPlace.GOOGLE, is_passed, page)
 
-    async def answer(self, question: Question, reason: str) -> None:
+    async def answer(self, question: Question, reason: str, late: Callable[[], Awaitable[list[str]]] | None = None) -> list[str]:
         """Ждёт ответа человека. Вопрос на странице один и есть «Далее» — ждёт, пока он перейдёт дальше сам:
         иначе программа ушла бы после первой же галочки. Вопросов много или кнопки нет — ждёт, пока ответ
-        простоит без изменений."""
+        простоит без изменений.
+        late — опоздавший ответ Google. Пришёл, пока человек ничего не тронул, — вернём его; пусто — ответил человек."""
+        found: list[str] = []
         before = await self._state(await self._reader.read(), question)
         last, still_for, missing = before, 0.0, 0
 
         async def is_answered() -> bool:
-            nonlocal last, still_for, missing
+            nonlocal last, still_for, missing, found
             snapshot = await self._reader.read()
             if self._same(snapshot, question) is None:
                 missing += 1
                 return missing > 1   # один раз мог не дорисоваться сам сайт
             missing = 0
+            if late and await self._state(snapshot, question) == before:
+                found = await late()
+                if found:
+                    return True
             if len(snapshot.questions) == 1 and snapshot.next_buttons:
                 return False
             now = await self._state(snapshot, question)
@@ -66,6 +72,7 @@ class HumanHelp:
             last = now
             return now != before and still_for >= self._pause
         await self._wait(f"{reason} Ответьте на вопрос сами, дальше программа продолжит.", HumanPlace.TEST, is_answered)
+        return found
 
     async def show_question(self, reason: str, is_ready: Callable[[PageSnapshot], Awaitable[bool]]) -> None:
         """Вопроса, который программа понимает, на странице нет. Ждёт, пока появится."""
@@ -84,7 +91,7 @@ class HumanHelp:
                 raise RuntimeError("закрыта вкладка с тестом или сам Chrome")
             if await is_done():
                 break
-        logging.info("✋ Человек справился, продолжаю.")
+        logging.info("✋ Продолжаю.")
         self._tell(HumanDone())
 
     @staticmethod

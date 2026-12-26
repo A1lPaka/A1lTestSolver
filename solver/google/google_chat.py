@@ -12,6 +12,7 @@ from .human_help import HumanHelp
 
 _CHECK_EVERY = 0.15   # сек
 _OPEN_WAIT = 20       # сек: открывается за 1–2, дольше — уже не откроется, быстрее начать заново
+_SETTLED = 8.0        # сек: «ОТВЕТ:» написан и столько не меняется — дописан, даже если страница этого не показала
 _ATTEMPTS = 2         # завис или не открылся — ещё раз в новом чате, и только потом зовём человека
 
 
@@ -20,10 +21,13 @@ class GoogleChat:
 
     def __init__(self, settings: Settings, human: HumanHelp) -> None:
         self._wait = settings.google_wait
+        self._long_wait = settings.google_long_wait
         self._human = human
         self._window = IncognitoPage()
         self._opening: list[str] = []          # с чего начинается чат: просьба и конспект по частям
         self._page: AiModePage | None = None   # пусто — чат ещё не начат
+        self._slow: AiModePage | None = None   # здесь Google всё ещё думает над последним вопросом
+        self._text, self._text_since = "", 0.0   # последний увиденный ответ и с какого времени он такой
 
     def use_opening(self, messages: list[str]) -> None:
         self._opening = messages
@@ -32,8 +36,8 @@ class GoogleChat:
         """Ответ или причина, по которой его нет. Сбой бывает случайным, поэтому попыток две."""
         for attempt in range(1, _ATTEMPTS + 1):
             state = await self._try(browser, prompt, jpeg)
-            if not state.trouble or state.needs_human:
-                break
+            if not state.trouble or state.needs_human or self.is_still_thinking:
+                break   # если уже думает, новый чат только потеряет почти готовый ответ
             if attempt < _ATTEMPTS:
                 logging.info("🌐 Пробую ещё раз в новом чате.")
         return state
@@ -49,10 +53,27 @@ class GoogleChat:
             self._page = None   # что теперь в этом чате, неизвестно
         return state
 
+    @property
+    def is_still_thinking(self) -> bool:
+        return self._slow is not None
+
+    async def late_answer(self) -> str:
+        """Ответ, который Google дописал, пока ждали человека. Пусто — ещё не дописал. Чат после этого снова в деле."""
+        if self._slow is None:
+            return ""
+        state = await self._slow.state()
+        if state.trouble or not state.answer or not (state.is_done or self._is_settled(state)):
+            return ""
+        logging.info("🌐 Google всё-таки ответил: %s", state.answer)
+        self._page, self._slow = self._slow, None
+        return state.answer
+
     async def close(self) -> None:
+        self._slow = None
         self._page = None   # само окно закроется, когда программа отключится от Chrome
 
     async def _ask(self, browser: Browser, prompt: str, jpeg: bytes | None) -> AiPageState:
+        self._slow = None
         while True:
             window = await self._window.get(browser)
             if self._page is None or not self._page.is_in(window):
@@ -87,17 +108,26 @@ class GoogleChat:
         started = time.perf_counter()
         await page.say(prompt, self._wait, jpeg)
         state = await self._wait_answer(page)
+        if state.is_started and state.trouble:
+            self._slow = page
         if state.answer:
             logging.info("🌐 Google, %.1f с: %s", time.perf_counter() - started, state.answer)
         return state
 
     async def _wait_answer(self, page: AiModePage) -> AiPageState:
-        deadline = time.perf_counter() + self._wait
-        while time.perf_counter() < deadline:
+        started, state = time.perf_counter(), AiPageState()
+        self._text = ""
+        while time.perf_counter() - started < (self._long_wait if state.is_started else self._wait):
             state = await page.state()
             if state.trouble:
                 return state
-            if state.is_done:
+            if state.is_done or self._is_settled(state):
                 return state if state.answer else AiPageState(trouble="пустой ответ")
             await asyncio.sleep(_CHECK_EVERY)
-        return AiPageState(trouble="не дописал ответ вовремя")
+        trouble = "слишком долго думает" if state.is_started else "не начал отвечать"
+        return AiPageState(is_started=state.is_started, trouble=trouble)
+
+    def _is_settled(self, state: AiPageState) -> bool:
+        if state.answer != self._text:
+            self._text, self._text_since = state.answer, time.perf_counter()
+        return "ОТВЕТ:" in state.answer and time.perf_counter() - self._text_since >= _SETTLED

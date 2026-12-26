@@ -68,6 +68,7 @@ class AiPageState:
     """Что видно на странице прямо сейчас."""
     answer: str = ""
     is_done: bool = False
+    is_started: bool = False   # на последнее сообщение уже отвечает, пусть и думает
     trouble: str = ""   # почему ответа не будет: «капча», «просит вход»; пусто — всё в порядке
 
     @property
@@ -136,7 +137,7 @@ class AiModePage:
             return AiPageState(trouble=_CAPTCHA)
         if found.get("count", 1) <= self._answers_before:
             return AiPageState()   # последний ответ ещё на прошлое сообщение
-        return AiPageState(self._clean(found["answer"]), found["done"])
+        return AiPageState(self._clean(found["answer"]), found["done"], is_started=True)
 
     @staticmethod
     def _clean(text: str) -> str:

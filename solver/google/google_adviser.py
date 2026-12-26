@@ -1,5 +1,6 @@
 """Ответ Google на вопрос теста: спросить, проверить, запомнить."""
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from playwright.async_api import Browser
@@ -19,6 +20,7 @@ class Advice:
     """Что поставить. Пусто — ответа нет, и trouble объясняет человеку почему."""
     values: list[str] = field(default_factory=list)
     trouble: str = ""
+    late: Callable[[], Awaitable[list[str]]] | None = None   # Google ещё думает: вдруг ответит раньше человека
 
 
 class GoogleAdviser:
@@ -51,7 +53,16 @@ class GoogleAdviser:
         advice = await self._ask(browser, question, form, shot)
         if advice.values:
             self._answers[memory_key] = advice.values
-        return advice
+        if not self._chat.is_still_thinking:
+            return advice
+
+        async def late() -> list[str]:
+            values = form.values(question, verdict(await self._chat.late_answer()))
+            if not values:
+                return []
+            self._answers[memory_key] = self._exact.check(question, values)
+            return self._answers[memory_key]
+        return Advice(trouble=f"{advice.trouble} Если он допишет раньше вас, программа поставит ответ сама.", late=late)
 
     async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
         whole = await self._whole.read(question)

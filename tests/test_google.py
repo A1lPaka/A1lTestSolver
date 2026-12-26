@@ -204,6 +204,15 @@ class FakeGoogle:
         self._first = list(first_replies)   # что ответить на первые запросы вместо верного
         self.prompts: list[str] = []
         self.shots: list[bytes | None] = []
+        self.late = ""   # что допишет, пока ждём человека
+
+    @property
+    def is_still_thinking(self) -> bool:
+        return bool(self.late)
+
+    async def late_answer(self) -> str:
+        answer, self.late = self.late, ""
+        return answer
 
     def use_opening(self, messages: list[str]) -> None:
         self.opening = messages
@@ -355,6 +364,26 @@ def test_human_answers_instead(replies: list) -> None:
     assert sum(isinstance(event, HumanDone) for event in done.events) == 1
 
 
+@pytest.mark.parametrize("is_human_first", [False, True])
+def test_late_answer_is_used_unless_human_was_first(is_human_first: bool) -> None:
+    async def click(page: Page) -> None:
+        await page.get_by_text("62", exact=True).click()
+
+    google = FakeGoogle(RADIO, AiPageState(trouble="слишком долго думает"))
+    ask = google.ask
+
+    async def ask_slowly(*args: Any) -> AiPageState:
+        state = await ask(*args)
+        google.late = "ОТВЕТ: 1" if state.trouble else ""
+        return state
+    google.ask = ask_slowly
+    done = asyncio.run(solve("01a_radio_checkbox", google,
+                             lambda page, event: click(page) if is_human_first and isinstance(event, HumanNeeded) else None))
+    assert done.error is None and sum(isinstance(event, HumanDone) for event in done.events) == 1
+    assert (done.answers[0] == ["ответил человек"]) == is_human_first and (done.inputs[0] == "+62") == is_human_first
+    assert done.inputs[1:] == RADIO_DONE[1:] and len(done.prompts) == 6
+
+
 def test_nobody_answers_and_stop_works() -> None:
     """Человек не пришёл: программа ничего не ставит наугад, а остановка срабатывает и во время ожидания."""
     google = FakeGoogle(RADIO, AiPageState(trouble="не открылся"))
@@ -428,6 +457,26 @@ def test_failure_is_repeated_once_in_new_chat(monkeypatch: pytest.MonkeyPatch, t
     first, second = asyncio.run(ask_all(chat, "первый", "второй"))
     assert bool(first.answer) == is_answered and second.answer and page.chats == chats
     assert page.said[:3] == ["привет", "конспект", "первый"] and page.said[-1] == "второй"
+
+
+def test_slow_answer_is_waited_for_in_same_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Google думает дольше срока: чат не бросаем, а когда допишет — берём ответ и продолжаем в нём же."""
+    page = FakeChatPage()
+    chat, _ = chat_with(page, monkeypatch)
+    chat._wait, chat._long_wait = 0.2, 0.5
+    usual = page.state
+
+    async def thinking() -> AiPageState:
+        return AiPageState("Думаю", is_started=True) if page.said[-1] == "первый" else await usual()
+
+    async def check() -> None:
+        page.state = thinking
+        assert (await chat.ask(None, "первый")).trouble and chat.is_still_thinking and await chat.late_answer() == ""
+        page.state = usual
+        assert await chat.late_answer() == "ОТВЕТ: 2" and not chat.is_still_thinking
+        assert (await chat.ask(None, "второй")).answer
+    asyncio.run(check())
+    assert page.said == ["привет", "конспект", "первый", "второй"] and page.chats == 1
 
 
 def test_captcha_waits_for_human(monkeypatch: pytest.MonkeyPatch) -> None:
