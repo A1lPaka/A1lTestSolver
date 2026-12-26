@@ -1,0 +1,7 @@
+# Python 3.13. Ставит start_window.bat при первом запуске
+browser-use==0.13.14
+playwright==1.66.1
+PySide6==6.10.1
+ollama==0.6.1
+pillow==12.3.0
+pypdf==6.16.2
