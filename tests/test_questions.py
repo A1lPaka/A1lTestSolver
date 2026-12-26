@@ -1,6 +1,7 @@
 """Вопрос: разбор со страницы, чистка, правила и поиск варианта."""
 import pytest
 
+from solver.page.picture_text import question_only
 from solver.questions import (
     OptionMatcher, Question, QuestionCleaner, QuestionRules, QuestionType, SearchEvidence, StressQuestion, split_pair,
 )
@@ -40,6 +41,20 @@ class TestQuestion:
         question.use_text_from_picture("Сколько будет 2 + 2?")
         assert question.text == "Сколько будет 2 + 2?"
         assert not question.picture.holds_question and not question.picture.block_id and question.picture.was_read
+
+    def test_only_question_is_taken_from_page_picture(self) -> None:
+        page = ("Академия Иван Иванов | Меню Вопрос 1 из 10 | 00:24:41 Вопрос: Чему равен |A|? Тип ответа: Текстовый "
+                "Введите ответ: < Предыдущий | Пропустить > ОБУЧЕНИЕ")
+        assert question_only(page) == "Чему равен |A|?"
+        assert question_only("Сколько будет 2 + 2?") == "Сколько будет 2 + 2?"
+
+    @pytest.mark.parametrize("text, expected", [
+        ("Вставьте артикль. … football match was great yesterday.", True),
+        ("Вставьте пропущенное слово: Солнце — это …", False),
+        ("Заполните пропуск в коде: for item in range(___): print(item)", False),
+    ])
+    def test_language_gap(self, text: str, expected: bool) -> None:
+        assert QuestionRules().is_language_gap(choice(text, "a", "the")) is expected
 
 
 class TestCleaner:

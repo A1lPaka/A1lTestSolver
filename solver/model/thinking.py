@@ -6,7 +6,7 @@ from typing import Any
 from ..questions import Question, QuestionType, without_site_number
 from ..run.settings import Settings
 from ..session import TestSession
-from ..solvers import MatrixSolver
+from ..solvers import LinearSystemSolver, MatrixSolver
 
 _FOUND_MARK = "Результаты поиска"   # так начинается выдача, которую модель получает от web_search
 _HOW_TO_RE = re.compile(r"\bкак(?:им)?\b|способ|метод|помощ", re.I)
@@ -67,6 +67,7 @@ class ThinkingPolicy:
             return self._about_opinion()
         has_found = _FOUND_MARK in " ".join(_message_text(message) for message in messages[-3:])
         return (self._about_picture(questions)
+                or self._about_language(questions)
                 or (None if has_found else self._before_search(questions))
                 or self._about_exception(questions)
                 or (self._after_search(questions) if has_found else None)
@@ -82,13 +83,20 @@ class ThinkingPolicy:
     @staticmethod
     def _about_picture(questions: _Numbered) -> Thinking | None:
         for number, question in questions:
-            if MatrixSolver().facts(question.text) and not _HOW_TO_RE.search(question.text):
+            is_counted = MatrixSolver().facts(question.text) or LinearSystemSolver().is_solved(question.text)
+            if is_counted and not _HOW_TO_RE.search(question.text):
                 if len(questions) == 1:
-                    return Thinking(False, "определитель и миноры уже посчитал скрипт")
+                    return Thinking(False, "ответ уже посчитал скрипт")
                 continue
             picture = question.picture
             if picture.holds_question or picture.holds_codes or picture.was_read:
                 return Thinking(True, f"В{number} — условие на картинке: прочитать и решить по шагам")
+        return None
+
+    def _about_language(self, questions: _Numbered) -> Thinking | None:
+        for number, question in questions:
+            if self._session.rules.is_language_gap(question):
+                return Thinking(False, f"В{number} — пропуск в иностранном предложении: размышления тут не помогают")
         return None
 
     def _before_search(self, questions: _Numbered) -> Thinking | None:

@@ -28,7 +28,9 @@ FULL_STEPS = 60
 # Без интернета: поиск по картинкам не должен никуда ходить.
 OFFLINE = "--host-resolver-rules=MAP * ~NOTFOUND"
 FINAL_BUTTON = re.compile(r"сдать|завершить|закончить|готово", re.I)
-# Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: это единственное отличие.
+# Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: остальное одинаково.
+# Нарочное отличие: системы уравнений новый агент считает сам, а в original/agent.py этого нет.
+SYSTEM_HINT = re.compile(r"\n   🧮 [^\n]*?: система: [^\n]*")
 DONE_PAGES = "01c_odin_vopros 04c_pary_drag 13a_polzunok 13e_slovo_v_tekste 14a_nevernoe".split()
 
 
@@ -48,6 +50,7 @@ def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
         old.actions.remove("клик: Готово")
         old.seen.pop()   # старый увидел результат, новый — вопросы и финальную кнопку
         assert "видна финальная кнопка «Готово»" in new.seen.pop()
+    new.seen = [SYSTEM_HINT.sub("", text) for text in new.seen]
     assert new.seen == old.seen, "по-разному увидел страницу"
     assert new.replies == old.replies, "по-разному поставил ответы"
     assert new.pages == old.pages, "после ответов страница выглядит по-разному"

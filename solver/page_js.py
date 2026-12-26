@@ -644,7 +644,12 @@ _ANALYZE_JS = r"""
     q.counter = cnt ? cnt[1] : '';
     if (/^(single|multi|text|select|order)$/.test(g.kind) && b && !bare(text) && Q_LABEL.test(text)) {
       // картинка любого размера (матрица, формула) между подписью «Вопрос:» и вариантами
+      // (картинки выше подписи — логотип и шапка сайта: с ними в снимок попадает вся страница)
+      let mark = null;
+      for (let w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), n; (n = w.nextNode());)
+        if (Q_LABEL.test(n.nodeValue) && (n.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)) mark = n;
       const pics = [...b.querySelectorAll('img,svg,canvas,math,object,mjx-container,.katex,[style*="background-image"]')].filter(im => {
+        if (mark && !(mark.compareDocumentPosition(im) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
         if (!visible(im) || im.closest(SITE_UI) || g.els.some(e => e.contains(im) || im.contains(e))) return false;
         const r = im.getBoundingClientRect();
         return r.width >= 20 && r.height >= 14 && first.getBoundingClientRect().top - r.bottom < 900

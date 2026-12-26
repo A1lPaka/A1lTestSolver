@@ -62,6 +62,13 @@ _ASK_QUANTITY_RE = re.compile(
     r"найди|определи|рассчита|вычисли|чему равн|сколько|какова?\b|каков\b|какое количество|какая сила", re.I)
 _NUMBER_OPTION_RE = re.compile(r"[-−]?\d+(?:[.,/]\d+)?\s*(?:[^\W\d_]{1,6}\.?(?:/[^\W\d_]{1,3})?[²³]?|%|°)?")
 
+# «Вставьте артикль: … football match is very interesting» — само предложение в интернете не найти, а правило
+# зависит от смысла: поиск тратит 5–15 сек и ничего не меняет, размышления — до минуты (проверено на qwen3.5:9b)
+_LANGUAGE_TASK_RE = re.compile(r"артикл|местоимени|предлог|глагол|прилагательн|наречи|союз|пропу(?:ск|щен)|вставьте|"
+                               r"раскройте скобки|заполните|дополните|fill in|complete the|choose the", re.I)
+_GAP_RE = re.compile(r"…|\.{3}|_{2,}")
+_CODE_RE = re.compile(r"[={}<>\\;]|\w\(")
+
 
 def is_opinion_text(text: str) -> bool:
     """Спрашивают о самом отвечающем (вкусы, характер), а не проверяют знание."""
@@ -107,6 +114,12 @@ class QuestionRules:
     def is_about_tropes(self, question: Question) -> bool:
         """Художественные приёмы: метафора, эпитет."""
         return bool(_TROPE_RE.search(question.text + " " + " ".join(question.option_texts)))
+
+    def is_language_gap(self, question: Question) -> bool:
+        """Пропуск в предложении на иностранном языке (не в коде)."""
+        text = question.text
+        return bool(_LANGUAGE_TASK_RE.search(text) and _GAP_RE.search(text) and not _CODE_RE.search(text)
+                    and len(re.findall(r"\b[A-Za-z]{2,}\b", text)) >= 4)
 
     def is_registration_form(self, question: Question) -> bool:
         labels = [question.text, *question.row_labels, *(item.label for item in question.fields)]

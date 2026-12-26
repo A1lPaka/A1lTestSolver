@@ -48,7 +48,7 @@ flowchart TD
 
 ### Расчёты: `solver/solvers/` (этап 5.2, готово)
 
-Общий класс `FactSolver`: `recognizes` — «это моя тема?», `facts` — «что могу посчитать точно?». Наследники: `MatrixSolver`, `MusicSolver`, `CipherSolver`. Новый расчёт — это новый наследник и строка в `solvers/__init__.py`.
+Общий класс `FactSolver`: `recognizes` — «это моя тема?», `facts` — «что могу посчитать точно?». Наследники: `MatrixSolver`, `LinearSystemSolver`, `MusicSolver`, `CipherSolver`. Новый расчёт — это новый наследник и строка в `solvers/__init__.py`.
 
 ### Чтение страницы: `solver/page/` (этап 5.3, готово)
 

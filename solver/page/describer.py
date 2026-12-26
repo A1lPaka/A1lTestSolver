@@ -41,7 +41,9 @@ class QuestionDescriber:
 
     @staticmethod
     def _title(number: int, question: Question) -> str:
-        text = question.text if len(question.text) <= 400 else "…" + question.text[-400:]
+        # у обычного вопроса лишнее стоит в начале (шапка сайта); прочитанный с картинки уже очищен — нужен целиком
+        is_whole = len(question.text) <= 400 or question.picture.was_read
+        text = question.text if is_whole else "…" + question.text[-400:]
         kind = _TYPE_TITLES[question.type]
         if question.required_count:
             kind = f"нужно выбрать РОВНО {question.required_count} варианта(ов)"

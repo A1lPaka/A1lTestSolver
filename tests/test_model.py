@@ -64,6 +64,11 @@ class TestThinking:
         assert not self.mode(make_session(question))
         assert self.mode(make_session(question), "Результаты поиска (Яндекс): медь")
 
+    def test_answers_language_gap_at_once(self) -> None:
+        question = choice("Вставьте артикль. … football match was great yesterday.", "a", "the")
+        session = make_session(question)
+        assert not self.mode(session) and session.planner.required_query(question) is None
+
     def test_picture_turns_thinking_off(self) -> None:
         session = make_session(SUM)
         session.book.last_action_failed = True

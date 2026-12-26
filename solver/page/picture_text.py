@@ -4,6 +4,10 @@ import re
 
 from PIL import Image
 
+_QUESTION_LABEL_RE = re.compile(r"\b(?:Вопрос|ВОПРОС|Задание|ЗАДАНИЕ)\s*(?:№?\s*\d+\s*)?:")
+_AFTER_QUESTION_RE = re.compile(
+    r"Тип (?:ответа|вопроса)\s*:|Введите ответ\s*:|<\s*Предыдущий|Пропустить\s*>|Внимание! Кнопка")
+
 
 def plain_latex(t: str) -> str:
     """LaTeX → обычная запись: \\begin{pmatrix} 2 & 3 \\\\ 4 & -5 \\end{pmatrix} → [[2, 3], [4, -5]]."""
@@ -16,6 +20,16 @@ def plain_latex(t: str) -> str:
     t = re.sub(r"\\(?:text|mathrm|mathbf)\{([^{}]*)\}", r"\1", t)
     t = re.sub(r"_\{(\w+)\}", r"_\1", t)
     return " ".join(t.split())
+
+
+def question_only(text: str) -> str:
+    """Из текста, прочитанного со снимка страницы, — только сам вопрос: без шапки сайта (там и личные данные),
+    меню и кнопок. Подписи «Вопрос:» нет — текст остаётся как был."""
+    label = _QUESTION_LABEL_RE.search(text)
+    body = text[label.end():] if label else text
+    end = _AFTER_QUESTION_RE.search(body)
+    body = (body[:end.start()] if end else body).strip(" |")
+    return body if len(body) >= 8 else text
 
 
 def enlarge(jpeg: bytes) -> bytes:

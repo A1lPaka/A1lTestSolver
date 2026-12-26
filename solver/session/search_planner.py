@@ -52,6 +52,8 @@ class SearchPlanner:
         return self.query(question) if self._must_check(question) else None
 
     def _must_check(self, question: Question) -> bool:
+        if self._rules.is_language_gap(question):
+            return False   # решается по грамматике: такого предложения в интернете нет
         if self._rules.asks_spelling(question):
             return True
         if self.is_opinion(question) or self._rules.is_registration_form(question):

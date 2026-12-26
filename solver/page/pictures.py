@@ -9,7 +9,7 @@ from ..page_js import _BADGES_JS
 from ..questions import Question
 from ..run.settings import Settings
 from .picture_labels import PictureLabels
-from .picture_text import enlarge, plain_latex
+from .picture_text import enlarge, plain_latex, question_only
 
 _MAX_SNAPSHOTS = 2       # снимков за один шаг модели
 _READ_TIMEOUT = 45
@@ -34,7 +34,7 @@ class PictureReader:
                                     or question.options_box_id)
         if shot:
             try:
-                text = plain_latex(await self._ask_model(shot))[:900]
+                text = question_only(plain_latex(await self._ask_model(shot)))[:900]
             except Exception as e:
                 logging.info("Картинку вопроса прочитать не удалось: %s", str(e)[:100])
         if len(text) < 8:
