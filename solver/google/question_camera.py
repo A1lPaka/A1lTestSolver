@@ -13,8 +13,8 @@ from ..questions import Question
 
 # Находит и помечает (data-qa-shot), что снимать. Блок вопроса целиком не берём: туда попадает и шапка сайта с именем.
 # question — картинки вопроса, options — варианты, если они нарисованы.
-_FIND_PICTURES_JS = r"""(first, {lastId, optionIds, blockId, closeId}) => {
-  const root = first.getRootNode(), get = id => id && root.querySelector('[data-qa="' + id + '"]');
+_FIND_PICTURES_JS = r"""(control, {controlIds, hasRows, optionIds, blockId, closeId}) => {
+  const root = control.getRootNode(), get = id => id && root.querySelector('[data-qa="' + id + '"]');
   const PICTURE = 'img,svg,canvas,object,mjx-container,.katex,[style*="background-image"]';
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=search],'
     + '[class*=header],[id*=header],[class*=avatar],[class*=userpic],[class*=profile],[class*=author],[class*=logo]';
@@ -24,14 +24,16 @@ _FIND_PICTURES_JS = r"""(first, {lastId, optionIds, blockId, closeId}) => {
   const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   const isSite = e => !!e.closest(SITE) || LOGO.test([e.getAttribute('src'), e.getAttribute('class'), e.id].join(' '));
   const outermost = list => list.filter(e => !list.some(o => o !== e && o.contains(e)));
-  const last = get(lastId) || first, block = get(blockId);
+  const controls = controlIds.map(get).filter(Boolean).sort((a, b) => before(a, b) ? -1 : 1);
+  const first = controls[0] || control, last = hasRows ? controls[controls.length - 1] || first : first, block = get(blockId);
+  const isDrawing = p => p.matches(PICTURE) && size(p, 40, 30) && shown(p);
 
   // варианты: картинка внутри варианта или рядом с его кружком
   const options = optionIds.map(get).filter(Boolean);
   const cards = options.map(option => {
     let e = option;
     for (let k = 0; k < 3; k++) {
-      if ([e, ...e.querySelectorAll('*')].some(p => p.matches(PICTURE) && size(p, 40, 30) && shown(p))) return [e, true];
+      if ([e, ...e.querySelectorAll('*')].some(isDrawing)) return [e, true];
       const up = e.parentElement;
       if (!up || options.some(o => o !== option && up.contains(o))) break;
       e = up;
@@ -65,6 +67,7 @@ _FIND_PICTURES_JS = r"""(first, {lastId, optionIds, blockId, closeId}) => {
   const address = e => e.currentSrc || e.src || e.style.backgroundImage || e.outerHTML.replace(/ data-qa[\w-]*="[^"]*"/g, '');
   return {
     question: shots.length, options: drawn.length,
+    hasDrawnCards: !optionIds.length && controls.some(e => [e, ...e.querySelectorAll('*')].some(isDrawing)),
     isBroken: images.some(e => e.tagName === 'IMG' && !(e.complete && e.naturalWidth)),
     source: images.map(address).join('\n'),
     texts: all.flatMap(e => [e.innerText || e.textContent, ...[e, ...e.querySelectorAll('[alt],[title],input,text')].map(
@@ -132,7 +135,7 @@ class QuestionCamera:
 
     async def shoot(self, question: Question) -> Shot | None:
         """None — картинок в вопросе нет. NoPicture — картинка есть, но отправлять её нельзя или нечего."""
-        controls = [item.id for item in question.options or question.fields]
+        controls = self._controls(question)
         if not controls:
             raise NoPicture("Не вижу, где у вопроса картинка.")
         try:
@@ -147,11 +150,19 @@ class QuestionCamera:
             raise NoPicture("В вопросе говорится о картинке, а найти её не вышло.")
         return shot
 
+    @staticmethod
+    def _controls(question: Question) -> list[str]:
+        """Метки всего, чем отвечают на вопрос."""
+        items = [*question.options, *question.fields, *question.rows, *question.cards, *question.places]
+        return [item.id for item in items if item.id] or [box for box in (question.pairs.box_id,) if box]
+
     async def _shoot(self, question: Question, controls: list[str]) -> Shot | None:
         first = question.frame.locator(f'[data-qa="{controls[0]}"]').first
         found = await first.evaluate(_FIND_PICTURES_JS, {
-            "lastId": controls[-1] if question.fields else "", "optionIds": [option.id for option in question.options],
+            "controlIds": controls, "hasRows": bool(question.fields or question.rows), "optionIds": [option.id for option in question.options],
             "blockId": question.picture.block_id, "closeId": question.picture.close_up_id}, timeout=_TIMEOUT)
+        if found["hasDrawnCards"]:
+            raise NoPicture("Карточки в вопросе — картинки, такие Google пока не отправляю.")
         count = found["question"] + found["options"]
         if not count or question.needs_picture and not question.options_are_pictures and not found["question"]:
             return None

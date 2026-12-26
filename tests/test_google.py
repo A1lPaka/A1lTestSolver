@@ -15,7 +15,7 @@ from page_player import PagePlayer
 from solver.events import AnswerGiven, Event, HelpNeeded, HumanDone, HumanNeeded, HumanPlace
 from solver.google import GoogleSolver
 from solver.google.exact_answer import ExactAnswer
-from solver.google.forms import form_for
+from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
 from solver.privacy import PrivacyFilter
@@ -79,6 +79,35 @@ def test_text_and_slider() -> None:
     assert form.values(gaps, "24") is None and form.values(gaps, "24 | ") is None
     assert form.values(slider, "84") == ["84"] and form.values(slider, "840") is None and form.values(slider, "много") is None
     assert "от 0 до 100 с шагом 1" in form.instruction(slider)
+
+
+def test_links_and_order() -> None:
+    cards = question("match_drag", "Разложите", items=[{"id": t, "text": t} for t in ("кит", "щука", "орёл")],
+                     zones=[{"id": t, "text": t} for t in ("рыбы", "птицы")])
+    form = form_for(cards)
+    assert form.values(cards, "A → 0, B → 1, C → 2") == ["щука → рыбы", "орёл → птицы"]   # кит лишний
+    assert form.values(cards, "А -> 1; В — 1; С: 2") == ["кит → рыбы", "щука → рыбы", "орёл → птицы"]   # русские А, В, С
+    assert all(form.values(cards, bad) is None for bad in (
+        "B → 1, C → 2", "A → 0, B → 1, C → 1", "A → 0, B → 0, C → 0", "A → 3, B → 1, C → 2", "D → 1", "A → 1, A → 2", "кит → рыбы", ""))
+    order = question("order", "По порядку", items=[{"id": t, "text": t} for t in ("два", "три", "один")])
+    assert form_for(order).values(order, "3, 1, 2") == form_for(order).values(order, "3 → 1 → 2") == ["один", "два", "три"]
+    assert all(form_for(order).values(order, bad) is None for bad in ("3, 1", "3, 1, 1", "3, 1, 4", "один, два, три", ""))
+
+
+def lists(text: str, *items: list[str], labels: tuple[str, ...] = ("H", "O")) -> Question:
+    return question("match", text, rows=[{"id": label, "sid": "s", "label": label, "options": [
+        {"i": i, "text": item} for i, item in enumerate(row)]} for label, row in zip(labels, items)])
+
+
+def test_lists_in_rows() -> None:
+    own = lists("Вставьте слова", ["is", "are"], ["in", "on", "at"])
+    form = form_for(own)
+    assert form.values(own, "1 → 2, 2 → 3") == ["are", "at"] and "2) O: 1 — in; 2 — on; 3 — at" in form.parts(own)
+    assert form.values(own, "1 → 3, 2 → 1") is None and form.values(own, "1 → 2") is None   # в первой строке пунктов два
+    assert form.obstacle(lists("Соотнесите", ["А", "Б"], ["А", "Б"])) and not form.obstacle(own)
+    assert not form.obstacle(lists("Соотнесите. А) газ Б) металл", ["А", "Б"], ["А", "Б"]))
+    dates = lists("Расставьте события по порядку", ["1", "2"], ["1", "2"])
+    assert not form.obstacle(dates) and "1 — первое" in form.parts(dates)[-1]
 
 
 # --- запрос ---
@@ -166,12 +195,27 @@ class FakeGoogle:
             places = re.findall(r"^\d+\) (.*?) ___", prompt, re.M)
             return "ОТВЕТ:\n" + " | ".join(self._for_place(place) for place in places) + "\nХотите, объясню?"
         wanted = next(answers for words, answers in self._answers.items() if words in prompt.split("\n")[0])
-        numbers = {text: number for number, text in re.findall(r"^(\d+)\) (.*)$", prompt, re.M)}
+        labels = {text: label for label, text in re.findall(r"^(\w+)\) (.*)$", prompt, re.M)}
+        if "Элементы:" in prompt:
+            return "ОТВЕТ: " + ", ".join(labels[text] for text in wanted)
+        if "→" in prompt:
+            pairs = [pair.split(" → ") for pair in wanted]
+            if "Карточки:" in prompt:   # о лишних карточках нужно сказать отдельно
+                cards = prompt.split("Карточки:\n")[1].split("\nМеста:")[0].split("\n")
+                labels["лишняя"] = "0"
+                pairs += [[card[3:], "лишняя"] for card in cards if card[3:] not in [left for left, _ in pairs]]
+            return "ОТВЕТ:\n" + ", ".join(f"{labels[left]} → {labels[right]}" for left, right in pairs) + "\nХотите ещё?"
+        numbers = labels
         if "написаны красным" in prompt:
             return "ОТВЕТ: " + ", ".join(wanted)
         if "Варианты:" in prompt:
             return "ОТВЕТ: " + ", ".join(numbers[text] for text in wanted) + "\nХотите, объясню?"
         return "ОТВЕТ:\n" + " | ".join(wanted) + "\nХотите, объясню?"
+
+
+# После работы программы человек жмёт последнюю кнопку теста, и страница сама пишет балл.
+# «Проверить…» программа нажимает сама (так часто называется кнопка ответа): тогда балл уже на экране
+FINISH_JS = """() => { [...document.querySelectorAll('button')].filter(b => b.innerText !== 'Назад' && b.offsetParent).pop()?.click(); }"""
 
 
 async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Event], Any] = lambda page, event: None,
@@ -207,8 +251,11 @@ async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Ev
         work.cancel()
         inputs = await page.evaluate("""() => [...document.querySelectorAll('input')].map(e =>
             /radio|checkbox/.test(e.type) ? (e.checked ? '+' + e.closest('label').innerText.trim() : '') : e.value).filter(Boolean)""")
-        found = SimpleNamespace(events=events, inputs=inputs, actions=play.actions, error=error, prompts=google.prompts, shots=google.shots,
-                                answers=[record.values for record in solver.answers])
+        found = SimpleNamespace(events=events, inputs=inputs, actions=list(play.actions), error=error, prompts=google.prompts, shots=google.shots,
+                                answers=[record.values for record in solver.answers], is_right=False)
+        if error is None:
+            await page.evaluate(FINISH_JS)
+            found.is_right = bool(re.search(r"Результат: (\d+) из \1 ", await page.evaluate("() => document.body.innerText")))
         await browser.close()
         assert not [action for action in found.actions if FINAL_BUTTON.search(action)], "нажата кнопка сдачи теста"
         return found
@@ -324,7 +371,7 @@ def test_pictures_in_options() -> None:
     """Отмеченный вариант на этой странице выглядит иначе: программа не должна спрашивать о вопросе второй раз."""
     google = FakeGoogle({"y = |x|": ["3"], "Бельгии": ["4"], "куб": ["2"], "вольтметр": ["2"]})
     done = asyncio.run(solve("10b_otvety_kartinki", google))
-    assert done.error is None and done.answers == [["Вариант В"], ["Вариант Г"], ["Вариант Б"], ["Вариант Б"]]
+    assert done.error is None and done.is_right and done.answers == [["Вариант В"], ["Вариант Г"], ["Вариант Б"], ["Вариант Б"]]
     assert len(done.prompts) == 4 and all(done.shots)
 
 
@@ -341,10 +388,13 @@ def test_picture_above_fields() -> None:
 
 
 def test_question_text_is_picture() -> None:
-    """Третий вопрос — сортировка, такие пока отвечает человек."""
-    google = FakeGoogle({}, "ОТВЕТ: вырожденной", "ОТВЕТ: 3")
-    done = asyncio.run(solve("21a_kartinki_matritsy", google, stop_at_human=True))
-    assert done.answers == [["вырожденной"], ["93"]] and "на приложенной картинке" in done.prompts[0]
+    """Текста нет ни в одном вопросе, среди них есть сортировка. На странице сверху — шапка сайта."""
+    google = FakeGoogle({}, "ОТВЕТ: вырожденной", "ОТВЕТ: 3", "ОТВЕТ: 4, 2, 3, 1", "ОТВЕТ: -57",
+                        "ОТВЕТ: знак", "ОТВЕТ: 2", "ОТВЕТ: 3", "ОТВЕТ: 3",
+                        "ОТВЕТ: 30", "ОТВЕТ: 2")
+    done = asyncio.run(solve("21a_kartinki_matritsy", google))
+    assert done.error is None and done.is_right and len(done.prompts) == 10 and all(done.shots)
+    assert "на приложенной картинке" in done.prompts[0]
 
 
 PICTURE = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='{}'/></svg>"
@@ -428,3 +478,78 @@ def test_typing_into_google(jpeg: bytes | None, prompt: str, answer: str) -> Non
             return state
     state = asyncio.run(ask())
     assert state.is_done and state.answer == "ОТВЕТ: " + answer
+
+
+# --- списки, таблицы, пары, порядок, перетаскивание ---
+def pairs(left: list[str], right: list[str], key: list[int]) -> list[str]:
+    return [f"{text} → {right[index]}" for text, index in zip(left, key)]
+
+
+BOOKS = pairs(["«Гроза»", "«Вишнёвый сад»", "«Обломов»", "«Мёртвые души»", "«Кому на Руси жить хорошо»"],
+              ["Н. А. Некрасов", "А. П. Чехов", "А. Н. Островский", "Н. В. Гоголь", "И. А. Гончаров"], [2, 1, 4, 3, 0])
+BASKETS = {
+    "классам": pairs(["Пингвин", "Дельфин", "Акула", "Летучая мышь", "Щука", "Страус"], ["Млекопитающие", "Птицы", "Рыбы"], [1, 0, 2, 0, 2, 1]),
+    "водоёмы": pairs(["Байкал", "Енисей", "Амур", "Балхаш"], ["Реки", "Озёра"], [1, 0, 0, 1])}
+RELATIONS: dict[str, dict[str, list[str]]] = {
+    "03b_svoy_spisok": {"океан": ["Тихий"], "секунд": ["300"], "храбрый": ["Смелый"]},
+    "04b_pary_kliki": {"автора": BOOKS},
+    "04c_pary_drag": {
+        "столицу": ["Париж → Франция", "Токио → Япония", "Каир → Египет", "Оттава → Канада"],
+        "Географические": ["группа островов, лежащих близко друг к другу → архипелаг", "узкая полоса воды между двумя участками суши → пролив",
+                           "низменность в устье реки, изрезанная рукавами → дельта", "граница между бассейнами соседних рек → водораздел"]},
+    "05a_poryadok_drag": {"числа": ["−3", "0,09", "0,5", "1,2"], "планеты": ["Венера", "Земля", "Марс", "Юпитер"]},
+    "05b_poryadok_knopki": {
+        "события": ["Крещение Руси", "Куликовская битва", "Венчание Ивана Грозного на царство", "Основание Санкт-Петербурга",
+                    "Отечественная война против Наполеона"],
+        "животных": ["Тип", "Класс", "Отряд", "Семейство", "Род", "Вид"]},
+    "06b_slova_v_propuski": {
+        "газа": ["давление → Пропуск 1", "масса → Пропуск 2", "изохорным → Пропуск 3"],
+        "растения": ["хлоропластах → Пропуск 1", "кислород → Пропуск 2", "митохондриях → Пропуск 3"]},
+    "13b_shkala": {"49": ["7"], "планет": ["8"], "месяцев": ["3"]},
+    "13c_tablica": {
+        "чётность": pairs(["y = x³ · cos x", "y = x² + |x|", "y = x² + x", "y = x · sin x"],
+                          ["Нечётная", "Чётная", "Ни та, ни другая"], [0, 1, 2, 1]),
+        "гибридизации": pairs(["CH₄", "C₂H₄", "C₂H₂", "CO₂", "HCHO"], ["sp³", "sp²", "sp"], [0, 1, 2, 2, 1])},
+}
+
+
+@pytest.mark.parametrize("name", RELATIONS)
+def test_relations(name: str) -> None:
+    done = asyncio.run(solve(name, FakeGoogle(RELATIONS[name])))
+    assert done.error is None and not any(isinstance(event, HumanNeeded | HelpNeeded) for event in done.events)
+    assert len(done.prompts) == len(RELATIONS[name])   # один вопрос — один запрос
+    assert [sorted(values) if "→" in values[0] else values for values in done.answers] == [
+        sorted(values) if "→" in values[0] else values for values in RELATIONS[name].values()]
+    assert done.is_right, "страница не приняла ответ"
+
+
+def test_lists_on_one_page() -> None:
+    """Шесть разных вопросов со списками читаются как один: у каждой строки свои варианты."""
+    done = asyncio.run(solve("03a_select", FakeGoogle({}, "ОТВЕТ: 1 → 1, 2 → 2, 3 → 4, 4 → 3, 5 → 2, 6 → 4")))
+    assert done.error is None and done.is_right and len(done.prompts) == 1
+
+
+def test_lists_in_pairs() -> None:
+    done = asyncio.run(solve("04a_pary_spiski", FakeGoogle({}, "ОТВЕТ: 1 → 4, 2 → 1, 3 → 3, 4 → 2", "ОТВЕТ: 1 → 2, 2 → 4, 3 → 1, 4 → 3")))
+    assert done.error is None and done.is_right and len(done.prompts) == 2
+
+
+def test_list_with_search() -> None:
+    """Видна только часть пунктов: просим ответ словами, на странице его находит поиск."""
+    done = asyncio.run(solve("03c_spisok_s_poiskom", FakeGoogle({}, "ОТВЕТ: Танзания", "ОТВЕТ: Сурьма")))
+    assert done.error is None and done.is_right and "Варианты:" not in done.prompts[0]
+
+
+def test_baskets() -> None:
+    """Разложенные карточки остаются на странице: это не новый вопрос."""
+    done = asyncio.run(solve("06a_korziny_html5", FakeGoogle(BASKETS)))
+    assert done.error is None and done.is_right and len(done.prompts) == 2
+    assert not any(isinstance(event, HumanNeeded | HelpNeeded) for event in done.events)
+
+
+def test_word_in_text() -> None:
+    google = FakeGoogle({})
+    google._reply = lambda prompt: "ОТВЕТ: " + next(re.search(rf"^(\d+)\) {word}$", prompt, re.M)[1]
+                                                    for word in ("прешёл", "поднимался", "месяце,") if f") {word}\n" in prompt)
+    done = asyncio.run(solve("13e_slovo_v_tekste", google))
+    assert done.error is None and done.is_right and len(done.prompts) == 3

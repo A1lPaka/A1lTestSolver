@@ -8,10 +8,11 @@ from ..text import _norm
 _PAGE_JS = """() => {
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=search]';
   const FIELD = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=search]),select,textarea,'
-    + '[contenteditable=true],[draggable=true],[role=slider],[role=listbox]';
-  const fields = [...document.querySelectorAll(FIELD)].filter(
+    + '[contenteditable=true],[role=slider],[role=listbox]';
+  const seen = selector => [...document.querySelectorAll(selector)].filter(
     e => !e.disabled && !e.closest(SITE) && e.getBoundingClientRect().height > 1);
-  return {text: document.body ? document.body.innerText : '', hasFields: fields.length > 0};
+  return {text: document.body ? document.body.innerText : '', hasFields: seen(FIELD).length > 0,
+    cards: seen('[draggable=true]').map(e => e.innerText || '')};
 }"""
 _NUMBERED_LINE_RE = re.compile(r"^\s*(\d{1,3})[.)]\s+(\S.{8,})$", re.M)
 _NUMBER_RE = re.compile(r"^\W*(\d{1,3})[.)]\s")
@@ -25,8 +26,10 @@ class MissedQuestion:
     def __init__(self, tab: TestPage) -> None:
         self._tab = tab
 
-    async def find(self, snapshot: PageSnapshot, answered: list[str]) -> str:
-        """Номер незамеченного вопроса, UNKNOWN или ''. answered — тексты вопросов, на которые уже ответили."""
+    async def find(self, snapshot: PageSnapshot, answered: list[str], values: list[str]) -> str:
+        """Номер незамеченного вопроса, UNKNOWN или ''. answered — тексты вопросов, на которые уже ответили,
+        values — сами ответы: разложенные по местам карточки остаются на странице и новым вопросом не считаются."""
+        placed = _norm(" ".join(values))
         frames = [self._tab.live_test_frame] if self._tab.live_test_frame else self._tab.frames()
         for page in await self._tab.run_in_frames(frames, _PAGE_JS):
             if not page:
@@ -34,7 +37,8 @@ class MissedQuestion:
             number = self._next_number(page["text"], snapshot.questions, answered)
             if number:
                 return number
-            if page["hasFields"] and not snapshot.questions:
+            has_new_cards = any(_norm(card) not in placed for card in page["cards"])
+            if (page["hasFields"] or has_new_cards) and not snapshot.questions:
                 return UNKNOWN
         return ""
 

@@ -17,10 +17,29 @@ def numbered(title: str, texts: list[str]) -> list[str]:
     return [title, *(f"{number}) {text}" for number, text in enumerate(texts, 1))]
 
 
+def pick_by_number(reply: str, texts: list[str], shown: list[str]) -> str | None:
+    """Вариант по номеру или по точному тексту. shown — как варианты показаны Google. None — такого нет."""
+    found = _NUMBER_RE.fullmatch(reply.strip())
+    if not found:
+        same = [i for i, text in enumerate(shown) if _norm(text) == _norm(reply)]
+        return texts[same[0]] if len(same) == 1 else None
+    index = int(found[1]) - 1
+    if not 0 <= index < len(shown):
+        return None
+    named = _norm(found[2] or "")   # «2) Марс», а под номером 2 Юпитер: непонятно, чему верить
+    if named and named != _norm(shown[index]) and named in map(_norm, shown):
+        return None
+    return texts[index]
+
+
 class AnswerForm(ABC):
-    """Новый вид вопроса — новый наследник и строка в FORMS."""
+    """Новый вид вопроса — новый наследник и строка в forms_list.py."""
 
     types: tuple[QuestionType, ...] = ()
+
+    def obstacle(self, question: Question) -> str:
+        """Почему об этом вопросе нельзя спросить: не видно вариантов. Пусто — можно."""
+        return ""
 
     @abstractmethod
     def parts(self, question: Question) -> list[str]:
@@ -47,18 +66,7 @@ class ChoiceForm(AnswerForm):
         return [question.legend.get(text, text) for text in question.option_texts]
 
     def _option(self, question: Question, reply: str) -> str | None:
-        texts = self._shown_texts(question)
-        found = _NUMBER_RE.fullmatch(reply.strip())
-        if not found:
-            same = [i for i, text in enumerate(texts) if _norm(text) == _norm(reply)]
-            return question.option_texts[same[0]] if len(same) == 1 else None
-        index = int(found[1]) - 1
-        if not 0 <= index < len(texts):
-            return None
-        named = _norm(found[2] or "")   # «2) Марс», а под номером 2 Юпитер: непонятно, чему верить
-        if named and named != _norm(texts[index]) and named in map(_norm, texts):
-            return None
-        return question.option_texts[index]
+        return pick_by_number(reply, question.option_texts, self._shown_texts(question))
 
 
 class SingleForm(ChoiceForm):
@@ -143,11 +151,3 @@ class TextForm(AnswerForm):
         if not _DECIMAL_RE.fullmatch(value):
             return False
         return field.min <= float(re.sub("[−–]", "-", value).replace(",", ".")) <= field.max
-
-
-FORMS: tuple[AnswerForm, ...] = (SingleForm(), MultiForm(), TextForm())
-
-
-def form_for(question: Question) -> AnswerForm | None:
-    """None — на вопросы этого вида Google пока не отвечает."""
-    return next((form for form in FORMS if question.type in form.types), None)

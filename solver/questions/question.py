@@ -94,6 +94,7 @@ class Row(_PagePart):
     select_id: str = ""       # обычный <select>; пусто — список самодельный
     label: str = ""
     chosen: bool = False
+    before: str = ""          # весь текст перед списком: подпись label бывает обрезана
     items: list[ListItem] = field(default_factory=list)
 
     _PAGE_NAMES = {"select_id": "sid", "items": "options"}

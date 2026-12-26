@@ -6,16 +6,23 @@ from ..page import PageSnapshot, QuestionReader, TestPage
 from ..questions import Question
 from ..text import _norm
 
-# Адреса картинок каждого вопроса: в самом вопросе и в вариантах
-_ADDRESSES_JS = """(questions) => questions.map(({block, options}) => {
+# О каждом вопросе: адреса картинок в нём и в вариантах и чьи это варианты (метка data-qa-own, см. watch)
+_LOOK_JS = """(questions) => questions.map(({block, options}) => {
   const get = id => id && document.querySelector('[data-qa="' + id + '"]');
-  const own = options.map(get).filter(Boolean);
+  const own = options.map(get);
   const addresses = list => list.filter(e => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 16; })
     .map(e => e.currentSrc || e.src).filter(a => a && !a.startsWith('blob:'));
   const inside = e => e ? [...e.querySelectorAll('img')] : [];
-  return {question: addresses(inside(get(block)).filter(p => !own.some(o => o.contains(p)))), options: addresses(own.flatMap(inside))};
+  return {question: addresses(inside(get(block)).filter(p => !own.some(o => o && o.contains(p)))),
+          options: addresses(own.flatMap(inside)), owners: own.map(e => e && e.getAttribute('data-qa-own') || '')};
 })"""
+_SIGN_JS = """([ids, owner]) => ids.forEach(id => {
+  const e = document.querySelector('[data-qa="' + id + '"]');
+  if (e) e.setAttribute('data-qa-own', owner);
+})"""
+_SAYS_ANSWERED_JS = "() => /отвеченный ранее вопрос/i.test(document.body.innerText || '')"
 _MARK = "|картинки:"
+_TAIL = 40   # знаков: по концу текста видно, что вопрос ещё на странице
 
 
 def picture_mark(question: Question) -> str:
@@ -24,9 +31,19 @@ def picture_mark(question: Question) -> str:
 
 
 @dataclass(frozen=True)
-class _Pictures:
-    question: tuple[str, ...] = ()
-    options: tuple[str, ...] = ()
+class _Look:
+    """Что видно у вопроса кроме текста."""
+    pictures: tuple[str, ...] = ()
+    option_pictures: tuple[str, ...] = ()
+    owners: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Watched:
+    """Вопрос, которым уже занимались, каким он был до ответа."""
+    question: Question
+    look: _Look
+    owner: str
 
 
 class SteadyReader(QuestionReader):
@@ -36,45 +53,102 @@ class SteadyReader(QuestionReader):
 
     def __init__(self, tab: TestPage) -> None:
         super().__init__(tab)
-        self._current: Question | None = None
-        self._current_pictures = _Pictures()
-        self._pictures: dict[str, _Pictures] = {}   # ключ вопроса с последнего взгляда → его картинки
+        self._watched: dict[str, _Watched] = {}   # ключ → вопрос этой страницы
+        self._looks: dict[int, _Look] = {}        # id вопроса с последнего взгляда → что у него видно
+        self._watched_count = 0
 
-    def watch(self, question: Question) -> None:
-        """Этим вопросом сейчас занимаемся: после ответа его нужно узнать."""
-        self._current = question
-        self._current_pictures = self._pictures.get(question.key, _Pictures())
+    async def watch(self, question: Question) -> None:
+        """Этим вопросом сейчас занимаемся: после ответа его нужно узнать. Варианты помечаем прямо на странице."""
+        self._watched_count += 1
+        owner = f"w{self._watched_count}"
+        self._watched[question.key] = _Watched(question, self._looks.get(id(question), _Look()), owner)
+        if question.is_choice:
+            await question.frame.evaluate(_SIGN_JS, [[option.id for option in question.options], owner])
 
     async def read(self) -> PageSnapshot:
         snapshot = await super().read()
-        await self._mark_pictures(snapshot.questions)
-        for question in snapshot.questions:
-            if self._current and snapshot.find(self._current.key) is None and self._is_rest(question):
-                question.key, question.text = self._current.key, self._current.text
+        await self._look_closer(snapshot.questions)
+        await self._trust_site(snapshot.questions)
+        if self._watched and snapshot.questions:
+            await self._join_parts(snapshot)
+            for watched in self._watched.values():
+                self._restore(snapshot, watched)
+            # на новой странице прежние вопросы ни при чём
+            self._watched = {key: watched for key, watched in self._watched.items() if snapshot.find(key)}
         return snapshot
 
-    async def _mark_pictures(self, questions: list[Question]) -> None:
-        """Дописывает к ключам отпечаток картинок."""
-        self._pictures = {}
+    async def _look_closer(self, questions: list[Question]) -> None:
+        """Запоминает картинки и дописывает к ключам их отпечаток."""
+        self._looks = {}
         for question in questions:
             ids = {"block": question.picture.block_id, "options": [option.id for option in question.options]}
             if not ids["block"] and not ids["options"]:
                 continue
             try:
-                found = (await question.frame.evaluate(_ADDRESSES_JS, [ids]))[0]
+                found = (await question.frame.evaluate(_LOOK_JS, [ids]))[0]
             except Exception:
                 continue   # страница как раз сменилась
-            pictures = _Pictures(tuple(found["question"]), tuple(found["options"]))
-            if pictures != _Pictures():
-                question.key += _MARK + hashlib.sha1(repr(pictures).encode()).hexdigest()
-            self._pictures[question.key] = pictures
+            look = _Look(tuple(found["question"]), tuple(found["options"]), tuple(found["owners"]))
+            self._looks[id(question)] = look
+            if look.pictures or look.option_pictures:
+                question.key += _MARK + hashlib.sha1(repr((look.pictures, look.option_pictures)).encode()).hexdigest()
 
-    def _is_rest(self, question: Question) -> bool:
-        """Текущий вопрос, но без отмеченных вариантов. Они могли прилипнуть к тексту вопроса или заменить его."""
-        whole, pictures = self._current, self._pictures.get(question.key, _Pictures())
+    @staticmethod
+    async def _trust_site(questions: list[Question]) -> None:
+        """«Отвеченный ранее вопрос»: сайт сам говорит, что ответ принят, хотя вопрос нарисован заново.
+        Когда вопросов на странице несколько, неизвестно, о каком из них речь."""
+        if len(questions) != 1:
+            return
+        try:
+            if await questions[0].frame.evaluate(_SAYS_ANSWERED_JS):
+                questions[0].is_answered = True
+        except Exception:
+            pass   # страница как раз сменилась
+
+    # --- варианты помечены: точно известно, чьи они ---
+    async def _join_parts(self, snapshot: PageSnapshot) -> None:
+        """Из отмеченных вариантов разных вопросов чтение страницы может сложить ещё один, которого нет."""
+        by_owner = {watched.owner: watched for watched in self._watched.values()}
+        present = {question.key for question in snapshot.questions}
+        kept = []
+        for question in snapshot.questions:
+            owners = set(self._looks.get(id(question), _Look()).owners)
+            is_ours = question.is_choice and owners and owners <= by_owner.keys()
+            if not is_ours or not all([await self._is_still_here(by_owner[owner], question) for owner in owners]):
+                kept.append(question)
+                continue
+            whole = by_owner[min(owners)].question
+            if question.key == whole.key:
+                kept.append(question)
+            elif len(owners) == 1 and whole.key not in present:
+                question.key, question.text = whole.key, whole.text
+                present.add(whole.key)
+                kept.append(question)
+        snapshot.questions = kept
+
+    async def _is_still_here(self, watched: _Watched, part: Question) -> bool:
+        """Сайт мог показать в тех же строках следующий вопрос: тогда метка на них уже ничего не значит."""
+        whole = watched.question
+        if whole.picture.holds_question or whole.site_number != part.site_number:
+            return False
+        if watched.look.pictures and self._looks[id(part)].pictures != watched.look.pictures:
+            return False
+        page_text = await part.frame.evaluate("() => document.body.innerText")
+        return _norm(whole.text)[-_TAIL:] in _norm(page_text)
+
+    # --- меток нет: сайт нарисовал варианты заново ---
+    def _restore(self, snapshot: PageSnapshot, watched: _Watched) -> None:
+        if snapshot.find(watched.question.key) is None:
+            rest = next((question for question in snapshot.questions if self._is_rest(question, watched)), None)
+            if rest:
+                rest.key, rest.text = watched.question.key, watched.question.text
+
+    def _is_rest(self, question: Question, watched: _Watched) -> bool:
+        """Тот же вопрос, но без отмеченных вариантов. Они могли прилипнуть к тексту вопроса или заменить его."""
+        whole, look = watched.question, self._looks.get(id(question), _Look())
         if not (question.is_choice and whole.is_choice) or question.site_number != whole.site_number:
             return False
-        if pictures.question != self._current_pictures.question or not set(pictures.options) <= set(self._current_pictures.options):
+        if look.pictures != watched.look.pictures or not set(look.option_pictures) <= set(watched.look.option_pictures):
             return False
         lost = set(whole.option_texts) - set(question.option_texts)
         if not lost or not set(question.option_texts) < set(whole.option_texts):

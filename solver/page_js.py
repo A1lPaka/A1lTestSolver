@@ -752,6 +752,7 @@ _ANALYZE_JS = r"""
       const els = g.rows.map(r => r.el);
       q.rows = g.rows.map(r => {
         const row = {id: tag(r.el), sid: r.sel ? tag(r.sel) : '', label: els.length > 1 ? rowLabel(r.el, els, [r.el, r.sel].filter(Boolean)) : ''};
+        row.before = els.length > 1 ? textBetween(b, els[els.indexOf(r.el) - 1], r.el, 400) : '';
         if (r.sel) {
           row.options = [...r.sel.options].map((o, i) => ({i, text: clean(o.text),
             ph: i === 0 && (o.value === '' || !/[\p{L}\p{N}]/u.test(clean(o.text)) || /выбер|^-+|choose|select/i.test(clean(o.text)))}));

@@ -6,7 +6,8 @@ from playwright.async_api import Browser
 
 from ..questions import Question, QuestionRules
 from .exact_answer import ExactAnswer
-from .forms import AnswerForm, form_for
+from .forms import AnswerForm
+from .forms_list import form_for
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt, verdict
 from .question_camera import NoPicture, QuestionCamera, Shot
@@ -34,8 +35,9 @@ class GoogleAdviser:
         form = form_for(question)
         if self._rules.is_registration_form(question):
             return Advice(trouble="Это форма с личными данными, заполните её сами.")
-        if form is None:
-            return Advice(trouble="Вопрос такого вида пока не умею спрашивать у Google.")
+        obstacle = form.obstacle(question)
+        if obstacle:
+            return Advice(trouble=obstacle)
         try:
             shot = await self._camera.shoot(question)
         except NoPicture as error:
