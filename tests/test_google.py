@@ -27,7 +27,7 @@ from solver.sources import ReferenceLibrary
 from solver.sources.ai_mode_page import AiModePage, AiPageState
 
 PAGES = Path(__file__).resolve().parent / "pages"
-FINAL_BUTTON = re.compile(r"клик: .*(сдать|завершить|закончить|готово|проверить ответы)", re.I)
+FINAL_BUTTON = re.compile(r"клик: .*(сдать|завершить|закончить|готово\b|проверить ответы)", re.I)
 
 
 def question(type_: str, text: str, **parts: Any) -> Question:

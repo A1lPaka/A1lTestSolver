@@ -55,7 +55,10 @@ _START_TEST_JS = """
 # Всё, что видно в одном фрейме (вместе с shadow DOM): текст, поля и отмеченные варианты.
 _FRAME_STATE_JS = """
 () => {
-  const state = [document.body ? document.body.innerText : ''];
+  let text = document.body ? document.body.innerText : '';
+  // Реклама и чат меняются по таймеру: под нагрузкой два прохода застают их разными. Клики по ним сравниваются отдельно
+  for (const junk of document.querySelectorAll('[data-junk]')) text = text.replace(junk.innerText, '');
+  const state = [text.replace(/\\n+/g, '\\n')];
   const walk = root => {
     for (const e of root.querySelectorAll('*')) {
       if (e.matches('input,select,textarea')) state.push([e.type, e.value, !!e.checked].join('|'));
