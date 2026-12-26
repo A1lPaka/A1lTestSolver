@@ -13,6 +13,10 @@ from .question_camera import Shot
 _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.*)$", re.I | re.M)
 _RETRY = "Прошлый ответ был не по форме или такого варианта нет. Ответь строго по форме."
 
+_HELLO = "Дальше я пришлю вопросы теста, между собой они не связаны. Сейчас ответь одним словом: «Готово»."
+_HELLO_NOTES = "Дальше я пришлю конспект по частям и вопросы теста по нему. Сейчас ответь одним словом: «Готово»."
+_NOTES_PART = "Конспект, часть {number} из {count}. Запомни её и ответь одним словом: «Готово».\n{text}"
+_BY_NOTES = "Если об этом сказано в конспекте выше, отвечай по нему: он важнее других источников."
 _DRAWN_OPTIONS = "Варианты ответа — на картинке, их номера от 1 до {count} написаны красным."
 
 
@@ -23,10 +27,16 @@ class GooglePrompt:
                  privacy: PrivacyFilter) -> None:
         self._settings = settings
         self._subject = subject
-        self._library = library   # конспекты
         self._passages = PassagePicker(library, rules)
         self._rules = rules
         self._privacy = privacy
+        self._notes_parts = library.parts(settings.google_message_chars, settings.google_chat_notes_chars)
+
+    def opening(self) -> list[str]:
+        """С чего начать чат: просьба и конспект, если он помещается."""
+        parts = [_NOTES_PART.format(number=number, count=len(self._notes_parts), text=self._privacy.clean(text))
+                 for number, text in enumerate(self._notes_parts, 1)]
+        return [_HELLO_NOTES, *parts] if parts else [_HELLO]
 
     def build(self, question: Question, form: AnswerForm, shot: Shot | None = None, is_retry: bool = False) -> str:
         """Пустая строка — в вопросе нет текста."""
@@ -54,14 +64,13 @@ class GooglePrompt:
             if self._settings.persona and not self._settings.has_own_persona:
                 lines.append(f"Отвечай от лица персонажа: {self._settings.persona}.")
             return lines
+        if self._notes_parts:
+            return [*lines, _BY_NOTES]
         notes = self._notes(question)
         return lines + ([f"Отрывок из конспекта, он важнее других источников: {notes}"] if notes else [])
 
     def _notes(self, question: Question) -> str:
         limit = self._settings.google_notes_chars
-        whole = self._library.whole_text(limit)
-        if whole:
-            return whole if self._passages.is_relevant(whole, question) else ""
         if not question.passages:   # вопрос читали заново — отрывков в нём ещё нет
             self._passages.pick([question], bool(self._subject.literary))
         chosen, left = [], limit

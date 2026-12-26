@@ -1,8 +1,11 @@
 """Страница режима ИИ в поиске Google. Google меняет её без предупреждения: всё, что зависит от её устройства,
 лежит только здесь. Проверено на настоящей странице 2026-12-26, её пример — tests/pages_google/ai_mode.html."""
+import logging
 import re
+import time
+from base64 import b64encode
 from dataclasses import dataclass
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import quote, urlparse
 
 from playwright.async_api import Page
 
@@ -14,19 +17,30 @@ _ADDRESS = "https://www.google.com/search?udm=50&hl=ru&q={q}"   # udm=50 — э�
 _EMPTY_ADDRESS = "https://www.google.com/search?udm=50&hl=ru"
 _MAX_ADDRESS = 6000   # знаков: слишком длинный адрес Google не принимает, такой вопрос печатаем в поле
 _QUESTION_BOX = "textarea:visible"
-# Поле для картинки появляется, только когда открыто меню «Добавьте файлы, инструменты и выберите модель»
-_FILES_MENU = 'button[aria-haspopup="menu"][aria-label*="файл" i]:visible'
-_PICTURE_INPUT = 'input[type=file][accept*="image"]'
 _SEND_BUTTON = '[data-xid="input-plate-send-button"]:visible:enabled'
 
-# main-col — столбец с ответом, Gd7Hsc — подвал «В ответах могут быть ошибки»: он появляется, когда ответ дописан.
+_PASTE_JS = """(box, data) => {
+  const files = new DataTransfer(), bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  files.items.add(new File([bytes], 'question.jpg', {type: 'image/jpeg'}));
+  box.focus();
+  box.dispatchEvent(new ClipboardEvent('paste', {clipboardData: files, bubbles: true, cancelable: true}));
+}"""
+# В инкогнито Google каждый раз спрашивает о cookie, и окно с вопросом закрывает чат. Лишние cookie отклоняем
+_DECLINE_COOKIES_JS = """() => {
+  const button = document.getElementById('W0wltc')
+    || [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Отклонить все');
+  if (button) button.click();
+}"""
+
+# main-col — столбец с ответом, в чате их несколько, нужен последний.
+# Gd7Hsc — подвал «В ответах могут быть ошибки»: он появляется, когда ответ дописан.
 # Подвал и невидимые пометки «[Начало выделения]» — не часть ответа. Кнопки читаем: в них бывает слово из ответа.
 AI_MODE_STATE_JS = r"""() => {
   const FOOTER = '[data-xid="Gd7Hsc"]';
   const SKIP = FOOTER + ',script,style,textarea,annotation,[aria-hidden=true]';
   const BLOCK = /^(DIV|P|LI|UL|OL|TR|TABLE|H[1-6]|BR)$/;
-  const column = document.querySelector('[data-container-id="main-col"]');
-  if (!column) return {answer: '', done: false, page: document.body ? document.body.innerText.slice(0, 3000) : ''};
+  const columns = document.querySelectorAll('[data-container-id="main-col"]'), column = columns[columns.length - 1];
+  if (!column) return {answer: '', done: false, count: 0, page: document.body ? document.body.innerText.slice(0, 3000) : ''};
   let out = '';
   const read = (node) => {
     if (node.nodeType === Node.TEXT_NODE) { out += node.data; return; }
@@ -38,7 +52,7 @@ AI_MODE_STATE_JS = r"""() => {
     if (isBlock) out += '\n';
   };
   read(column);
-  return {answer: out, done: !!column.querySelector(FOOTER), page: ''};
+  return {answer: out, done: !!column.querySelector(FOOTER), count: columns.length, page: ''};
 }"""
 
 _HIDDEN_MARK_RE = re.compile(r"\[(?:Начало|Конец) выделения\]")
@@ -61,39 +75,43 @@ class AiPageState:
 
 
 class AiModePage:
-    """Открывает режим ИИ с вопросом и читает, что на странице."""
+    """Чат с режимом ИИ: начать, написать ещё, прочитать последний ответ."""
 
     def __init__(self, page: Page) -> None:
         self._page = page
+        self._answers_before = 0   # сколько ответов было в чате до последнего сообщения
 
-    async def open(self, prompt: str, timeout: float, jpeg: bytes | None = None) -> None:
-        """jpeg — снимок вопроса, если он с картинкой."""
+    async def open(self, prompt: str, timeout: float) -> None:
+        """Новый чат, prompt — его первое сообщение."""
+        self._answers_before = 0
         address = _ADDRESS.format(q=quote(prompt))
-        if jpeg is None and len(address) <= _MAX_ADDRESS:
+        if len(address) <= _MAX_ADDRESS:
             await self._page.goto(address, wait_until="commit", timeout=timeout * 1000)
             return
         await self._page.goto(_EMPTY_ADDRESS, wait_until="domcontentloaded", timeout=timeout * 1000)
-        if (await self.state()).trouble:
-            return
+        if not (await self.state()).trouble:
+            await self.say(prompt, timeout)
+
+    async def say(self, text: str, timeout: float, jpeg: bytes | None = None) -> None:
+        """Следующее сообщение в том же чате. jpeg — снимок вопроса, если он с картинкой."""
+        await self._page.evaluate(_DECLINE_COOKIES_JS)
+        self._answers_before = (await self._page.evaluate(AI_MODE_STATE_JS)).get("count", 0)
         if jpeg is not None:
-            await self._attach(jpeg, timeout)
-        await self._type(prompt, timeout)
+            await self._paste(jpeg, timeout)
+        await self._page.locator(_QUESTION_BOX).last.fill(text, timeout=timeout * 1000)
+        # событием, а не мышью: щелчок мышью ждёт отрисовки, а в свёрнутом окне её почти нет
+        await self._page.locator(_SEND_BUTTON).last.dispatch_event("click", timeout=timeout * 1000)
 
-    async def _attach(self, jpeg: bytes, timeout: float) -> None:
-        """Пока картинка загружается, «Отправить» на странице есть, но не нажимается."""
-        await self._page.locator(_FILES_MENU).first.click(timeout=timeout * 1000)
-        picture = {"name": "question.jpg", "mimeType": "image/jpeg", "buffer": jpeg}
-        await self._page.locator(_PICTURE_INPUT).first.set_input_files(picture, timeout=timeout * 1000)
-        await self._page.locator(_SEND_BUTTON).first.wait_for(timeout=timeout * 1000)
+    async def _paste(self, jpeg: bytes, timeout: float) -> None:
+        """Вставляет снимок, как Ctrl+V. Пока он загружается, «Отправить» на странице есть, но не нажимается."""
+        started = time.perf_counter()
+        await self._page.locator(_QUESTION_BOX).last.evaluate(_PASTE_JS, b64encode(jpeg).decode())
+        await self._page.locator(_SEND_BUTTON).last.wait_for(timeout=timeout * 1000)
+        logging.info("🌐 Снимок загружен за %.1f с.", time.perf_counter() - started)
 
-    async def _type(self, prompt: str, timeout: float) -> None:
-        await self._page.locator(_QUESTION_BOX).first.fill(prompt, timeout=timeout * 1000)
-        await self._page.locator(_SEND_BUTTON).first.click(timeout=timeout * 1000)
-
-    def is_asked(self, with_picture: bool = False) -> bool:
-        """Вопрос уже задан: он стоит в адресе. У вопроса со снимком там же стоит и метка снимка."""
-        asked = parse_qs(urlparse(self._page.url).query)
-        return "q" in asked and (not with_picture or "vsrid" in asked) and _CAPTCHA_PATH not in self._page.url
+    def is_in(self, page: Page) -> bool:
+        """Чат всё ещё в этом окне. Окно могли закрыть, тогда откроется другое."""
+        return self._page is page
 
     async def tab_id(self) -> str:
         return await tab_id(self._page)
@@ -110,6 +128,8 @@ class AiModePage:
             return AiPageState()   # страница как раз загружается: в следующий раз прочитается
         if _CAPTCHA_RE.search(found["page"]):
             return AiPageState(trouble=_CAPTCHA)
+        if found.get("count", 1) <= self._answers_before:
+            return AiPageState()   # последний ответ ещё на прошлое сообщение
         return AiPageState(self._clean(found["answer"]), found["done"])
 
     @staticmethod

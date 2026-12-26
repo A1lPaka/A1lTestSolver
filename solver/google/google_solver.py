@@ -54,6 +54,7 @@ class GoogleSolver(TestSolver):
         rules = QuestionRules()
         privacy = PrivacyFilter([self._settings.registration_name, self._settings.registration_school])
         prompt = GooglePrompt(self._settings, preparation.subject, preparation.library, rules, privacy)
+        self._chat.use_opening(prompt.opening())
         self._adviser = GoogleAdviser(self._chat, prompt, QuestionCamera(privacy), rules)
         await self._tab.attach(ws_url, test_tab.id)
 

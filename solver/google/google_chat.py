@@ -1,4 +1,4 @@
-"""Один вопрос режиму ИИ: открыть, дождаться ответа, позвать человека на капчу."""
+"""Чат с режимом ИИ: один на весь тест, в окне инкогнито."""
 import asyncio
 import logging
 import time
@@ -7,43 +7,76 @@ from playwright.async_api import Browser
 
 from ..run.settings import Settings
 from ..sources.ai_mode_page import AiModePage, AiPageState
-from .google_tab import GoogleTab
+from ..sources.incognito import IncognitoPage
 from .human_help import HumanHelp
 
 _CHECK_EVERY = 0.15   # сек
 
 
 class GoogleChat:
-    """Капчу не проходит и не обходит: ждёт, пока её пройдёт человек."""
+    """Капчу не проходит и не обходит: ждёт, пока её пройдёт человек. После капчи или сбоя начинает чат заново."""
 
     def __init__(self, settings: Settings, human: HumanHelp) -> None:
         self._wait = settings.google_wait
         self._human = human
-        self._tab = GoogleTab()
+        self._window = IncognitoPage()
+        self._opening: list[str] = []          # с чего начинается чат: просьба и конспект по частям
+        self._page: AiModePage | None = None   # пусто — чат ещё не начат
+
+    def use_opening(self, messages: list[str]) -> None:
+        self._opening = messages
 
     async def ask(self, browser: Browser, prompt: str, jpeg: bytes | None = None) -> AiPageState:
         """Ответ или причина, по которой его нет."""
-        logging.info("🌐 Запрос в Google%s:\n%s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
-        started = time.perf_counter()
         try:
-            state = await self._ask(AiModePage(await self._tab.get(browser)), prompt, jpeg)
+            state = await self._ask(browser, prompt, jpeg)
         except Exception as error:
             reason = str(error).splitlines()[0][:100] if str(error) else repr(error)
             state = AiPageState(trouble=f"не открылся ({reason})")
-        logging.info("🌐 Google, %.1f с: %s", time.perf_counter() - started, state.answer or f"ответа нет, {state.trouble}")
+        if state.trouble:
+            logging.info("🌐 Ответа нет: %s.", state.trouble)
+            self._page = None   # что теперь в этом чате, неизвестно
         return state
 
     async def close(self) -> None:
-        await self._tab.close()
+        self._page = None   # само окно закроется, когда программа отключится от Chrome
 
-    async def _ask(self, page: AiModePage, prompt: str, jpeg: bytes | None) -> AiPageState:
-        await page.open(prompt, self._wait, jpeg)
+    async def _ask(self, browser: Browser, prompt: str, jpeg: bytes | None) -> AiPageState:
+        while True:
+            window = await self._window.get(browser)
+            if self._page is None or not self._page.is_in(window):
+                self._page = AiModePage(window)
+                state = await self._start(self._page)
+            else:
+                state = AiPageState()
+            if not state.trouble:
+                state = await self._send(self._page, prompt, jpeg)
+            if not state.is_captcha:
+                return state
+            await self._human.pass_captcha(self._page)
+            self._page = None
+
+    async def _start(self, page: AiModePage) -> AiPageState:
+        """Первое сообщение короткое: Google кладёт его в адрес страницы, и длинное туда не помещается."""
+        started = time.perf_counter()
+        logging.info("🌐 Новый чат в инкогнито, сообщений до вопросов: %d.", len(self._opening))
+        await page.open(self._opening[0], self._wait)
         state = await self._wait_answer(page)
-        while state.is_captcha:
-            await self._human.pass_captcha(page)
-            if not page.is_asked(jpeg is not None):   # после капчи Google обычно сам возвращается к вопросу
-                await page.open(prompt, self._wait, jpeg)
+        for message in self._opening[1:]:
+            if state.trouble:
+                break
+            await page.say(message, self._wait)
             state = await self._wait_answer(page)
+        logging.info("🌐 Чат %s, %.1f с.", "готов" if not state.trouble else "не начался", time.perf_counter() - started)
+        return state
+
+    async def _send(self, page: AiModePage, prompt: str, jpeg: bytes | None) -> AiPageState:
+        logging.info("🌐 Запрос в Google%s:\n%s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
+        started = time.perf_counter()
+        await page.say(prompt, self._wait, jpeg)
+        state = await self._wait_answer(page)
+        if state.answer:
+            logging.info("🌐 Google, %.1f с: %s", time.perf_counter() - started, state.answer)
         return state
 
     async def _wait_answer(self, page: AiModePage) -> AiPageState:

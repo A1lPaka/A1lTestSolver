@@ -30,6 +30,7 @@ class ReferenceLibrary:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self.sources: list[str] = []   # откуда взяты тексты
+        self._texts: list[str] = []
         self._passages: list[Passage] = []
         self._counts: dict[str, int] = {}   # основа слова → в скольких отрывках она есть
         self._size = 0
@@ -54,6 +55,7 @@ class ReferenceLibrary:
             return False
         self._size += len(text)
         self.sources.append(source)
+        self._texts.append(text)
         for piece in pieces:
             self._add_passage(piece)
         return True
@@ -85,10 +87,19 @@ class ReferenceLibrary:
         for stem in stems:
             self._counts[stem] = self._counts.get(stem, 0) + 1
 
-    def whole_text(self, limit: int) -> str:
-        """Все тексты целиком, если они короче limit; иначе ''. Из двух-трёх отрывков find выбрать не может."""
-        text = " ".join(passage.text for passage in self._passages)
-        return text if len(text) <= limit else ""
+    def parts(self, size: int, limit: int) -> list[str]:
+        """Все тексты подряд, частями не длиннее size, без разреза посреди предложения. Длиннее limit — пусто."""
+        sentences = [sentence for text in self._texts for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text)
+                     if sentence.strip() and not _JUNK_RE.search(sentence)]
+        if sum(map(len, sentences)) > limit:
+            return []
+        parts = [""]
+        for sentence in sentences:
+            for piece in (sentence[i:i + size] for i in range(0, len(sentence), size)):
+                if parts[-1] and len(parts[-1]) + len(piece) >= size:
+                    parts.append("")
+                parts[-1] = f"{parts[-1]}\n{piece}".strip()
+        return [part for part in parts if part]
 
     # --- найти отрывки ---
     def find(self, question: str, extra: str = "") -> list[str]:

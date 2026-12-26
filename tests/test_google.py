@@ -131,12 +131,25 @@ def test_prompt_takes_only_suitable_passage() -> None:
              "Поезда северной ветки ходят строго по расписанию. Кондуктор проверяет билеты у каждого пассажира. "
              "Зимой вагоны отапливают углём, а летом открывают окна, чтобы в купе было не слишком жарко и душно. "
              "На станции продают пирожки, чай и свежие газеты, поэтому стоянка длится целых пятнадцать минут. ")
+    notes += " ".join(f"Комната {i}: стоит шкаф высотой {i * 3} см, рядом кресло и ковёр размером {i * 7} см." for i in range(60))
     asked = choice("Кто зажигал фонарь на старой мельнице?", "Тихон", "Ефим")
     other = choice("Какой газ нужен для горения?", "Азот", "Кислород")
-    maker = prompt_maker(notes=notes)
+    maker = prompt_maker(Settings(google_chat_notes_chars=100), notes=notes)   # такой конспект в чат не помещается
+    assert len(maker.opening()) == 1
     prompt = maker.build(asked, form_for(asked))
     assert "Мастер Тихон" in prompt and len(prompt) < 2500
     assert "Отрывок" not in maker.build(other, form_for(other))
+
+
+def test_notes_go_to_chat_in_parts() -> None:
+    notes = "Пишите на notes@mail.test. " + " ".join(f"Правило {i}: число {i} записано в таблице под своим номером." for i in range(300))
+    maker = prompt_maker(notes=notes)
+    hello, *parts = maker.opening()
+    text = " ".join(part.partition("\n")[2] for part in parts).replace("\n", " ")
+    assert len(hello) < 300 and len(parts) > 2 and all(len(part) < 5200 for part in parts)
+    assert text.count("Правило") == 300 and "записано в таблице" in parts[-1] and "mail" not in text   # ничего не потеряно и не повторено
+    asked = choice("Под каким номером число 7?", "7", "8")
+    assert "в конспекте выше" in maker.build(asked, form_for(asked)) and "Правило" not in maker.build(asked, form_for(asked))
 
 
 def test_prompt_for_book_and_persona() -> None:
@@ -176,6 +189,9 @@ class FakeGoogle:
         self.prompts: list[str] = []
         self.shots: list[bytes | None] = []
 
+    def use_opening(self, messages: list[str]) -> None:
+        self.opening = messages
+
     async def ask(self, browser: Any, prompt: str, jpeg: bytes | None = None) -> AiPageState:
         self.prompts.append(prompt)
         self.shots.append(jpeg)
@@ -193,6 +209,7 @@ class FakeGoogle:
     def _reply(self, prompt: str) -> str:
         if "Поля для ответа" in prompt:
             places = re.findall(r"^\d+\) (.*?) ___", prompt, re.M)
+            places = [prompt.split(f"[{place}]")[0] if f"[{place}]" in prompt else place for place in places]
             return "ОТВЕТ:\n" + " | ".join(self._for_place(place) for place in places) + "\nХотите, объясню?"
         wanted = next(answers for words, answers in self._answers.items() if words in prompt.split("\n")[0])
         labels = {text: label for label, text in re.findall(r"^(\w+)\) (.*)$", prompt, re.M)}
@@ -329,53 +346,77 @@ def test_nobody_answers_and_stop_works() -> None:
     assert done.error == "остановлен" and done.inputs == [] and not any(isinstance(e, AnswerGiven) for e in done.events)
 
 
-# --- вкладка Google ---
-class FakePage:
-    """Капча, пока её не пройдёт человек, потом ответ."""
+# --- чат с Google ---
+class FakeChatPage:
+    """Вместо AiModePage. troubles — что случится на сообщениях по порядку, '' — всё в порядке."""
 
-    def __init__(self, looks: int) -> None:
-        self.looks, self.url, self.opened = looks, "", 0
+    def __init__(self, *troubles: str) -> None:
+        self.troubles, self.said, self.chats, self.is_blocked = list(troubles), [], 0, False
 
-    async def goto(self, url: str, **_: Any) -> None:
-        self.url, self.opened = "https://www.google.com/sorry/index?q=1", self.opened + 1
-        self._asked = url
-
-    async def evaluate(self, js: str) -> dict:
-        return {"answer": "ОТВЕТ: 2", "done": True, "page": ""}
-
-    @property
-    def context(self) -> "FakePage":
+    def __call__(self, window: Any) -> "FakeChatPage":
         return self
 
-    async def new_cdp_session(self, page: Any) -> "FakePage":
-        return self
+    def is_in(self, window: Any) -> bool:
+        return True
 
-    async def send(self, command: str) -> dict:
-        return {"targetInfo": {"targetId": "вкладка Google"}}
+    async def open(self, prompt: str, timeout: float) -> None:
+        self.chats += 1
+        await self.say(prompt, timeout)
 
-    async def detach(self) -> None:
-        pass
+    async def say(self, text: str, timeout: float, jpeg: bytes | None = None) -> None:
+        self.said.append(text)
+        self.trouble = self.troubles.pop(0) if self.troubles else ""
 
-    def human_passed(self) -> None:
-        self.url = self._asked
+    async def state(self) -> AiPageState:
+        return AiPageState(trouble=self.trouble) if self.trouble else AiPageState("ОТВЕТ: 2", True)
+
+    async def tab_id(self) -> str:
+        return "вкладка Google"
 
 
-def test_captcha_waits_for_human() -> None:
-    page, events = FakePage(2), []
+def chat_with(page: FakeChatPage, monkeypatch: pytest.MonkeyPatch) -> tuple[GoogleChat, list[Event]]:
+    events: list[Event] = []
 
     def tell(event: Event) -> None:
         events.append(event)
         if isinstance(event, HumanNeeded):
-            page.human_passed()
+            page.trouble = ""   # человек прошёл капчу
 
     solver = GoogleSolver(Settings(), tell)
     solver._tab.page = SimpleNamespace(is_closed=lambda: False)
 
-    async def get(browser: Any) -> FakePage:
-        return page
-    solver._chat._tab = SimpleNamespace(get=get)
-    state = asyncio.run(solver._chat.ask(None, "вопрос"))
-    assert state.answer == "ОТВЕТ: 2" and page.opened == 1   # второго запроса после капчи нет
+    async def get(browser: Any) -> None:
+        return None
+    solver._chat._window = SimpleNamespace(get=get)
+    solver._chat.use_opening(["привет", "конспект"])
+    monkeypatch.setattr("solver.google.google_chat.AiModePage", page)
+    return solver._chat, events
+
+
+async def ask_all(chat: GoogleChat, *prompts: str) -> list[AiPageState]:
+    return [await chat.ask(None, prompt) for prompt in prompts]
+
+
+def test_one_chat_for_whole_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakeChatPage()
+    chat, _ = chat_with(page, monkeypatch)
+    assert all(state.answer for state in asyncio.run(ask_all(chat, "первый", "второй")))
+    assert page.said == ["привет", "конспект", "первый", "второй"] and page.chats == 1
+
+
+def test_after_failure_next_question_starts_new_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakeChatPage("", "", "не дописал")
+    chat, _ = chat_with(page, monkeypatch)
+    first, second = asyncio.run(ask_all(chat, "первый", "второй"))
+    assert first.trouble and second.answer   # сам первый вопрос не повторяет: на него ответит человек
+    assert page.said == ["привет", "конспект", "первый", "привет", "конспект", "второй"]
+
+
+def test_captcha_waits_for_human(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakeChatPage("", "", "капча")
+    chat, events = chat_with(page, monkeypatch)
+    state, = asyncio.run(ask_all(chat, "вопрос"))
+    assert state.answer == "ОТВЕТ: 2" and page.chats == 2   # после капчи чат начат заново, вместе с конспектом
     assert [type(event) for event in events] == [HumanNeeded, HumanDone] and events[0].place is HumanPlace.GOOGLE
     assert events[0].tab_id == "вкладка Google"   # её откроет щелчок по уведомлению
 
@@ -457,41 +498,64 @@ def test_bad_shot_is_not_sent(tmp_path: Path, color: str, caption: str, reason: 
     assert done.prompts == [] and done.answers == [] and reason in needed[0]
 
 
-GOOGLE = """<!DOCTYPE html><meta charset="utf-8"><textarea hidden></textarea><textarea id="box"></textarea>
-<button aria-haspopup="menu" aria-label="Добавьте файлы, инструменты и выберите модель" onclick="menu()">+</button>
+GOOGLE = """<!DOCTYPE html><meta charset="utf-8"><textarea hidden></textarea><div id="cookies" style="position:fixed;inset:0;background:#fff">
+<button onclick="document.getElementById('cookies').remove()">Отклонить все</button></div><textarea id="box"></textarea>
 <button data-xid="input-plate-send-button" hidden disabled></button>
 <button data-xid="input-plate-send-button" id="send" hidden disabled onclick="send()">Отправить</button><script>
 let picture = '';
-function menu() {
-  const input = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/jpeg,image/png', hidden: true});
-  input.onchange = () => { document.getElementById('send').hidden = false;
-    setTimeout(() => { picture = input.files[0].type + input.files[0].size; document.getElementById('send').disabled = false; }, 400); };
-  document.body.append(input);
-}
-document.getElementById('box').oninput = () => { if (!document.querySelector('[type=file]')) { send_.hidden = send_.disabled = false; } };
-const send_ = document.getElementById('send');
+const box = document.getElementById('box'), button = document.getElementById('send');
+box.onpaste = e => { const file = e.clipboardData.files[0]; button.hidden = false; button.disabled = true;
+  setTimeout(() => { picture = file.type + file.size; button.disabled = false; }, 400); };
+box.oninput = () => { if (!document.getElementById('cookies') && !picture) button.hidden = button.disabled = false; };
 function send() {
-  document.body.insertAdjacentHTML('beforeend', '<div data-container-id="main-col"><p id="a"></p><p data-xid="Gd7Hsc">Подвал</p></div>');
-  document.getElementById('a').innerText = 'ОТВЕТ: ' + picture + '|' + document.getElementById('box').value.length;
+  const answer = 'ОТВЕТ: ' + picture + '|' + box.value.length;
+  picture = box.value = '';
+  setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+    '<div data-container-id="main-col"><p>' + answer + '</p><p data-xid="Gd7Hsc">Подвал</p></div>'), 300);
 }
 </script>"""
 
 
-@pytest.mark.parametrize("jpeg, prompt, answer", [(b"1234567", "вопрос", "image/jpeg7|6"), (None, "ж" * 5000, "|5000")])
-def test_typing_into_google(jpeg: bytes | None, prompt: str, answer: str) -> None:
-    """Снимок и длинный вопрос вводятся на странице. «Отправить» — только когда картинка загрузилась."""
-    async def ask() -> AiPageState:
+def test_talking_to_google() -> None:
+    """В одном чате: длинный текст, потом снимок. Прошлый ответ за новый не принимается, окно о cookie не мешает."""
+    async def talk() -> list[str]:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch()
             page = await browser.new_page()
             await page.route("**/*", lambda route: route.fulfill(body=GOOGLE, content_type="text/html"))
-            google = AiModePage(page)
-            await google.open(prompt, 5, jpeg)
-            state = await google.state()
+            google, answers = AiModePage(page), []
+            for text, jpeg in (("ж" * 5000, None), ("вопрос", b"1234567"), ("ещё", None)):
+                await (google.say(text, 5, jpeg) if answers else google.open(text, 5))
+                while not (state := await google.state()).is_done:
+                    await asyncio.sleep(0.05)
+                answers.append(state.answer)
             await browser.close()
-            return state
-    state = asyncio.run(ask())
-    assert state.is_done and state.answer == "ОТВЕТ: " + answer
+            return answers
+    assert asyncio.run(talk()) == ["ОТВЕТ: |5000", "ОТВЕТ: image/jpeg7|6", "ОТВЕТ: |3"]
+
+
+# --- текст вопроса целиком ---
+def test_whole_text_of_questions() -> None:
+    """Задание, начало длинного текста и места пропусков доходят до Google, а подписи сайта — нет."""
+    async def skip(page: Page, event: Event) -> None:
+        if isinstance(event, HumanNeeded):
+            await page.evaluate("() => [...document.querySelectorAll('button')].find(b => /Пропустить/.test(b.innerText)).click()")
+
+    class Silent(FakeGoogle):
+        def _reply(self, prompt: str) -> AiPageState:
+            return AiPageState(trouble="молчит")
+
+    google = Silent({})
+    asyncio.run(solve("22a_angliyskiy_slozhnyy", google, lambda page, event: skip(page, event)))
+    asked = [prompt.split("\nОтветь одной строкой")[0] for prompt in google.prompts]
+    assert len(asked) == 16
+    assert "Поставьте глаголы" in asked[6] and "1) 1) By next June they ___ (be) married" in asked[6]
+    assert "один предлог. The finance director was accused [Пропуск 1] hiding" in asked[7] and "not acted alone" in asked[7]
+    assert "Выберите артикль" in asked[8] and "[Пропуск 6] happiness does not depend on the weather" in asked[8]
+    assert "Перетащите к каждой реплике" in asked[10] and asked[10].count("It wasn’t me") == 1
+    assert "we stopped [Пропуск 1] some petrol" in asked[12]
+    assert "Сколько ошибок в тексте? Одна ошибка" in asked[14] and "there tomorrow." in asked[14]
+    assert not [text for text in asked if re.search("Тип ответа|ПРОПУЩЕНО|из 16|Внимание!|Предыдущий", text)]
 
 
 # --- списки, таблицы, пары, порядок, перетаскивание ---

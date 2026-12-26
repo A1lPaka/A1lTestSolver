@@ -11,6 +11,7 @@ from .forms_list import form_for
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt, verdict
 from .question_camera import NoPicture, QuestionCamera, Shot
+from .whole_question import WholeQuestion
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class GoogleAdviser:
         self._camera = camera
         self._rules = rules
         self._exact = ExactAnswer()
+        self._whole = WholeQuestion()
         self._answers: dict[str, list[str]] = {}   # вопрос и его картинка → ответ, до конца теста
 
     async def advise(self, browser: Browser, question: Question) -> Advice:
@@ -52,8 +54,9 @@ class GoogleAdviser:
         return advice
 
     async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
+        whole = await self._whole.read(question)
         for is_retry in (False, True):
-            prompt = self._prompt.build(question, form, shot, is_retry)
+            prompt = self._prompt.build(whole, form, shot, is_retry)
             if not prompt:
                 return Advice(trouble="В вопросе не нашлось текста.")
             state = await self._chat.ask(browser, prompt, shot.jpeg if shot else None)
