@@ -7,7 +7,7 @@ from typing import Any, Self
 from ..text import _norm
 
 # Номер вопроса с сайта: «3.», «17 вопрос», «Вопрос 3.», «Задание №3:» — не часть условия
-_SITE_NUMBER_RE = re.compile(r"^\W*(?:(?:вопрос|задани[ея]|задача)\s*(?:№\s*)?\d{1,3}(?!\d)\s*[.):]?\s*"
+_SITE_NUMBER_RE = re.compile(r"^\W*(?:(?:вопрос|задани[ея]|задача)\s*(?:[№#]\s*)?\d{1,3}(?!\d)\s*[.):]?\s*"
                              r"|\d{1,3}\s*[.)]?\s+(?:вопрос\b\s*)?)", re.I)
 _TIMER_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b|осталось[^.]{0,30}", re.I)
 _PICTURE_NAME_RE = re.compile(r"(Картинка|Вариант) \d+")

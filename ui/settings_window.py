@@ -38,7 +38,7 @@ class SettingsWindow(Win98Window):
 
     def _create_tab_lists(self) -> None:
         self._test_label = Label(self, "Вкладка с тестом")
-        self._test_list = ListBox(self, rows=TAB_ROWS)
+        self._test_list = ListBox(self, rows=TAB_ROWS, can_clear=True)
         self._test_list.selected.connect(self._choose_test)
         self._notes_label = Label(self, "Вкладки с конспектами")
         self._notes_list = CheckList(self, rows=TAB_ROWS)
@@ -116,7 +116,7 @@ class SettingsWindow(Win98Window):
     # --- выбор человека ---
 
     def _choose_test(self, index: int) -> None:
-        self._test_id = self._tabs[index].id
+        self._test_id = "" if index == NOTHING_SELECTED else self._tabs[index].id
         self._show_notes()
         self._refresh_buttons()
 

@@ -444,6 +444,52 @@ def test_pictures_in_options() -> None:
     assert len(done.prompts) == 4 and all(done.shots)
 
 
+CARDS = """<!DOCTYPE html><meta charset="utf-8"><style>.card{display:inline-block;position:relative;width:200px;height:140px;cursor:pointer;border:1px solid #ccc}
+.card.active{border-color:#00f}.zoom{position:absolute;top:8px;left:8px;width:36px;height:36px}.error{opacity:0;height:20px}
+.helper{position:absolute;left:-9999px;width:20px}</style><main id="quiz"><button onclick="draw()">Начать</button></main><script>
+let n = 0;
+function draw() {
+  document.getElementById('quiz').innerHTML = n > 2 ? '<h2>Спасибо!</h2><p id="log">' + log.join() + '</p>' : `<img alt="" width="600" height="300" src="${PIC('gray')}">
+    <div class="title">Вопрос #${n + 1}<span>*</span></div><div><input class="helper" type="text" tabindex="-1" aria-hidden="true">` +
+    ['red', 'lime', 'blue', 'gray'].map((c, i) => `<div class="card" role="button" tabindex="0" onclick="pick(this, ${i + 1})"><img alt="${i + 1}" width="180" height="120" src="${PIC(c)}">
+      <svg class="zoom" role="button" tabindex="0" aria-label="Открыть в отдельном окне" onclick="event.stopPropagation(); log.push('лупа')"><rect width="36" height="36"/></svg></div>`).join('') +
+    '<div class="error" role="alert"></div></div>';
+}
+const log = [], PIC = c => `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='${c}'/></svg>`;
+function pick(card, i) { log.push(i); card.classList.add('active'); setTimeout(() => { n++; draw(); }, 150); }
+</script>"""
+
+
+def test_picture_cards_with_zoom_button(tmp_path: Path) -> None:
+    """Матрицы WebAsk: в карточке кнопка-лупа, рядом служебное поле и прозрачный блок, а вместо условия — «Вопрос #1»."""
+    page = tmp_path / "cards.html"
+    page.write_text(CARDS, encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 4", "ОТВЕТ: 2", "ОТВЕТ: 3")))
+    assert done.answers == [["4"], ["2"], ["3"]] and len(done.prompts) == 3 and all(done.shots)
+    assert "на приложенной картинке" in done.prompts[0] and "от 1 до 4" in done.prompts[0]
+    assert "лупа" not in " ".join(done.actions)
+
+
+EXAM = """<!DOCTYPE html><meta charset="utf-8"><style>.link{cursor:pointer}</style><main><p>Работа из двух заданий.</p>
+<div><div class="link">Версия для печати и копирования</div><div class="link">Наверх</div></div>
+<div><p>Задание 1. В тре\u00adуголь\u00adни\u00adке ABC угол C равен 90°, CH — вы\u00adсо\u00adта, <img class="tex" width="60" height="20" alt="AB = 13," src="PIC">
+<img class="tex" width="60" height="20" alt="тан\u00adгенс A = 5." src="PIC"> Най\u00adди\u00adте BH.</p><input type="text"></div></main>"""
+
+
+def test_exam_with_hyphens_and_formula_pictures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сайт ЕГЭ: невидимые переносы («вы-со-та» — не «вы»), формулы картинками, служебные ссылки, обычный снимок зависает."""
+    async def hang(*args: Any, **kwargs: Any) -> bytes:
+        raise TimeoutError("Timeout 3000ms exceeded")
+    monkeypatch.setattr("playwright.async_api.Locator.screenshot", hang)
+    page = tmp_path / "exam.html"
+    page.write_text(EXAM.replace("PIC", PICTURE.format("lime")), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 12,5")))
+    assert done.answers == [["12,5"]] and "высота, AB = 13, тангенс A = 5. Найдите BH" in done.prompts[0]
+    assert "Правильного ответа нет" not in done.prompts[0]
+    colors = Image.open(io.BytesIO(done.shots[0])).convert("RGB").getcolors(1 << 24)
+    assert any(green > 200 and red < 60 for _, (red, green, blue) in colors)
+
+
 def test_everything_on_picture() -> None:
     google = FakeGoogle({f"рисунке {n}": [letter] for n, letter in enumerate("БГАВ", 1)})
     done = asyncio.run(solve("10d_vsyo_na_kartinke", google))

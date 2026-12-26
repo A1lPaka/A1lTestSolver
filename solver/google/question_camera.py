@@ -1,7 +1,9 @@
 """Снимок вопроса для Google: только картинки вопроса и варианты, без остальной страницы."""
 import asyncio
+import base64
 import hashlib
 import io
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -110,6 +112,7 @@ _ABOUT_PICTURE_RE = re.compile(
     r"\b(?:на|по)\s+(?:\w+\s+)?(?:рисунк\w+|картинк\w+|фото\w*|схем[еы]\w*|график[еу]|диаграмм\w+|карте|снимк\w+|изображени\w+)"
     r"|\b(?:рисунок|картинк\w+|схема|график)\s+(?:ниже|выше)", re.I)
 _TIMEOUT = 6000          # мс
+_SHOT_TIMEOUT = 3000     # дольше обычный снимок не ждём: есть запасной
 _MAX_HEIGHT = 3000       # выше — это уже не картинка, а кусок страницы
 _ROW_WIDTH, _GAP, _LABEL = 1400, 20, 36
 _SMALL, _LARGE = (1000, 700), 3000
@@ -181,7 +184,26 @@ class QuestionCamera:
         box = await element.bounding_box(timeout=_TIMEOUT)
         if not box or box["height"] > _MAX_HEIGHT:
             raise NoPicture("Картинка вопроса слишком большая для снимка.")
-        return await element.screenshot(type="png", scale="css", animations="disabled", timeout=_TIMEOUT)
+        try:
+            return await element.screenshot(type="png", scale="css", animations="disabled", timeout=_SHOT_TIMEOUT)
+        except Exception as error:
+            logging.info("Обычный снимок не вышел (%s), снимаю напрямую.", str(error).splitlines()[0][:80])
+            return await asyncio.wait_for(QuestionCamera._take_directly(frame.page, element), _TIMEOUT / 1000)
+
+    @staticmethod
+    async def _take_directly(page: Any, element: Any) -> bytes:
+        """Снимок без ожиданий Playwright: тот ждёт, пока страница перерисуется и загрузит шрифты, а страница с рекламой
+        или закрытая другим окном может этого не сделать."""
+        await element.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})", timeout=_TIMEOUT)
+        box = await element.bounding_box(timeout=_TIMEOUT)
+        x, y = await page.evaluate("() => [scrollX, scrollY]")
+        session = await page.context.new_cdp_session(page)
+        try:
+            shot = await session.send("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": True, "clip": {
+                "x": box["x"] + x, "y": box["y"] + y, "width": box["width"], "height": box["height"], "scale": 1}})
+        finally:
+            await session.detach()
+        return base64.b64decode(shot["data"])
 
     @staticmethod
     async def _hide_floating(frame: Any, target: Any) -> None:

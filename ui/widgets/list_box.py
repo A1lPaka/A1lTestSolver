@@ -15,10 +15,12 @@ class ListBox(PixelWidget):
     """Белое вдавленное поле со строками. Полоса прокрутки появляется, когда строки не помещаются."""
     selected = Signal(int)
 
-    def __init__(self, parent: PixelWidget, items: list[str] | None = None, rows: int = 5) -> None:
-        """rows — сколько строк видно сразу."""
+    def __init__(self, parent: PixelWidget, items: list[str] | None = None, rows: int = 5,
+                 can_clear: bool = False) -> None:
+        """rows — сколько строк видно сразу. can_clear — щелчок по выбранной строке снимает выбор."""
         super().__init__(parent)
         self._shown_rows = rows
+        self._can_clear = can_clear
         self._items: list[str] = list(items or [])
         self._current = NOTHING_SELECTED
         self._scroll = ScrollBar(self)
@@ -53,6 +55,13 @@ class ListBox(PixelWidget):
             self._current = index
             self.update()
             self.selected.emit(index)
+
+    def clear(self) -> None:
+        """Снимает выбор. Сигнал selected придёт с NOTHING_SELECTED."""
+        if self._current != NOTHING_SELECTED:
+            self._current = NOTHING_SELECTED
+            self.update()
+            self.selected.emit(NOTHING_SELECTED)
 
     def preferred_size(self) -> Size:
         sizes = self.theme.sizes
@@ -116,7 +125,10 @@ class ListBox(PixelWidget):
 
     def _click_row(self, index: int) -> None:
         """Что делает щелчок по строке. Ниже последней строки index больше числа строк."""
-        self.select(index)
+        if self._can_clear and index == self._current:
+            self.clear()
+        else:
+            self.select(index)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         turn = event.angleDelta().y()

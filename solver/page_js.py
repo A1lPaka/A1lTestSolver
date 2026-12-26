@@ -4,8 +4,19 @@ import re
 # ---------- Распознавание вопросов на странице (делает код, а не модель) ----------
 # JS запускается в каждом фрейме вкладки с тестом. Находит вопросы, определяет их тип,
 # помечает нужные элементы атрибутом data-qa и возвращает описание.
+# Формула картинкой: сайт сам пишет её словами в alt («тангенс A = 5»), без этого в условии дыра.
+FORMULA_ALT_JS = r"""
+  const formulaAlt = e => {
+    if (!e || e.tagName !== 'IMG') return '';
+    const alt = (e.getAttribute('alt') || '').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+    const isFormula = /(^|[\s_-])(tex|latex|formula|math|mathjax)([\s_-]|$)/i.test(e.getAttribute('class') || '')
+      || /latex|formula|codecogs/i.test((e.getAttribute('src') || '').slice(0, 300));
+    return isFormula && !/^(формула|formula|картинка|рисунок|image|img|latex|tex)?\W*\d*$/i.test(alt) ? alt : '';
+  };
+"""
 _ANALYZE_JS = r"""
 (prefix) => {
+""" + FORMULA_ALT_JS + r"""
   const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|ответить|подтверд|продолж|принять|проверить$|next|continue'
     // «К следующим заданиям», «На вторую страницу», «Ещё задание», «Вторая таблица», «Вопросы дальше»
     + '|к следующ|на (следующ|втор|трет)\\S* (страниц|лист)|(ещё|еще|втор\\S*|трет\\S*) (задани|вопрос|таблиц|страниц|лист|част)|вопросы дальше)', 'i');
@@ -42,7 +53,8 @@ _ANALYZE_JS = r"""
     return p.trim().length >= 6;
   })());
 
-  const clean = s => (s == null ? '' : String(s)).replace(/\s+/g, ' ').trim();
+  // \u00ad — невидимый перенос: с ним «вы-сота» читается как слово «вы»
+  const clean = s => (s == null ? '' : String(s)).replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
   const cls = el => (el && el.getAttribute && el.getAttribute('class')) || '';
   const visible = el => {
     if (!el || el.nodeType !== 1 || !el.isConnected) return false;
@@ -55,7 +67,8 @@ _ANALYZE_JS = r"""
   const textOf = el => {
     if (!el) return '';
     // формула или степень: обычный innerText теряет их («e⁻²ˣ» → «e 2 x», «10³» → «103»)
-    const t = el.querySelector && el.querySelector('math,sup,sub') ? textExcept(el, []) : clean(el.innerText);
+    const hasFormula = el.querySelector && (el.querySelector('math,sup,sub') || clean(el.innerText) && [...el.querySelectorAll('img')].some(formulaAlt));
+    const t = hasFormula ? textExcept(el, []) : clean(el.innerText);
     if (t) return t;
     const img = el.querySelector && el.querySelector('img[alt]');
     return clean(el.getAttribute('aria-label')) || (img ? clean(img.alt) : '') || clean(el.getAttribute('title'));
@@ -66,9 +79,10 @@ _ANALYZE_JS = r"""
   // выделение без классов: фон/цвет/жирность отличаются от большинства соседей того же вида
   const styleDiffers = el => {
     const p = el.parentElement; if (!p || el.matches(':hover')) return false;
-    const all = [...p.children].filter(k => k.tagName === el.tagName);
-    // после ответа остальные варианты стали блеклыми (opacity), а выбранный — нет
     const op = k => parseFloat(getComputedStyle(k).opacity);
+    // совсем прозрачный сосед — не вариант, а спрятанный блок сайта (место для сообщения об ошибке)
+    const all = [...p.children].filter(k => k.tagName === el.tagName && op(k) > 0.05);
+    // после ответа остальные варианты стали блеклыми (opacity), а выбранный — нет
     if (all.length >= 2 && all.some(k => op(k) < 0.7) && op(el) >= 0.9) return true;
     if (all.length < 3) return false;
     const st = k => { const s = getComputedStyle(k); return s.backgroundColor + '|' + s.color + '|' + s.fontWeight + '|' + s.textDecorationLine; };
@@ -140,6 +154,7 @@ _ANALYZE_JS = r"""
   const SUBS = {'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉'};
   // Текст узла: формула — целиком и один раз, верхний / нижний индекс — знаком (\u0001 = без пробела перед ним)
   const nodeText = (n, seen) => {
+    if (n.nodeType === 1) return visible(n) ? formulaAlt(n) : '';
     const p = n.parentElement;
     const kt = p.closest('.katex'), m = kt ? kt.querySelector('math') : p.closest('math');
     if (m) {
@@ -156,7 +171,7 @@ _ANALYZE_JS = r"""
   // формулу KaTeX / MathJax рисуют отдельно, а её текст прячут — видимость смотрим у всей формулы
   const shown = p => visible(p.closest('.katex,mjx-container,math') || p);
   const textExcept = (root, ex) => {
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     const parts = [], seen = new Set(); let n;
     while ((n = w.nextNode())) {
       const p = n.parentElement;
@@ -167,7 +182,7 @@ _ANALYZE_JS = r"""
     return glue(parts);
   };
   const textBefore = (root, first) => {
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     const parts = [], seen = new Set(); let n;
     while ((n = w.nextNode())) {
       if (first.contains(n) || !(first.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING)) break;
@@ -287,20 +302,29 @@ _ANALYZE_JS = r"""
     if (!d || !visible(box) || ![...d.l, ...d.r].every(t => textExcept(box, []).includes(t))) { box.removeAttribute('data-qa-pairs'); continue; }
     addGroup({kind: 'pairs', box, saved: d, els: [box]});
   }
+  // кнопка-значок в углу картинки-варианта (лупа «открыть в отдельном окне», «i») — не самостоятельная кнопка
+  const area = el => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+  const isCornerIcon = (k, card) => k.matches('button,[role=button]') && !clean(k.innerText) && area(k) < area(card) / 4
+    && !!card.querySelector('img,canvas,[style*="background-image"]');
+  const cornerIcons = new Set();
+  // кнопки самого сайта рядом с вопросами
+  const SERVICE_RE = /^(наверх|вверх|к началу( страницы)?|(версия )?для печати.*|версия для печати.*|распечатать.*|печать|поделиться|scroll to top|back to top|print)$/i;
   const cands = [];
   for (const el of document.querySelectorAll('[role=button],[role=option],button,li,label,div,span,a,td,p')) {
-    if (inTaken(el) || !visible(el) || el.closest(SITE_UI) || el.closest(RATING_SEL)) continue;
+    if (cornerIcons.has(el) || inTaken(el) || !visible(el) || el.closest(SITE_UI) || el.closest(RATING_SEL)) continue;
     if (el.matches(DD_SEL) || el.closest(DD_SEL) || dragLike(el)) continue;
     if (el.hasAttribute('data-qa-dd') || PH_RE.test(textOf(el)) && textOf(el).length <= 45) continue;   // это список, а не вариант
     if (el.tagName === 'A' && /^(https?:|\/)/i.test(el.getAttribute('href') || '')) continue;
     const role = el.getAttribute('role');
     const explicit = role === 'button' || role === 'option' || el.tagName === 'BUTTON' || el.hasAttribute('onclick');
     if (!explicit && !(pointer(el) && !(el.parentElement && pointer(el.parentElement)))) continue;
-    if (el.querySelector('input,select,textarea,button,[role=button]')) continue;
+    const inner = [...el.querySelectorAll('input,select,textarea,button,[role=button]')];
+    if (inner.length && !(explicit && inner.every(k => isCornerIcon(k, el)))) continue;
+    inner.forEach(k => cornerIcons.add(k));
     const t = textOf(el);
     // ▲ ▼ ✕ и прочие значки — не варианты; но знаки сравнения и действий — варианты («8 … 11»)
     if (!t || (!/[\p{L}\p{N}]/u.test(t) && !/^[<>=+\-−–×÷*\/≠≤≥±:]{1,3}$/.test(t))) continue;
-    if (t.length > 200 || btnText(NAV_RE, t) || btnText(FINAL_RE, t) || btnText(SKIP_RE, t) || ANSWER_BTN_RE.test(t)) continue;
+    if (t.length > 200 || btnText(NAV_RE, t) || btnText(FINAL_RE, t) || btnText(SKIP_RE, t) || ANSWER_BTN_RE.test(t) || SERVICE_RE.test(t)) continue;
     cands.push(el);
   }
   const sig = el => el.tagName + '.' + cls(el).split(/\s+/).filter(c => c && !STATE_CLS.test(c) && !AFTER_CLS.test(c)).sort().join('.');
@@ -382,6 +406,7 @@ _ANALYZE_JS = r"""
   for (const el of document.querySelectorAll(TXT_SEL)) {
     if (!visible(el) || el.disabled || (el.readOnly && !isSlider(el)) || inTaken(el) || isReg(el) || el.closest(SITE_UI)) continue;
     if (el.closest(DD_SEL)) continue;
+    if (el.getAttribute('aria-hidden') === 'true' && el.tabIndex < 0) continue;   // служебное поле сайта, человеку в него не писать
     if (el.parentElement && el.parentElement.closest('[contenteditable=""],[contenteditable=true]')) continue;
     if (/^\s*(https?:\/\/|<\w)/i.test(el.value || '')) continue;   // «Скопируйте ссылку / HTML-код» — не вопрос
     fields.push({el});
@@ -1045,8 +1070,8 @@ _OPTION_STATE_JS = r"""
   // выделение без классов: стиль отличается от большинства соседей (полосатые строки не в счёт)
   const differs = e => {
     const p = e.parentElement; if (!p || e.matches(':hover')) return false;
-    const all = [...p.children].filter(k => k.tagName === e.tagName);
     const op = k => parseFloat(getComputedStyle(k).opacity);
+    const all = [...p.children].filter(k => k.tagName === e.tagName && op(k) > 0.05);   // прозрачный сосед — не вариант
     if (all.length >= 2 && all.some(k => op(k) < 0.7) && op(e) >= 0.9) return true;
     if (all.length < 3) return false;
     const ss = all.map(st);
@@ -1235,7 +1260,7 @@ _DEEP_TEXT_JS = """(limit) => {
     }
   };
   try { walk(document, 0); } catch (e) {}
-  return t.slice(0, limit);
+  return t.replace(/\\u00ad/g, '').slice(0, limit);
 }"""
 # То же, но весь текст веб-компонентов, включая скрытые вкладки («Показать мои ответы» с «Баллов: 1 из 1»):
 # процент итога сайт может рисовать картинкой, а разбор по вопросам лежит в скрытой вкладке.
@@ -1257,5 +1282,5 @@ _DEEP_ALLTEXT_JS = """(limit) => {
     }
   };
   try { walk(document, 0); } catch (e) {}
-  return t.slice(0, limit);
+  return t.replace(/\\u00ad/g, '').slice(0, limit);
 }"""

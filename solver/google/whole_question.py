@@ -4,12 +4,14 @@ import logging
 import re
 from dataclasses import replace
 
+from ..page_js import FORMULA_ALT_JS
 from ..questions import Question, QuestionType
 from ..text import _norm
 
 # Поднимается от полей ответа вверх и на каждом уровне отдаёт строки текста до последнего поля.
 # Места ответа отмечены: [Пропуск 1]. inline — все места стоят внутри одного абзаца, то есть это пропуски в тексте.
 _LEVELS_JS = r"""([ids, gapIds, rowIds]) => {
+""" + FORMULA_ALT_JS + r"""
   const get = id => id && document.querySelector('[data-qa="' + id + '"]');
   const own = ids.map(get).filter(Boolean), gaps = gapIds.map(get);
   if (!own.length || gaps.some(g => !g)) return null;
@@ -36,8 +38,9 @@ _LEVELS_JS = r"""([ids, gapIds, rowIds]) => {
   const read = root => {
     const lines = [''];
     const walk = node => {
-      if (node.nodeType === 3) { lines[lines.length - 1] += node.data.replace(/\s+/g, ' '); return true; }
+      if (node.nodeType === 3) { lines[lines.length - 1] += node.data.replace(/\u00ad/g, '').replace(/\s+/g, ' '); return true; }
       if (node.nodeType !== 1) return true;
+      if (formulaAlt(node)) { lines[lines.length - 1] += ' ' + formulaAlt(node) + ' '; return true; }
       const gap = gaps.indexOf(node);
       if (gap >= 0 && !boxes.length) { lines[lines.length - 1] += ' [Пропуск ' + (gap + 1) + '] '; return !!end || node !== last; }
       if (boxes.includes(node)) return !node.contains(last);
@@ -70,7 +73,7 @@ _LEVELS_JS = r"""([ids, gapIds, rowIds]) => {
       if (n === rows[i]) parts.push(' ___ ');
       else if (n.nodeType === 3 && !rows[i].contains(n) && !n.parentElement.closest(SKIP) && n.parentElement.getClientRects().length) parts.push(n.data);
     }
-    return box.querySelector(MATH) ? '' : parts.join('').replace(/\s+/g, ' ').trim();
+    return box.querySelector(MATH) ? '' : parts.join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
   });
   return {levels, inline, lines};
 }"""

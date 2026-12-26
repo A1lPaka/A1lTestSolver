@@ -195,6 +195,18 @@ def test_list_selects_clicked_row(window):
     assert box.current == 1
 
 
+def test_second_click_clears_choice(window):
+    """Снимается только там, где это разрешено: модель должна быть выбрана всегда."""
+    heard = []
+    for can_clear, expected in ((True, [1, -1]), (False, [1])):
+        box = shown(ListBox(window, ["один", "два", "три"], can_clear=can_clear), height=48)
+        heard.clear()
+        box.selected.connect(heard.append)
+        click(box, 10, 18)
+        click(box, 10, 18)
+        assert heard == expected and box.current == expected[-1]
+
+
 def test_list_scrolls_to_selected(window):
     box = shown(ListBox(window, [str(number) for number in range(20)]), height=48)   # видно 4 строки
     box.select(10)

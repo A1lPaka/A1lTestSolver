@@ -42,9 +42,10 @@ class GooglePrompt:
     def build(self, question: Question, form: AnswerForm, shot: Shot | None = None, is_retry: bool = False) -> str:
         """Пустая строка — в вопросе нет текста."""
         text = without_site_number(question.text.lstrip("…")).strip()[-self._settings.google_question_chars:]
-        if question.picture.holds_question:
+        has_words = bool(re.search(r"\w", text))
+        if question.picture.holds_question or shot and not has_words:   # «Вопрос #1» и картинка — условия словами нет
             text = "он на приложенной картинке."
-        elif not re.search(r"\w", text):
+        elif not has_words:
             return ""
         elif shot:
             text += " (картинка к вопросу приложена)"

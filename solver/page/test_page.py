@@ -81,8 +81,12 @@ class TestPage:
                 if not f.is_detached() and (f is self.page.main_frame or not _AD_FRAME_RE.search(f.url or ""))]
 
     def frames_test_first(self) -> list:
-        """Все фреймы, но фрейм с тестом первым: результат скорее всего в нём."""
-        return ([self.live_test_frame] if self.live_test_frame else []) + self.frames()
+        """Где искать результат. Тест живёт во вложенном фрейме — только в нём: на странице вокруг бывают баллы
+        чужих тестов («Максимум 15 баллов»)."""
+        test = self.live_test_frame
+        if test is not None and test is not self.page.main_frame:
+            return [test]
+        return ([test] if test else []) + self.frames()
 
     async def run_in_frames(self, frames: list, js: str, make_arg: Callable[[int], Any] | None = None,
                             timeout: float = 4) -> list:
