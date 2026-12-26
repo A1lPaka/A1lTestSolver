@@ -343,6 +343,19 @@ class FakePage:
     async def evaluate(self, js: str) -> dict:
         return {"answer": "ОТВЕТ: 2", "done": True, "page": ""}
 
+    @property
+    def context(self) -> "FakePage":
+        return self
+
+    async def new_cdp_session(self, page: Any) -> "FakePage":
+        return self
+
+    async def send(self, command: str) -> dict:
+        return {"targetInfo": {"targetId": "вкладка Google"}}
+
+    async def detach(self) -> None:
+        pass
+
     def human_passed(self) -> None:
         self.url = self._asked
 
@@ -364,6 +377,7 @@ def test_captcha_waits_for_human() -> None:
     state = asyncio.run(solver._chat.ask(None, "вопрос"))
     assert state.answer == "ОТВЕТ: 2" and page.opened == 1   # второго запроса после капчи нет
     assert [type(event) for event in events] == [HumanNeeded, HumanDone] and events[0].place is HumanPlace.GOOGLE
+    assert events[0].tab_id == "вкладка Google"   # её откроет щелчок по уведомлению
 
 
 # --- вопросы картинками ---

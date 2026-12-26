@@ -3,6 +3,12 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+class SolverChoice(Enum):
+    """Кто отвечает на вопросы. Модель какая именно — отдельно, в StartChoice.model."""
+    GOOGLE = "Google ИИ-поиск"
+    MODEL = "Модель"
+
+
 class PersonaMode(Enum):
     """Режим «в образе»: как отвечать на вопросы о себе."""
     OFF = "Без образа"
@@ -27,5 +33,6 @@ class StartChoice:
     """Всё, что нужно для запуска."""
     test_id: str
     note_ids: tuple[str, ...]
-    model: str
+    model: str               # помнится, даже когда отвечает Google
     persona: Persona
+    solver: SolverChoice = SolverChoice.MODEL

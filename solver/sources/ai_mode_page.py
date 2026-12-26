@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from playwright.async_api import Page
 
 from ..text import _CAPTCHA_RE
+from .chrome import tab_id
 
 _ADDRESS = "https://www.google.com/search?udm=50&hl=ru&q={q}"   # udm=50 — это и есть режим ИИ
 
@@ -93,6 +94,9 @@ class AiModePage:
         """Вопрос уже задан: он стоит в адресе. У вопроса со снимком там же стоит и метка снимка."""
         asked = parse_qs(urlparse(self._page.url).query)
         return "q" in asked and (not with_picture or "vsrid" in asked) and _CAPTCHA_PATH not in self._page.url
+
+    async def tab_id(self) -> str:
+        return await tab_id(self._page)
 
     async def state(self) -> AiPageState:
         address = urlparse(self._page.url)

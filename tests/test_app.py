@@ -16,11 +16,13 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
-from solver.events import AnswerGiven, ErrorHappened, Finished, HelpNeeded, Outcome, QuestionShown, Stage, StageStarted
+from solver.events import (
+    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown, Stage, StageStarted,
+)
 from solver.model.installed_models import installed_models
 from solver.sources import Chrome, ChromeLauncher
 from qt_wait import wait_for
-from ui.choices import Persona, PersonaMode, TabRow
+from ui.choices import Persona, PersonaMode, SolverChoice, TabRow
 from ui.settings_window import SettingsWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckList, ListBox, Win98Button
@@ -67,11 +69,35 @@ def test_choice_has_everything(window):
     assert not start_button(window).isEnabled()    # тест ещё не выбран
     click_row(tests, 0)
     click_row(notes, 1)
-    click_row(models, 0)
+    click_row(models, 1)    # первый в списке — Google
     sent = []
     window.start_clicked.connect(sent.append)
     QTest.mouseClick(start_button(window), LEFT)
     assert (sent[0].test_id, sent[0].note_ids, sent[0].model) == ("a", ("c",), "другая:4b")
+    assert sent[0].solver is SolverChoice.MODEL
+
+
+def test_google_does_not_need_ollama(window):
+    tests, _, models, _ = lists(window)
+    click_row(tests, 0)
+    for found in (None, [], ["другая:4b"]):    # Ollama не отвечает, пустая, нет нужной модели
+        window.set_models(found)
+        assert models._items == ["Google ИИ-поиск", *(found or [])] and models.current == -1
+        assert not start_button(window).isEnabled()
+    click_row(models, 0)
+    window.set_models(None)
+    assert start_button(window).isEnabled() and models.current == 0
+    assert (window.choice.solver, window.choice.model) == (SolverChoice.GOOGLE, MODEL)
+    window.set_models([MODEL])
+    assert models.current == 0    # Ollama ожила — выбор не перескочил
+    click_row(models, 1)
+    assert window.choice.solver is SolverChoice.MODEL
+
+
+def test_google_is_there_before_ollama_answers(application):
+    window = SettingsWindow(Win98Theme(zoom=PIXEL), MODEL, Persona(), SolverChoice.GOOGLE)
+    assert lists(window)[2]._items == ["Google ИИ-поиск"] and lists(window)[2].current == 0
+    window.close()
 
 
 def test_choice_stays_when_tabs_change(window):
@@ -153,12 +179,20 @@ def test_window_stays_without_focus(program, elsewhere):
 def test_choice_file(tmp_path):
     file = ChoiceFile(tmp_path / "choice.json", MODEL)
     assert file.load() == SavedChoice(MODEL)
-    choice = SavedChoice("другая:4b", Persona(PersonaMode.ON, "кот"))
+    choice = SavedChoice("другая:4b", Persona(PersonaMode.ON, "кот"), SolverChoice.GOOGLE)
     file.save(choice)
     assert file.load() == choice
 
 
-@pytest.mark.parametrize("text", ["", "[]", "{}", '{"model": "x", "persona_mode": "?", "character": ""}'])
+def test_old_choice_file(tmp_path):
+    """В файлах прошлых версий про решателя ничего нет."""
+    path = tmp_path / "choice.json"
+    path.write_text('{"model": "другая:4b", "persona_mode": "OFF", "character": ""}', encoding="utf-8")
+    assert ChoiceFile(path, MODEL).load() == SavedChoice("другая:4b")
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"model": "x", "persona_mode": "?", "character": ""}',
+                                  '{"model": "x", "persona_mode": "ON", "character": "", "solver": "?"}'])
 def test_broken_choice_file_is_ignored(tmp_path, text):
     path = tmp_path / "choice.json"
     path.write_text(text, encoding="utf-8")
@@ -178,6 +212,14 @@ class FakeLauncher:
 
 
 class NoTabs:
+    def __init__(self):
+        self.shown, self.error = [], None
+
+    def show(self, tab_id):
+        if self.error:
+            raise self.error
+        self.shown.append(tab_id)
+
     def look(self):
         return None
 
@@ -259,6 +301,12 @@ def test_persona_is_remembered(program):
     assert wait_for(lambda: program._choice_file.load().persona.mode is PersonaMode.ON)
 
 
+def test_google_is_remembered(program):
+    program.show_tabs(TABS)
+    click_row(lists(program._settings)[2], 0)
+    assert wait_for(lambda: program._choice_file.load() == SavedChoice(MODEL, Persona(), SolverChoice.GOOGLE))
+
+
 # --- тест идёт ---
 
 @pytest.fixture
@@ -295,6 +343,25 @@ def test_done_goes_to_tray_and_notice_opens_answers(running):
     assert all(part in screens.answers._text.text for part in ("1. Рим", "8 из 10", "Проверьте вопрос 2."))
     QTest.mouseClick(start_button(screens.answers), LEFT)
     assert running._settings.isVisible() and not screens.answers.isVisible()
+
+
+def test_human_is_called(running):
+    progress, tabs = running._screens.progress, running._tabs
+    for event in (StageStarted(Stage.SOLVING), QuestionShown("7", "Столица?"), AnswerGiven("Столица?", ["Рим"])):
+        FakeRun.last.happened.emit(event)
+    progress.close()    # окно в трее: остаётся только уведомление
+    FakeRun.last.happened.emit(HumanNeeded("Пройдите проверку", HumanPlace.GOOGLE, "g"))
+    assert running.notices == [("Нужна ваша помощь", "Пройдите проверку")] and progress._answer.text == "Пройдите проверку"
+    running._tray.messageClicked.emit()
+    assert wait_for(lambda: tabs.shown == ["g"]) and not progress.isVisible()
+    tabs.error = LookupError()    # вкладку закрыли: хотя бы окно с просьбой
+    running._tray.messageClicked.emit()
+    assert wait_for(progress.isVisible)
+    FakeRun.last.happened.emit(HumanDone())
+    assert progress._answer.text == "Рим" and progress._stage._text == "Этап: решение"
+    progress.close()
+    running._tray.messageClicked.emit()    # уже не ждут: щелчок открывает окно, а не Chrome
+    assert progress.isVisible() and tabs.shown == ["g"]
 
 
 def test_error_stays_on_screen(running, elsewhere):

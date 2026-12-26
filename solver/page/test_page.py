@@ -12,6 +12,7 @@ from ..page_js import (
 )
 from ..questions import Question
 from ..sources import wait_page
+from ..sources.chrome import tab_id
 
 
 class TestPage:
@@ -63,6 +64,9 @@ class TestPage:
     def is_closed(self) -> bool:
         """Вкладка была подключена, но её закрыли. Не подключалась вовсе — это не «закрыта»."""
         return self.page is not None and self.page.is_closed()
+
+    async def tab_id(self) -> str:
+        return await tab_id(self.page)
 
     # --- фреймы ---
     @property

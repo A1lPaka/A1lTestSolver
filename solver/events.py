@@ -65,6 +65,7 @@ class HumanNeeded:
     """Работа стоит и ждёт человека. Когда он всё сделает, придёт HumanDone."""
     text: str
     place: HumanPlace
+    tab_id: str = ""   # эта вкладка в Chrome; пусто — не узнали
 
 
 @dataclass(frozen=True)

@@ -171,7 +171,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 
 `Settings` нужны всем пакетам, поэтому `run/__init__.py` ничего не импортирует: иначе получился бы круг.
 
-### Google ИИ-поиск: `solver/google/` (все виды вопросов; в окне ещё не выбирается)
+### Google ИИ-поиск: `solver/google/`
 
 Отдельный решатель без модели. Страницу читают, ответы ставят и «Далее» жмут те же классы, что и раньше.
 
@@ -242,10 +242,10 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Win98Window` | окно без системной рамки, основа экранов | `window.py` |
 | `HeightAnimation` | анимация: новое окно вырастает из прежнего, по крестику окно сплющивается | `height_animation.py` |
 | `StartWindow` | начальное окно «Запустить браузер», сообщает о нажатии | `start_window.py` |
-| `SettingsWindow` | окно настроек: тест, конспекты, модель, образ, «Старт» | `settings_window.py` |
-| `RunWindow` | ход теста: этап, номер вопроса, последний ответ, «Стоп» | `run_window.py` |
+| `SettingsWindow` | окно настроек: тест, конспекты, Google или модель, образ, «Старт» | `settings_window.py` |
+| `RunWindow` | ход теста: этап, номер вопроса, последний ответ или просьба о помощи, «Стоп» | `run_window.py` |
 | `ReportWindow` | длинный текст после теста: список ответов или ошибка | `report_window.py` |
-| `TabRow`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
+| `TabRow`, `SolverChoice`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |
 | `Showcase`, `ShowcaseWindow` | витрина деталей | `showcase.py` |
 
@@ -260,8 +260,8 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `RunScreens` | окна одного теста: что показать по каждому событию | `run_screens.py` |
 | `Background` | мелкие дела вне потока окна: сохранить настройки, открыть Chrome | `background.py` |
 | `Watcher` | в своём потоке смотрит, что изменилось, и сообщает окну | `watcher.py` |
-| `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно | `browser_tabs.py` |
-| `ChoiceFile`, `SavedChoice` | модель и образ, которые помнятся между запусками | `saved_choice.py` |
+| `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно; вывести вкладку вперёд | `browser_tabs.py` |
+| `ChoiceFile`, `SavedChoice` | кто отвечает, модель и образ, которые помнятся между запусками | `saved_choice.py` |
 | `start_window_log()` | ошибки окна в `logs/window.log` | `window_log.py` |
 
 В `solver/` для окна добавлены `ChromeLauncher` (`sources/chrome_launcher.py`) и `installed_models()` (`model/installed_models.py`).

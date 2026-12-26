@@ -9,12 +9,13 @@ from solver.events import ErrorHappened, Event, Finished, Outcome
 from solver.run.event_printer import EventPrinter
 from solver.run.history import RunHistory
 from solver.run.run_log import RunLog
-from solver.run.settings import Settings
+from solver.run.settings import Settings, SolverKind
 from solver.run.test_run import TestRun
 from solver.sources import Chrome, ChromeTab
-from ui.choices import Persona, PersonaMode, StartChoice
+from ui.choices import Persona, PersonaMode, SolverChoice, StartChoice
 
 OWN_PERSONA = "standard"    # так Settings называет обычную личность модели
+SOLVERS = {SolverChoice.MODEL: SolverKind.MODEL, SolverChoice.GOOGLE: SolverKind.GOOGLE}
 
 
 def persona_setting(persona: Persona) -> str:
@@ -31,7 +32,8 @@ class RunThread(QThread):
     def __init__(self, settings: Settings, choice: StartChoice) -> None:
         super().__init__()
         self._choice = choice
-        settings = replace(settings, model=choice.model, persona=persona_setting(choice.persona))
+        settings = replace(settings, solver=SOLVERS[choice.solver], model=choice.model,
+                           persona=persona_setting(choice.persona))
         self._chrome = Chrome(settings.port)
         self._log = RunLog(settings)
         self._printer = EventPrinter()

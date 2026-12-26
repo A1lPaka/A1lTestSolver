@@ -9,7 +9,7 @@ from app.run_screens import RunScreens
 from app.run_thread import RunThread
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
-from solver.events import Event, Finished, Outcome
+from solver.events import Event, Finished, HumanDone, HumanNeeded, Outcome
 from solver.model.installed_models import installed_models
 from solver.sources import ChromeLauncher
 from ui.choices import StartChoice, TabRow
@@ -33,9 +33,11 @@ class Program(QObject):
                  create_run: Callable[[StartChoice], RunThread]) -> None:
         super().__init__()
         self._launcher = launcher
+        self._tabs = tabs
         self._choice_file = choice_file
         self._create_run = create_run
         self._run: RunThread | None = None           # тест, который идёт сейчас
+        self._human_tab = ""                         # вкладка, где ждут человека; пусто — не ждут
         self._is_quitting = False
         self._background = Background()
         self._is_browser_open: bool | None = None    # None — ещё не знаем
@@ -43,7 +45,7 @@ class Program(QObject):
         self._tray = TrayIcon(theme)
         self._tray.open_clicked.connect(self.open_window)
         self._tray.quit_clicked.connect(self._quit)
-        self._tray.messageClicked.connect(self.open_window)
+        self._tray.messageClicked.connect(self._open_notice)
         self._tabs_watcher = Watcher(tabs.look, TABS_PERIOD)
         self._tabs_watcher.changed.connect(self.show_tabs)
         self._models_watcher = Watcher(installed_models, MODELS_PERIOD)
@@ -55,7 +57,7 @@ class Program(QObject):
         self._start = StartWindow(theme)
         self._start.launch_clicked.connect(self._launch_browser)
         saved = self._choice_file.load()
-        self._settings = SettingsWindow(theme, saved.model, saved.persona)
+        self._settings = SettingsWindow(theme, saved.model, saved.persona, saved.solver)
         self._settings.remembered_changed.connect(self._save_choice)
         self._settings.start_clicked.connect(self._start_run)
         self._screens = RunScreens(theme)
@@ -129,8 +131,23 @@ class Program(QObject):
 
     def _on_event(self, event: Event) -> None:
         self._screens.show_event(event)
-        if isinstance(event, Finished):
-            self._finish_run(event.outcome)
+        match event:
+            case HumanNeeded(text, _, tab_id):
+                self._human_tab = tab_id
+                self._tray.notify("Нужна ваша помощь", text)
+            case HumanDone():
+                self._human_tab = ""
+            case Finished(outcome):
+                self._human_tab = ""
+                self._finish_run(outcome)
+
+    def _open_notice(self) -> None:
+        """Щёлкнули по уведомлению: ждут человека — показать нужную вкладку Chrome, иначе своё окно."""
+        tab_id = self._human_tab
+        if tab_id:
+            self._background.do(lambda: self._tabs.show(tab_id), on_error=self.open_window)
+        else:
+            self.open_window()
 
     def _finish_run(self, outcome: Outcome) -> None:
         self._run.wait()    # последнее событие уже пришло, потоку осталось доли секунды
@@ -175,5 +192,5 @@ class Program(QObject):
         self._start.show_failed("Не открылся. Ещё раз?")
 
     def _save_choice(self) -> None:
-        choice = SavedChoice(self._settings.model, self._settings.persona)
+        choice = SavedChoice(self._settings.model, self._settings.persona, self._settings.solver)
         self._background.do(lambda: self._choice_file.save(choice))

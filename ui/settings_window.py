@@ -2,7 +2,7 @@
 from PySide6.QtCore import Signal
 
 from ui.area import Area
-from ui.choices import Persona, PersonaMode, StartChoice, TabRow
+from ui.choices import Persona, PersonaMode, SolverChoice, StartChoice, TabRow
 from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
 from ui.widgets import CheckList, Label, ListBox, TextField, Win98Button
@@ -17,15 +17,17 @@ MODES = list(PersonaMode)
 class SettingsWindow(Win98Window):
     """Показывает списки, которые ему дали, и помнит выбор. Откуда вкладки и модели, не знает."""
     start_clicked = Signal(StartChoice)
-    remembered_changed = Signal()    # сменили модель или образ: их программа запоминает до следующего раза
+    remembered_changed = Signal()    # сменили решателя, модель или образ: их программа запоминает до следующего раза
 
-    def __init__(self, theme: Win98Theme, model: str, persona: Persona) -> None:
+    def __init__(self, theme: Win98Theme, model: str, persona: Persona,
+                 solver: SolverChoice = SolverChoice.MODEL) -> None:
         super().__init__(theme, "A1lTestSolver")
         self._tabs: list[TabRow] = []
         self._test_id = ""
         self._note_ids: set[str] = set()
         self._models: list[str] = []
         self._model = model          # какую модель хочет человек, даже если сейчас Ollama не отвечает
+        self._solver = solver
         self._create_tab_lists()
         self._create_model_list()
         self._create_persona(persona)
@@ -45,6 +47,7 @@ class SettingsWindow(Win98Window):
     def _create_model_list(self) -> None:
         self._model_label = Label(self, "Модель")
         self._model_list = ListBox(self, rows=MODEL_ROWS)
+        self._show_models()
         self._model_list.selected.connect(self._choose_model)
 
     def _create_persona(self, persona: Persona) -> None:
@@ -58,6 +61,10 @@ class SettingsWindow(Win98Window):
     # --- что выбрано ---
 
     @property
+    def solver(self) -> SolverChoice:
+        return self._solver
+
+    @property
     def model(self) -> str:
         return self._model
 
@@ -68,7 +75,7 @@ class SettingsWindow(Win98Window):
     @property
     def choice(self) -> StartChoice:
         notes = tuple(tab.id for tab in self._tabs if tab.id in self._note_ids and tab.id != self._test_id)
-        return StartChoice(self._test_id, notes, self._model, self.persona)
+        return StartChoice(self._test_id, notes, self._model, self.persona, self._solver)
 
     # --- новые списки ---
 
@@ -88,9 +95,17 @@ class SettingsWindow(Win98Window):
         """None — Ollama не отвечает."""
         self._models = list(models or [])
         self._model_label.set_text(self._model_title(models))
-        chosen = self._models.index(self._model) if self._model in self._models else NOTHING_SELECTED
-        self._model_list.set_items(self._models, chosen)
+        self._show_models()
         self._refresh_buttons()
+
+    def _show_models(self) -> None:
+        """Google всегда первый: ему Ollama не нужна."""
+        chosen = NOTHING_SELECTED
+        if self._solver is SolverChoice.GOOGLE:
+            chosen = 0
+        elif self._model in self._models:
+            chosen = self._models.index(self._model) + 1
+        self._model_list.set_items([SolverChoice.GOOGLE.value, *self._models], chosen)
 
     @staticmethod
     def _model_title(models: list[str] | None) -> str:
@@ -110,7 +125,10 @@ class SettingsWindow(Win98Window):
         self._note_ids = {tabs[index].id for index in self._notes_list.checked}
 
     def _choose_model(self, index: int) -> None:
-        self._model = self._models[index]
+        if index == 0:
+            self._solver = SolverChoice.GOOGLE
+        else:
+            self._solver, self._model = SolverChoice.MODEL, self._models[index - 1]
         self._refresh_buttons()
         self.remembered_changed.emit()
 
@@ -131,7 +149,8 @@ class SettingsWindow(Win98Window):
 
     def _refresh_buttons(self) -> None:
         self._character.setEnabled(self.persona.mode is PersonaMode.ON)
-        self._start.setEnabled(bool(self._test_id) and self._model in self._models)
+        is_solver_ready = self._solver is SolverChoice.GOOGLE or self._model in self._models
+        self._start.setEnabled(bool(self._test_id) and is_solver_ready)
 
     # --- расстановка ---
 

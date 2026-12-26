@@ -1,7 +1,9 @@
 """Окна одного теста: ход, ответы, ошибка."""
 from PySide6.QtCore import QObject, Signal
 
-from solver.events import AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, Outcome, QuestionShown, StageStarted
+from solver.events import (
+    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, StageStarted,
+)
 from ui.report_window import ReportWindow
 from ui.run_window import RunWindow
 from ui.theme import Win98Theme
@@ -40,12 +42,19 @@ class RunScreens(QObject):
     def show_event(self, event: Event) -> None:
         match event:
             case StageStarted(stage):
-                self.progress.show_stage(stage.value)
+                self._stage = stage.value
+                self.progress.show_stage(self._stage)
             case QuestionShown(number, text):
                 self._numbers[text] = number
                 self.progress.show_question(number)
             case AnswerGiven(question, values):
-                self.progress.show_answer(self._numbers.get(question, ""), "\n".join(values))
+                self._answer = self._numbers.get(question, ""), "\n".join(values)
+                self.progress.show_answer(*self._answer)
+            case HumanNeeded(text):
+                self.progress.show_request(text)
+            case HumanDone():
+                self.progress.show_stage(self._stage)
+                self.progress.show_answer(*self._answer)
             case HelpNeeded(text):
                 self._warnings.append(text)
             case ErrorHappened(text):
@@ -56,6 +65,8 @@ class RunScreens(QObject):
     def _forget(self) -> None:
         """Новый тест: от прошлого ничего не остаётся."""
         self._numbers: dict[str, str] = {}    # номер вопроса по его тексту: в событии с ответом номера нет
+        self._stage = ""
+        self._answer = "", ""               # номер вопроса и последний ответ: вернуть их после просьбы о помощи
         self._warnings: list[str] = []
         self._errors: list[str] = []
 

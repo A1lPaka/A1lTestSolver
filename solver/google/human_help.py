@@ -43,7 +43,7 @@ class HumanHelp:
     async def pass_captcha(self, page: AiModePage) -> None:
         async def is_passed() -> bool:
             return not (await page.state()).is_captcha
-        await self._wait(_CAPTCHA, HumanPlace.GOOGLE, is_passed)
+        await self._wait(_CAPTCHA, HumanPlace.GOOGLE, is_passed, page)
 
     async def answer(self, question: Question, reason: str) -> None:
         """Ждёт ответа человека. Вопрос на странице один и есть «Далее» — ждёт, пока он перейдёт дальше сам:
@@ -73,9 +73,11 @@ class HumanHelp:
             return await is_ready(await self._reader.read())
         await self._wait(reason, HumanPlace.TEST, is_shown)
 
-    async def _wait(self, text: str, place: HumanPlace, is_done: Callable[[], Awaitable[bool]]) -> None:
+    async def _wait(self, text: str, place: HumanPlace, is_done: Callable[[], Awaitable[bool]],
+                    page: AiModePage | None = None) -> None:
+        """page — вкладка Google, если дело в ней, а не в тесте."""
         logging.info("✋ Жду человека: %s", text)
-        self._tell(HumanNeeded(text, place))
+        self._tell(HumanNeeded(text, place, await self._tab_id(page or self._tab)))
         while True:
             await asyncio.sleep(_CHECK_EVERY)
             if self._tab.is_closed:
@@ -84,6 +86,14 @@ class HumanHelp:
                 break
         logging.info("✋ Человек справился, продолжаю.")
         self._tell(HumanDone())
+
+    @staticmethod
+    async def _tab_id(page: AiModePage | TestPage) -> str:
+        """Нужен только для щелчка по уведомлению: не узнали — ждём и без него."""
+        try:
+            return await page.tab_id()
+        except Exception:
+            return ""
 
     @staticmethod
     def _same(snapshot: PageSnapshot, question: Question) -> Question | None:

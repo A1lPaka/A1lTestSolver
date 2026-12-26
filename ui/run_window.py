@@ -46,6 +46,12 @@ class RunWindow(Win98Window):
         self._answer_label.set_text(f"Последний ответ, вопрос {number}" if number else "Последний ответ")
         self._answer.set_text(answer)
 
+    def show_request(self, text: str) -> None:
+        """Работа стоит и ждёт человека: что от него нужно — на месте последнего ответа."""
+        self.show_stage("жду вас")
+        self._answer_label.set_text("Нужна ваша помощь")
+        self._answer.set_text(text)
+
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")

@@ -1,3 +1,5 @@
 original/** -text
 # тестовые страницы и start_tests.bat хранятся байт в байт
 tests/pages/** -text
+# батники Windows понимает только с её переводами строк
+start_window.bat text eol=crlf
