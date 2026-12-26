@@ -62,9 +62,10 @@ class GoogleChat:
         logging.info("🌐 Новый чат в инкогнито, сообщений до вопросов: %d.", len(self._opening))
         await page.open(self._opening[0], self._wait)
         state = await self._wait_answer(page)
-        for message in self._opening[1:]:
+        for number, message in enumerate(self._opening[1:], 1):
             if state.trouble:
                 break
+            logging.info("🌐 Отправляю конспект: часть %d из %d.", number, len(self._opening) - 1)
             await page.say(message, self._wait)
             state = await self._wait_answer(page)
         logging.info("🌐 Чат %s, %.1f с.", "готов" if not state.trouble else "не начался", time.perf_counter() - started)

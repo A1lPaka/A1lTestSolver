@@ -4,6 +4,7 @@ import io
 import re
 from collections.abc import Callable
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from typing import Any
 
@@ -140,6 +141,18 @@ def test_prompt_takes_only_suitable_passage() -> None:
     prompt = maker.build(asked, form_for(asked))
     assert "Мастер Тихон" in prompt and len(prompt) < 2500
     assert "Отрывок" not in maker.build(other, form_for(other))
+
+
+def test_long_notes_give_many_passages() -> None:
+    """Конспект, который не поместился в чат: к вопросу идут отрывки из разных его мест, а не только три."""
+    chance, syllables = Random(1), "ба ве ги до жу за ки ло му не по ру са ту фе хо".split()
+
+    def story() -> str:
+        return " ".join("".join(chance.choices(syllables, k=4)) for _ in range(50)) + ". "
+    notes = " ".join(story() + (f"Маяк номер {i} построил мастер Ефим из посёлка {i}." if i % 10 == 0 else "") for i in range(60))
+    asked = question("text", "Какие маяки построил мастер Ефим?", fields=[{"id": "a"}])
+    prompt = prompt_maker(Settings(google_chat_notes_chars=100), notes=notes).build(asked, form_for(asked))
+    assert prompt.count("построил мастер Ефим из посёлка") >= 5 and len(prompt) < 5000
 
 
 def test_notes_go_to_chat_in_parts() -> None:

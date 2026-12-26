@@ -8,6 +8,7 @@ from ..run.settings import Settings
 from ..text import _stems
 
 _OVERLAP = 120       # столько символов повторяется в соседних отрывках: ответ не должен разрезаться между ними
+_MIN_CHOSEN = 40     # знаков: короче — пустая вкладка, а не конспект
 _MIN_SCORE = 6.0     # отрывок слабее этого — случайное совпадение
 _JUNK_RE = re.compile(r"общественное достояние|ГК РФ|VIAF|GND:|ЭнциклопедииВикипроекты|Викитека|"
                       r"Wikisource|Источник: http|cookie|Все права защищены|©", re.I)
@@ -44,14 +45,15 @@ class ReferenceLibrary:
         return stem in self._counts
 
     # --- добавить текст ---
-    def add(self, source: str, text: str) -> bool:
-        """Добавляет текст. False — если это тот же текст, что уже есть (другая редакция того же произведения)."""
+    def add(self, source: str, text: str, is_chosen: bool = False) -> bool:
+        """Добавляет текст. False — если это тот же текст, что уже есть (другая редакция того же произведения).
+        is_chosen — конспект выбрал человек: лекции по одному шаблону похожи, поэтому лишняя только точная копия."""
         text = re.sub(r"[ \t\r\f\v\u00a0]+", " ", html.unescape(text or "")).strip()
-        if len(text) < 300 or self._size >= self._settings.library_max_chars:
+        if len(text) < (_MIN_CHOSEN if is_chosen else 300) or self._size >= self._settings.library_max_chars:
             return False
         text = text[: self._settings.library_max_chars - self._size]
         pieces = [piece for piece in self._split(text) if not _JUNK_RE.search(piece)]   # лицензия, ссылки, навигация
-        if not pieces or self._is_known(pieces):
+        if not pieces or (text in self._texts if is_chosen else self._is_known(pieces)):
             return False
         self._size += len(text)
         self.sources.append(source)
@@ -102,8 +104,9 @@ class ReferenceLibrary:
         return [part for part in parts if part]
 
     # --- найти отрывки ---
-    def find(self, question: str, extra: str = "") -> list[str]:
-        """Отрывки по вопросу, лучшие первыми. extra — слова вариантов, они весят вдвое меньше слов вопроса."""
+    def find(self, question: str, extra: str = "", count: int = 0) -> list[str]:
+        """Отрывки по вопросу, лучшие первыми. extra — слова вариантов, они весят вдвое меньше слов вопроса.
+        count — сколько отрывков нужно, 0 — как в настройках."""
         asked = set(_stems(question))
         offered = set(_stems(extra)) - asked
         if not (asked or offered) or self.is_empty:
@@ -112,7 +115,7 @@ class ReferenceLibrary:
         scored = [(self._score(passage, asked, offered), passage) for passage in self._passages
                   if (passage.stems & (asked | offered) & rare) or len(passage.stems & asked) >= 3]
         scored.sort(key=lambda pair: -pair[0])
-        return self._pick(scored, self._settings.passages_per_question)
+        return self._pick(scored, count or self._settings.passages_per_question)
 
     def _rare(self, asked: set[str], offered: set[str]) -> set[str]:
         """Опорные слова: отрывок берётся, только если в нём есть РЕДКИЕ слова из вопроса (не только «Герасим»).

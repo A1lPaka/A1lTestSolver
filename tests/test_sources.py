@@ -145,6 +145,13 @@ class TestNotes:
         assert notes.is_whole and notes.text.startswith("--- МАТЕРИАЛ (Лекция 1) ---\nМастер Тихон")
         assert library.sources == ["Лекция 1"]
 
+    def test_similar_notes_are_not_lost(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Лекции по одному шаблону почти одинаковы, но нужны все. Лишняя только точная копия."""
+        lectures = [LAMP + FILLER + f" Ответ номер {i}: {i * 7}." for i in range(15)]
+        _, library = self.read(monkeypatch, *lectures, lectures[0], "Короткий листок: масло для лампы привозят в пятницу.")
+        text = "\n".join(library.parts(5000, 10 ** 6))
+        assert len(library.sources) == 16 and all(f"Ответ номер {i}: {i * 7}." in text for i in range(15)) and "в пятницу" in text
+
     def test_long_notes_are_cut(self, monkeypatch: pytest.MonkeyPatch) -> None:
         notes, _ = self.read(monkeypatch, LAMP + FILLER * 40)
         assert not notes.is_whole and notes.text.endswith(" …") and len(notes.text) < 2600

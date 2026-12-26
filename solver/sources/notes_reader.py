@@ -53,7 +53,7 @@ class NotesReader:
         if not tabs:
             return Notes()
         for tab in tabs:   # целиком — в справочный текст: к вопросам пойдут подходящие отрывки
-            self._library.add(tab.name, tab.text)
+            self._library.add(tab.name, tab.text, is_chosen=True)
         return self._for_task(tabs)
 
     async def _read_tabs(self, tab_ids: list[str]) -> dict[str, _TabText]:

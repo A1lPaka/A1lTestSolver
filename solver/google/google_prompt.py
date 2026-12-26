@@ -1,5 +1,6 @@
 """Запрос для режима ИИ и чтение строки «ОТВЕТ:»."""
 import re
+from dataclasses import replace
 
 from ..page import PassagePicker
 from ..privacy import PrivacyFilter
@@ -27,7 +28,7 @@ class GooglePrompt:
                  privacy: PrivacyFilter) -> None:
         self._settings = settings
         self._subject = subject
-        self._passages = PassagePicker(library, rules)
+        self._passages = PassagePicker(library, rules, settings.google_passages)
         self._rules = rules
         self._privacy = privacy
         self._notes_parts = library.parts(settings.google_message_chars, settings.google_chat_notes_chars)
@@ -71,8 +72,8 @@ class GooglePrompt:
 
     def _notes(self, question: Question) -> str:
         limit = self._settings.google_notes_chars
-        if not question.passages:   # вопрос читали заново — отрывков в нём ещё нет
-            self._passages.pick([question], bool(self._subject.literary))
+        question = replace(question, passages=[])   # общее чтение страницы подобрало мало: там берегут память модели
+        self._passages.pick([question], bool(self._subject.literary))
         chosen, left = [], limit
         for passage in question.passages:
             if len(passage) > left:

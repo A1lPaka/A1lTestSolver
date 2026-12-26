@@ -16,9 +16,10 @@ def _plain(text: str) -> str:
 class PassagePicker:
     """Подбирает к вопросу отрывки и решает, есть ли в них ответ (тогда поиск в интернете не нужен)."""
 
-    def __init__(self, library: ReferenceLibrary, rules: QuestionRules) -> None:
+    def __init__(self, library: ReferenceLibrary, rules: QuestionRules, count: int = 0) -> None:
         self._library = library
         self._rules = rules
+        self._count = count   # отрывков на вопрос, 0 — как в настройках
 
     def pick(self, questions: list[Question], is_literary: bool) -> None:
         """Записывает отрывки прямо в вопросы. is_literary — тест по произведению."""
@@ -26,7 +27,7 @@ class PassagePicker:
         for question in questions:
             if chars_left <= 0 or not self._needs_passages(question, is_literary):
                 continue
-            for passage in self._library.find(question.text, question.all_words()):
+            for passage in self._library.find(question.text, question.all_words(), self._count):
                 if not self.is_relevant(passage, question):
                     continue
                 if len(passage) > chars_left:
