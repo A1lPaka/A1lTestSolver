@@ -19,7 +19,9 @@ from solver.google.exact_answer import ExactAnswer
 from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
+from solver.google.question_camera import QuestionCamera
 from solver.page import PageSnapshot
+from solver.page_js import _ANALYZE_JS
 from solver.privacy import PrivacyFilter
 from solver.questions import Question, QuestionRules
 from solver.run.settings import Settings
@@ -418,12 +420,14 @@ def test_one_chat_for_whole_test(monkeypatch: pytest.MonkeyPatch) -> None:
     assert page.said == ["привет", "конспект", "первый", "второй"] and page.chats == 1
 
 
-def test_after_failure_next_question_starts_new_chat(monkeypatch: pytest.MonkeyPatch) -> None:
-    page = FakeChatPage("", "", "не дописал")
+@pytest.mark.parametrize("troubles, is_answered, chats", [(["не дописал"], True, 2), (["не дописал", "", "", "не дописал"], False, 3),
+                                                         (["просит вход"], False, 2)])
+def test_failure_is_repeated_once_in_new_chat(monkeypatch: pytest.MonkeyPatch, troubles: list[str], is_answered: bool, chats: int) -> None:
+    page = FakeChatPage("", "", *troubles)
     chat, _ = chat_with(page, monkeypatch)
     first, second = asyncio.run(ask_all(chat, "первый", "второй"))
-    assert first.trouble and second.answer   # сам первый вопрос не повторяет: на него ответит человек
-    assert page.said == ["привет", "конспект", "первый", "привет", "конспект", "второй"]
+    assert bool(first.answer) == is_answered and second.answer and page.chats == chats
+    assert page.said[:3] == ["привет", "конспект", "первый"] and page.said[-1] == "второй"
 
 
 def test_captcha_waits_for_human(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -579,6 +583,51 @@ def test_shot_has_only_picture_and_same_text_is_not_same_question(tmp_path: Path
                 for count, rgb in colors if count > 20}
         assert seen == {(255, 255, 255), color}   # красной шапки с именем на снимке нет
     assert not re.search("Иванов|ИС-21|mail", "".join(done.prompts))
+
+
+def test_page_does_not_flicker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Всё помещается на экран: один снимок на вопрос, страница не меняется. Фон позади и уголок таймера не мешают."""
+    async def separate(*args: Any) -> bytes:
+        raise AssertionError("части сняты по отдельности")
+    monkeypatch.setattr("solver.google.question_camera.QuestionCamera._take", separate)
+    page = tmp_path / "cards.html"
+    page.write_text(CARDS + """<div style="position:fixed;inset:0;z-index:-1;background:#fff"></div>
+<div style="position:fixed;left:590px;top:0;width:90px;height:20px;background:#f00">19:45</div>""", encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 4", "ОТВЕТ: 2", "ОТВЕТ: 3")))
+    assert done.answers == [["4"], ["2"], ["3"]] and all(done.shots)
+    assert "найди закономерность" in done.prompts[0]   # условие нарисовано: Google просят решить по шагам
+    top = Image.open(io.BytesIO(done.shots[0])).convert("RGB")
+    assert not any(red > 200 and green < 60 for red, green, _ in (top.getpixel((x, y)) for x in range(top.width) for y in range(60)))
+
+
+async def shoot_in_frame(folder: Path, page_html: str) -> bytes:
+    """Снимок первого вопроса из фрейма на странице page_html."""
+    outer = folder / "outer.html"
+    outer.write_text('<!DOCTYPE html><meta charset="utf-8">' + page_html, encoding="utf-8")
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel="chrome")
+        page = await browser.new_page(viewport={"width": 1100, "height": 800})
+        await page.goto(outer.as_uri())
+        frame = page.frames[-1]
+        await frame.click("button")
+        found = (await frame.evaluate(_ANALYZE_JS, "q"))["questions"][0]
+        shot = await QuestionCamera(PrivacyFilter([])).shoot(Question.from_page(found, frame))
+        await browser.close()
+    return shot.jpeg
+
+
+@pytest.mark.parametrize("is_separate", [False, True])
+def test_test_inside_frame_is_shot_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_separate: bool) -> None:
+    """Тест в рамке ниже края экрана: ни в одном способе съёмки варианты не выходят пустыми."""
+    if is_separate:
+        async def nothing(*args: Any) -> list[bytes]:
+            return []
+        monkeypatch.setattr("solver.google.question_camera.QuestionCamera._take_together", nothing)
+    (tmp_path / "inner.html").write_text(CARDS, encoding="utf-8")
+    shot = asyncio.run(shoot_in_frame(tmp_path, '<p style="height:900px">текст</p><iframe src="inner.html" width="900" height="1500"></iframe>'))
+    picture = Image.open(io.BytesIO(shot)).convert("RGB")
+    rows = [y for y in range(picture.height) if len(set(picture.crop((0, y, picture.width, y + 1)).get_flattened_data())) > 1]
+    assert rows and max(rows) > picture.height * 0.8   # низ снимка, где варианты, не белый
 
 
 KNOWN = [(255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)]

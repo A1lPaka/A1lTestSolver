@@ -11,6 +11,8 @@ from ..sources.incognito import IncognitoPage
 from .human_help import HumanHelp
 
 _CHECK_EVERY = 0.15   # сек
+_OPEN_WAIT = 20       # сек: открывается за 1–2, дольше — уже не откроется, быстрее начать заново
+_ATTEMPTS = 2         # завис или не открылся — ещё раз в новом чате, и только потом зовём человека
 
 
 class GoogleChat:
@@ -27,7 +29,16 @@ class GoogleChat:
         self._opening = messages
 
     async def ask(self, browser: Browser, prompt: str, jpeg: bytes | None = None) -> AiPageState:
-        """Ответ или причина, по которой его нет."""
+        """Ответ или причина, по которой его нет. Сбой бывает случайным, поэтому попыток две."""
+        for attempt in range(1, _ATTEMPTS + 1):
+            state = await self._try(browser, prompt, jpeg)
+            if not state.trouble or state.needs_human:
+                break
+            if attempt < _ATTEMPTS:
+                logging.info("🌐 Пробую ещё раз в новом чате.")
+        return state
+
+    async def _try(self, browser: Browser, prompt: str, jpeg: bytes | None) -> AiPageState:
         try:
             state = await self._ask(browser, prompt, jpeg)
         except Exception as error:
@@ -60,7 +71,7 @@ class GoogleChat:
         """Первое сообщение короткое: Google кладёт его в адрес страницы, и длинное туда не помещается."""
         started = time.perf_counter()
         logging.info("🌐 Новый чат в инкогнито, сообщений до вопросов: %d.", len(self._opening))
-        await page.open(self._opening[0], self._wait)
+        await page.open(self._opening[0], _OPEN_WAIT)
         state = await self._wait_answer(page)
         for number, message in enumerate(self._opening[1:], 1):
             if state.trouble:

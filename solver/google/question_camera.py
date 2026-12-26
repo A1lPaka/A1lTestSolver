@@ -113,12 +113,69 @@ _CLEAN_UP_JS = """() => {
   walk(document);
 }"""
 
+# Все части снимка: номер → элемент
+_PARTS_JS = """
+  const parts = new Map(), walk = root => { for (const e of root.querySelectorAll('*')) {
+    if (e.hasAttribute('data-qa-shot')) parts.set(+e.getAttribute('data-qa-shot'), e); if (e.shadowRoot) walk(e.shadowRoot); } };
+  walk(document);
+"""
+# show — какие части показать; самая важная последняя: если все не помещаются, на экране останется она
+_SHOW_JS = "([show, block]) => {" + _PARTS_JS + """
+  for (const number of show) parts.get(number).scrollIntoView({block, inline: 'nearest', behavior: 'instant'});
+}"""
+# Тест во фрейме: внешняя страница сама не прокручивается. top и bottom — края нужных частей на экране
+_SCROLL_PAGE_JS = """([top, bottom]) => {
+  const high = innerHeight, by = top >= 0 && bottom <= high ? 0 : (top + bottom) / 2 - high / 2;
+  if (by) scrollBy({top: by, behavior: 'instant'});
+}"""
+# Какие части сейчас видны целиком
+_IN_SIGHT_JS = "async () => {" + _PARTS_JS + """
+  // тест во фрейме узнаёт о прокрутке внешней страницы с опозданием, поэтому первому ответу «не видно» не верим
+  return await new Promise(done => {
+    const seen = new Map(), visible = () => [...parts].filter(([, e]) => seen.get(e) > 0.98).map(([number]) => number);
+    const finish = () => { eye.disconnect(); done(visible()); };
+    const eye = new IntersectionObserver(list => {
+      list.forEach(i => seen.set(i.target, i.intersectionRatio));
+      if (visible().length === parts.size) finish();
+    }, {threshold: [0, 0.5, 0.98, 1]});
+    parts.forEach(e => eye.observe(e));
+    setTimeout(finish, 250);
+  });
+}"""
+# Что из прилипшего (шапка, таймер, окошко чата) лежит поверх частей снимка. boxes — части в координатах этого фрейма
+_COVERS_JS = """(boxes) => {
+  const own = [...document.querySelectorAll('[data-qa-shot]')], covers = [];
+  const isAbove = (e, x, y) => {
+    const root = e.getRootNode(), part = own.find(o => { const r = o.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+    if (getComputedStyle(e).pointerEvents === 'none') return e.childElementCount > 0 || !!e.textContent.trim();   // пустой — это фон
+    const stack = root.elementsFromPoint(x, y), at = stack.findIndex(s => s === e || e.contains(s));
+    if (at < 0) return false;
+    return !part || part.getRootNode() !== root || at < stack.findIndex(s => s === part || part.contains(s));
+  };
+  const walk = root => root.querySelectorAll('*').forEach(e => {
+    if (e.shadowRoot) walk(e.shadowRoot);
+    const s = getComputedStyle(e);
+    if (!/fixed|sticky/.test(s.position) || s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) return;
+    if (own.some(o => e.contains(o) || o.contains(e))) return;
+    const r = e.getBoundingClientRect();
+    for (const b of boxes) {
+      const left = Math.max(r.left, b.x), right = Math.min(r.right, b.x + b.width), top = Math.max(r.top, b.y), bottom = Math.min(r.bottom, b.y + b.height);
+      if (right - left < 0.5 || bottom - top < 0.5) continue;
+      const spots = [0.1, 0.5, 0.9].flatMap(i => [0.1, 0.5, 0.9].map(j => [left + (right - left) * i, top + (bottom - top) * j]));
+      if (spots.some(([x, y]) => isAbove(e, x, y))) covers.push({x: left, y: top, width: right - left, height: bottom - top});
+    }
+  });
+  walk(document);
+  return covers;
+}"""
+
 # «На каком рисунке…», «по графику»: без картинки такой вопрос не решить
 _ABOUT_PICTURE_RE = re.compile(
     r"\b(?:на|по)\s+(?:\w+\s+)?(?:рисунк\w+|картинк\w+|фото\w*|схем[еы]\w*|график[еу]|диаграмм\w+|карте|снимк\w+|изображени\w+)"
     r"|\b(?:рисунок|картинк\w+|схема|график)\s+(?:ниже|выше)", re.I)
 _TIMEOUT = 6000          # мс
 _SHOT_TIMEOUT = 3000     # дольше обычный снимок не ждём: есть запасной
+_MAX_COVERED = 0.03      # какую долю картинки может закрывать прилипшая шапка
 _MAX_HEIGHT = 3000       # выше — это уже не картинка, а кусок страницы
 _ROW_WIDTH, _GAP, _LABEL = 1400, 20, 36
 _SMALL, _LARGE = (1000, 700), 3000
@@ -179,14 +236,105 @@ class QuestionCamera:
             raise NoPicture("Картинка в вопросе не загрузилась.")
         if self._privacy.is_private(found["texts"], question.option_texts):
             raise NoPicture("В снимок вопроса попали бы личные данные, поэтому он не отправлен.")
-        await self._hide_floating(question.frame, first)
-        pictures = [await self._take(question.frame, number) for number in range(count)]
+        pictures = await self._take_together(question.frame, count)
+        if not pictures:
+            await self._hide_floating(question.frame, first)
+            pictures = [await self._take(question.frame, number) for number in range(count)]
         jpeg = await asyncio.to_thread(PictureSheet().draw, pictures[:found["question"]], pictures[found["question"]:])
         return Shot(jpeg, bool(found["options"]), hashlib.sha1(found["source"].encode()).hexdigest())
+
+    async def _take_together(self, frame: Any, count: int) -> list[bytes]:
+        """Снимается экран целиком, а части вырезаются уже здесь: страница не мерцает. Всё не поместилось — прокрутка
+        и ещё экран. Пусто — так не выйдет: часть выше экрана или закрыта шапкой, тогда каждая снимается отдельно."""
+        try:
+            return await asyncio.wait_for(self._cut_from_screens(frame, count), _SHOT_TIMEOUT / 1000)
+        except Exception as error:
+            logging.info("Снять экраном не вышло (%s).", (str(error) or repr(error)).splitlines()[0][:80])
+            return []
+
+    async def _cut_from_screens(self, frame: Any, count: int) -> list[bytes]:
+        taken: dict[int, bytes] = {}
+        show, block = [count - 1, 0], "nearest"   # сначала без лишних движений, потом нужная часть встаёт в середину
+        while len(taken) < count:
+            await self._show(frame, show, block)
+            visible = [number for number in await frame.evaluate(_IN_SIGHT_JS) if number not in taken]
+            fresh = await self._cut_from_screen(frame, visible) if visible else {}
+            if not fresh and block == "center":
+                return []
+            taken.update(fresh)
+            left = [number for number in range(count) if number not in taken]
+            show, block = [left[len(left) // 2 if fresh else 0]] if left else [], "center"
+        return [taken[number] for number in range(count)]
+
+    @staticmethod
+    async def _show(frame: Any, numbers: list[int], block: str) -> None:
+        await frame.evaluate(_SHOW_JS, [numbers, block])
+        if frame.parent_frame is None:
+            return
+        for wanted in (numbers, numbers[-1:]):   # все сразу, а не помещаются — хотя бы главную
+            boxes = [await frame.locator(f'[data-qa-shot="{number}"]').first.bounding_box(timeout=_TIMEOUT) for number in wanted]
+            if not all(boxes):
+                return
+            top, bottom = min(box["y"] for box in boxes), max(box["y"] + box["height"] for box in boxes)
+            if bottom - top <= await frame.page.evaluate("() => innerHeight"):
+                await frame.page.evaluate(_SCROLL_PAGE_JS, [top, bottom])
+                return
+
+    async def _cut_from_screen(self, frame: Any, numbers: list[int]) -> dict[int, bytes]:
+        """Части, которые видны и не закрыты: номер → картинка."""
+        boxes = [await frame.locator(f'[data-qa-shot="{number}"]').first.bounding_box(timeout=_TIMEOUT) for number in numbers]
+        covers = {number: await self._covers(frame, box) for number, box in zip(numbers, boxes) if box}
+        open_boxes = {number: box for number, box in zip(numbers, boxes) if box
+                      and sum(cover["width"] * cover["height"] for cover in covers[number]) <= _MAX_COVERED * box["width"] * box["height"]}
+        if not open_boxes:
+            return {}
+        page = frame.page
+        width = await page.evaluate("() => innerWidth")
+        session = await page.context.new_cdp_session(page)
+        try:   # без clip: с ним Chrome на миг сдвигает страницу, это и было мерцание
+            screen = await session.send("Page.captureScreenshot", {"format": "png"})
+        finally:
+            await session.detach()
+        parts = await asyncio.to_thread(self._cut, base64.b64decode(screen["data"]), list(open_boxes.values()),
+                                        [cover for number in open_boxes for cover in covers[number]], width)
+        return dict(zip(open_boxes, parts))
+
+    @staticmethod
+    async def _covers(frame: Any, box: dict[str, float]) -> list[dict[str, float]]:
+        """Куски прилипшей шапки или окошка чата поверх картинки — в самом фрейме и на странице вокруг него."""
+        covers = []
+        while frame:
+            holder = await (await frame.frame_element()).bounding_box() if frame.parent_frame else {"x": 0, "y": 0}
+            own = [{**box, "x": box["x"] - holder["x"], "y": box["y"] - holder["y"]}]
+            covers += [{**cover, "x": cover["x"] + holder["x"], "y": cover["y"] + holder["y"]}
+                       for cover in await frame.evaluate(_COVERS_JS, own)]
+            frame = frame.parent_frame
+        return covers
+
+    @staticmethod
+    def _cut(screen: bytes, boxes: list[dict[str, float]], covers: list[dict[str, float]], width: float) -> list[bytes]:
+        picture = Image.open(io.BytesIO(screen)).convert("RGB")
+        scale = picture.width / width   # при масштабе Windows 150% снимок в полтора раза больше страницы
+        def corners(box: dict[str, float]) -> tuple[int, ...]:
+            return tuple(round(value * scale) for value in (box["x"], box["y"], box["x"] + box["width"], box["y"] + box["height"]))
+        for cover in covers:   # уголок таймера или шапки: на странице не трогаем, закрашиваем на снимке
+            left, top, right, bottom = corners(cover)
+            picture.paste("white", (max(0, left - 2), max(0, top - 2), right + 2, bottom + 2))
+        parts = []
+        for box in boxes:
+            part = picture.crop(corners(box))
+            if abs(scale - 1) > 0.01:
+                part = part.resize((max(1, round(box["width"])), max(1, round(box["height"]))), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            part.save(out, "PNG")
+            parts.append(out.getvalue())
+        return parts
 
     @staticmethod
     async def _take(frame: Any, number: int) -> bytes:
         element = frame.locator(f'[data-qa-shot="{number}"]').first
+        if frame.parent_frame:   # тест во фрейме: Playwright не прокручивает страницу вокруг, и снимок выходил пустым
+            await QuestionCamera._show(frame, [number], "center")
         box = await element.bounding_box(timeout=_TIMEOUT)
         if not box or box["height"] > _MAX_HEIGHT:
             raise NoPicture("Картинка вопроса слишком большая для снимка.")

@@ -15,6 +15,10 @@ _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.*)$", re.I | re.M)
 _AT_ONCE = "Ответь одной строкой без пояснений"
 _SOLVE = ("Реши кратко по шагам и проверь, что нашёл именно то, о чём спрашивают. "
           "Самая последняя строка — без пояснений и формул")
+# Матрицы и узоры: сразу Google решил 8 из 12, а по шагам 26 из 28, но на несколько секунд дольше
+_SOLVE_PICTURE = ("Реши кратко по шагам. Если на картинке узор или таблица с пропуском, найди закономерность по строкам и по столбцам, "
+                  "опиши, что должно быть на месте пропуска, и сверь с каждым вариантом. "
+                  "Самая последняя строка — без пояснений и формул")
 _SHORT_TASK = 60   # знаков
 _RETRY = "Прошлый ответ был не по форме или такого варианта нет. Ответь строго по форме."
 
@@ -57,7 +61,8 @@ class GooglePrompt:
         lines = [f"Вопрос теста: {text}", *options, *self._context(question)]
         if is_retry:
             lines.append(_RETRY)
-        start = _SOLVE if self._needs_solution(question, shot) else _AT_ONCE
+        is_wordless = shot is not None and (question.picture.holds_question or not has_words)
+        start = _SOLVE_PICTURE if is_wordless else _SOLVE if self._needs_solution(question, shot) else _AT_ONCE
         lines.append(f"{start}: «ОТВЕТ: » и {form.instruction(question)}.")
         return self._privacy.clean("\n".join(lines))
 

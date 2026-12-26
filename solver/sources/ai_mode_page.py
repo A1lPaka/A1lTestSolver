@@ -60,6 +60,7 @@ _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _CAPTCHA_PATH = "/sorry/"
 _SIGN_IN_HOST = "accounts.google."
 _CAPTCHA = "капча"
+_SIGN_IN = "просит вход"
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,11 @@ class AiPageState:
     @property
     def is_captcha(self) -> bool:
         return self.trouble == _CAPTCHA
+
+    @property
+    def needs_human(self) -> bool:
+        """Повторять бесполезно: дальше может пройти только человек."""
+        return self.trouble in (_CAPTCHA, _SIGN_IN)
 
 
 class AiModePage:
@@ -121,7 +127,7 @@ class AiModePage:
         if address.path.startswith(_CAPTCHA_PATH):
             return AiPageState(trouble=_CAPTCHA)
         if _SIGN_IN_HOST in address.netloc:
-            return AiPageState(trouble="просит вход")
+            return AiPageState(trouble=_SIGN_IN)
         try:
             found = await self._page.evaluate(AI_MODE_STATE_JS)
         except Exception:
