@@ -68,6 +68,7 @@ class InputField(_PagePart):
     id: str = ""
     label: str = ""
     after: str = ""           # текст сразу после поля: нужен для пропусков внутри предложения
+    before: str = ""          # весь текст перед полем: на одной странице это может быть отдельный вопрос
     is_slider: bool = False
     min: float = 0
     max: float = 100
@@ -224,6 +225,13 @@ class Question:
     @property
     def has_slider(self) -> bool:
         return any(item.is_slider for item in self.fields)
+
+    @property
+    def needs_picture(self) -> bool:
+        """Без картинки вопрос не понять. Переписанный с картинки текстом — обычный вопрос."""
+        picture = self.picture
+        return (picture.holds_question or picture.holds_codes or self.options_are_pictures
+                or (picture.is_subject and not picture.was_read))
 
     @property
     def option_texts(self) -> list[str]:

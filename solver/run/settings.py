@@ -1,11 +1,18 @@
 """Все настройки программы одним объектом."""
 import os
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]   # A1lTestSolver: логи, отчёт и журнал лежат здесь, а не в solver/
 
 _OWN_PERSONA = ("standard", "стандарт", "1")
+
+
+class SolverKind(Enum):
+    """Кто отвечает на вопросы."""
+    MODEL = "model"     # локальная модель из Ollama
+    GOOGLE = "google"   # режим ИИ в поиске Google; Ollama не нужна
 
 
 @dataclass(frozen=True)
@@ -14,6 +21,8 @@ class Settings:
 
     port: int = 9223   # порт управления Chrome
     chrome_profile: Path = Path(r"C:\ChromeBotProfile")   # отдельный профиль Chrome, тот же, что в start_chrome.bat
+
+    solver: SolverKind = SolverKind.MODEL
 
     # ---------- Модель ----------
     model: str = "qwen3.5:9b"
@@ -93,6 +102,12 @@ class Settings:
     ai_mode_wait: float = 12.0           # сек: сколько ждать дописанный ответ (обычно хватает 1–3)
     ai_question_chars: int = 1500        # более длинный вопрос обрезается с начала
 
+    # ---------- Решатель «Google ИИ-поиск» ----------
+    google_wait: float = 30.0            # сек: сколько ждать ответ. Дольше, чем ai_mode_wait: другого источника здесь нет
+    google_question_chars: int = 6000    # более длинный вопрос обрезается с начала
+    google_notes_chars: int = 1500       # сколько отрывков из конспекта добавлять к вопросу
+    human_answer_pause: float = 5.0      # сек: столько ответ человека должен простоять без изменений
+
     # ---------- Файлы ----------
     report_file: Path = PROJECT_DIR / "report.txt"            # отчёт о последнем прогоне
     log_dir: Path = PROJECT_DIR / "logs"                      # полный лог каждого запуска
@@ -105,6 +120,11 @@ class Settings:
         return cls(model=os.environ.get("AGENT_MODEL", "").strip() or cls.model,
                    persona=os.environ.get("AGENT_PERSONA", "").strip(),
                    is_debug_log=bool(os.environ.get("TESTOBOT_DEBUG")))
+
+    @property
+    def needs_book_text(self) -> bool:
+        """Скачивать ли текст произведения. Google знает книги сам, ему хватает названия."""
+        return self.find_book and self.solver is SolverKind.MODEL
 
     @property
     def think_mode(self) -> bool | str:

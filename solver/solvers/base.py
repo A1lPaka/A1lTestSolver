@@ -1,5 +1,6 @@
 """Общая основа точных расчётов."""
 from abc import ABC, abstractmethod
+from fractions import Fraction
 
 
 class FactSolver(ABC):
@@ -15,6 +16,10 @@ class FactSolver(ABC):
     @abstractmethod
     def facts(self, text: str) -> str:
         """Что посчитано точно. Пусто — считать нечего."""
+
+    def exact_number(self, text: str) -> Fraction | None:
+        """Ответ на вопрос одним числом. None — посчитать нельзя или не ясно, что именно спрашивают."""
+        return None
 
     def hint(self, text: str) -> str:
         """Готовая подсказка для модели или ''."""

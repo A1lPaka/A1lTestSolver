@@ -20,7 +20,7 @@ from solver.events import ErrorHappened, Event, Finished, Note, Outcome, Stage, 
 from solver.model import QuizModel
 from solver.page import ResultReader
 from solver.questions import Question, QuestionType
-from solver.run import test_run
+from solver.run import model_solver, test_run
 from solver.run.browser_use_setup import set_up_browser_use
 from solver.run.console_app import ConsoleApp
 from solver.run.event_printer import EventPrinter
@@ -224,8 +224,8 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_logging: None) 
         return "8 из 10"
 
     monkeypatch.setattr(Chrome, "_get", lambda self, path: pages.get(path))
-    monkeypatch.setattr(test_run, "QuizAgent", FakeAgent)
-    monkeypatch.setattr(test_run, "check_model", lambda model: None)
+    monkeypatch.setattr(model_solver, "QuizAgent", FakeAgent)
+    monkeypatch.setattr(model_solver, "check_model", lambda model: None)
     monkeypatch.setattr(QuizModel, "unload", unload)
     monkeypatch.setattr(ResultReader, "final_score", score)
     monkeypatch.setattr(FakeAgent, "last", None)
@@ -294,7 +294,7 @@ class TestTestRun:
         def no_model(model: str) -> None:
             raise RuntimeError("Ollama не отвечает")
 
-        monkeypatch.setattr(test_run, "check_model", no_model)
+        monkeypatch.setattr(model_solver, "check_model", no_model)
         events = self.start(world)
         assert ErrorHappened("Не удалось подготовиться к тесту: Ollama не отвечает") in events
         assert events[-1] == Finished(Outcome.FAILED) and FakeAgent.last is None

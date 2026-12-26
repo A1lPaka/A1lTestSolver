@@ -85,6 +85,11 @@ class ReferenceLibrary:
         for stem in stems:
             self._counts[stem] = self._counts.get(stem, 0) + 1
 
+    def whole_text(self, limit: int) -> str:
+        """Все тексты целиком, если они короче limit; иначе ''. Из двух-трёх отрывков find выбрать не может."""
+        text = " ".join(passage.text for passage in self._passages)
+        return text if len(text) <= limit else ""
+
     # --- найти отрывки ---
     def find(self, question: str, extra: str = "") -> list[str]:
         """Отрывки по вопросу, лучшие первыми. extra — слова вариантов, они весят вдвое меньше слов вопроса."""

@@ -8,6 +8,11 @@ _MATRIX_TOPIC_RE = re.compile(r"определител|минор|алгебра
 _MATRIX_RE = re.compile(r"(?:\b([A-ZА-Я])\s*=\s*)?\[\s*(\[[^\[\]]+\](?:\s*,?\s*\[[^\[\]]+\])+)\s*\]")
 _MINOR_SUM_RE = re.compile(r"M_?\d\d(?:\s*[-+−–]\s*M_?\d\d)+")
 
+# Спрашивают ровно определитель этой матрицы. «Определитель 2A», «обратной матрицы», «при каком k» сюда не подходят
+_ONLY_DETERMINANT_RE = re.compile(
+    r"\W*(?:(?:найдите|вычислите|посчитайте|определите|чему равен|каков|укажите)\s+)?(?:определитель|детерминант|det)"
+    r"(?:\s+(?:данной\s+|этой\s+)?(?:матрицы|матрица))?\s*(?:\b[A-ZА-Я]\b)?\W*", re.I)
+
 
 class Matrix:
     """Квадратная матрица из точных дробей."""
@@ -54,6 +59,13 @@ class MatrixSolver(FactSolver):
             return ""
         found = [(name, Matrix.parse(rows)) for name, rows in _MATRIX_RE.findall(text)]
         return "; ".join(self._describe(name, matrix, text) for name, matrix in found if matrix)
+
+    def exact_number(self, text: str) -> Fraction | None:
+        found = _MATRIX_RE.findall(text)
+        if len(found) != 1 or not _ONLY_DETERMINANT_RE.fullmatch(_MATRIX_RE.sub(" ", text)):
+            return None
+        matrix = Matrix.parse(found[0][1])
+        return matrix.determinant() if matrix else None
 
     def _describe(self, name: str, matrix: Matrix, text: str) -> str:
         facts = [f"матрица {name}: определитель = {matrix.determinant()} (у транспонированной такой же)"]

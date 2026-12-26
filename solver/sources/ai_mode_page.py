@@ -2,13 +2,18 @@
 лежит только здесь. Проверено на настоящей странице 2026-12-26, её пример — tests/pages_google/ai_mode.html."""
 import re
 from dataclasses import dataclass
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from playwright.async_api import Page
 
 from ..text import _CAPTCHA_RE
 
 _ADDRESS = "https://www.google.com/search?udm=50&hl=ru&q={q}"   # udm=50 — это и есть режим ИИ
+
+_EMPTY_ADDRESS = "https://www.google.com/search?udm=50&hl=ru"
+_MAX_ADDRESS = 6000   # знаков: слишком длинный адрес Google не принимает, такой вопрос печатаем в поле
+_QUESTION_BOX = "textarea:visible"
+_SEND_BUTTON = '[data-xid="input-plate-send-button"]:visible:enabled'
 
 # main-col — столбец с ответом, Gd7Hsc — подвал «В ответах могут быть ошибки»: он появляется, когда ответ дописан.
 # Подвал и невидимые пометки «[Начало выделения]» — не часть ответа. Кнопки читаем: в них бывает слово из ответа.
@@ -36,6 +41,7 @@ _HIDDEN_MARK_RE = re.compile(r"\[(?:Начало|Конец) выделения\
 _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _CAPTCHA_PATH = "/sorry/"
 _SIGN_IN_HOST = "accounts.google."
+_CAPTCHA = "капча"
 
 
 @dataclass(frozen=True)
@@ -45,20 +51,39 @@ class AiPageState:
     is_done: bool = False
     trouble: str = ""   # почему ответа не будет: «капча», «просит вход»; пусто — всё в порядке
 
+    @property
+    def is_captcha(self) -> bool:
+        return self.trouble == _CAPTCHA
+
 
 class AiModePage:
-    """Открывает режим ИИ с вопросом и читает, что на странице. Ничего на ней не нажимает."""
+    """Открывает режим ИИ с вопросом и читает, что на странице."""
 
     def __init__(self, page: Page) -> None:
         self._page = page
 
     async def open(self, prompt: str, timeout: float) -> None:
-        await self._page.goto(_ADDRESS.format(q=quote(prompt)), wait_until="commit", timeout=timeout * 1000)
+        address = _ADDRESS.format(q=quote(prompt))
+        if len(address) <= _MAX_ADDRESS:
+            await self._page.goto(address, wait_until="commit", timeout=timeout * 1000)
+            return
+        await self._page.goto(_EMPTY_ADDRESS, wait_until="domcontentloaded", timeout=timeout * 1000)
+        if not (await self.state()).trouble:
+            await self._type(prompt, timeout)
+
+    async def _type(self, prompt: str, timeout: float) -> None:
+        await self._page.locator(_QUESTION_BOX).first.fill(prompt, timeout=timeout * 1000)
+        await self._page.locator(_SEND_BUTTON).first.click(timeout=timeout * 1000)
+
+    @property
+    def is_asked(self) -> bool:
+        """Вопрос уже задан: он стоит в адресе."""
+        return "q" in parse_qs(urlparse(self._page.url).query) and _CAPTCHA_PATH not in self._page.url
 
     async def state(self) -> AiPageState:
         address = urlparse(self._page.url)
         if address.path.startswith(_CAPTCHA_PATH):
-            return AiPageState(trouble="капча")
+            return AiPageState(trouble=_CAPTCHA)
         if _SIGN_IN_HOST in address.netloc:
             return AiPageState(trouble="просит вход")
         try:
@@ -66,7 +91,7 @@ class AiModePage:
         except Exception:
             return AiPageState()   # страница как раз загружается: в следующий раз прочитается
         if _CAPTCHA_RE.search(found["page"]):
-            return AiPageState(trouble="капча")
+            return AiPageState(trouble=_CAPTCHA)
         return AiPageState(self._clean(found["answer"]), found["done"])
 
     @staticmethod

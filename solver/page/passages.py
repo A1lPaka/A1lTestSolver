@@ -27,7 +27,7 @@ class PassagePicker:
             if chars_left <= 0 or not self._needs_passages(question, is_literary):
                 continue
             for passage in self._library.find(question.text, question.all_words()):
-                if not self._is_relevant(passage, question):
+                if not self.is_relevant(passage, question):
                     continue
                 if len(passage) > chars_left:
                     break
@@ -44,7 +44,7 @@ class PassagePicker:
         return not is_analysis or bool(_LONG_QUOTE_RE.search(question.text))
 
     @staticmethod
-    def _is_relevant(passage: str, question: Question) -> bool:
+    def is_relevant(passage: str, question: Question) -> bool:
         """Отрывок про этот вопрос: в нём есть один из вариантов или хотя бы 2 ключевых слова вопроса.
         Иначе это случайное совпадение («набрал» про турок вместо «Кокованя набрал камней»)."""
         text = _plain(passage)

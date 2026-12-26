@@ -124,10 +124,15 @@ class QuestionRules:
                     and len(re.findall(r"\b[A-Za-z]{2,}\b", text)) >= 4)
 
     def is_registration_form(self, question: Question) -> bool:
-        if _ABOUT_OTHERS_RE.search(question.text) and not _PERSONAL_RE.search(question.text):
+        if self._is_about_others(question.text):
             return False
         labels = [question.text, *question.row_labels, *(item.label for item in question.fields)]
-        return bool(_REGISTRATION_RE.search(" ".join(labels)))
+        # в подписи поля бывает и соседний вопрос: «Напишите фамилию автора романа»
+        return any(_REGISTRATION_RE.search(label) and not self._is_about_others(label) for label in labels)
+
+    @staticmethod
+    def _is_about_others(text: str) -> bool:
+        return bool(_ABOUT_OTHERS_RE.search(text) and not _PERSONAL_RE.search(text))
 
     def is_calculation(self, question: Question) -> bool:
         """Задача на расчёт или логику — решается, а не ищется."""

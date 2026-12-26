@@ -52,14 +52,7 @@ class SearchPlanner:
             return False   # точно посчитал скрипт
         if self.is_in_notes(question) or (question.passages and question.passages_have_answer):
             return False
-        return not self._needs_picture(question) and not self._needs_title(question)
-
-    @staticmethod
-    def _needs_picture(question: Question) -> bool:
-        """Без картинки вопрос не понять. Переписанный с картинки текстом — обычный вопрос."""
-        picture = question.picture
-        return (picture.holds_question or picture.holds_codes or question.options_are_pictures
-                or (picture.is_subject and not picture.was_read))
+        return not question.needs_picture and not self._needs_title(question)
 
     def _needs_title(self, question: Question) -> bool:
         """«Почему он ушёл?»: без названия произведения ИИ ответит о чужой книге, а кроме вопроса ему ничего

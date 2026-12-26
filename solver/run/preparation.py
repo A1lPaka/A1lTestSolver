@@ -29,7 +29,7 @@ class TestPreparation:
         self._tell_mode()
         if work:
             self.subject.literary = work.name
-            if self._settings.find_book:
+            if self._settings.needs_book_text:
                 await self._add_book(work)
 
     async def _read_notes(self, tabs: list[ChromeTab]) -> None:

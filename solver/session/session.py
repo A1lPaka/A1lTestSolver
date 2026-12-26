@@ -1,5 +1,4 @@
 """Прохождение теста: кто и в каком порядке работает."""
-import asyncio
 import logging
 
 from browser_use import ActionResult
@@ -19,6 +18,7 @@ from .answerer import Answerer
 from .finish_guard import FinishGuard
 from .navigator import Navigator
 from .numbering import find_by_number
+from .page_look import PageLook
 from .search_hints import SearchHints
 from .search_planner import SearchPlanner
 from .subject import TestSubject
@@ -58,6 +58,7 @@ class TestSession:
         self._dropdowns = next(writer for writer in writers if isinstance(writer, DropdownWriter))
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book, settings)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
+        self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, self.book)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
                                   self.search, tell)
         self._unknown_number = ""         # о каком нераспознанном вопросе уже сообщили
@@ -79,18 +80,8 @@ class TestSession:
     # --- шаг модели ---
     async def observe(self) -> str:
         """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
-        self.tab.has_moved_on = False
-        await self.tab.close_popups()
-        await self.tab.open_details()
-        snapshot = await self._waiter.wait()
-        if snapshot.questions and await self.tab.wait_images():
-            snapshot = await self._reader.read()   # картинка догрузилась — теперь она видна как часть вопроса
-        snapshot = await self._navigator.skip_intro(snapshot)
-        snapshot = await self._navigator.leave_answered_page(snapshot)
-        self.book.return_skipped(snapshot)
-        await self._finish.look_at_counter()
-        snapshot = await self._navigator.continue_test(snapshot)
-        snapshot = await self._load_all_options(snapshot)
+        snapshot = await self._look.look()
+        snapshot = await self._look.load_all_options(snapshot, self._choose_shown(self.book.unanswered(snapshot)))
         await self._show(self.book.unanswered(snapshot))
         return await self._describe(snapshot)
 
@@ -110,14 +101,6 @@ class TestSession:
     async def finish_refusal(self) -> str | None:
         """Почему тест ещё нельзя закончить; None — можно."""
         return await self._finish.refusal() if self.ready else None
-
-    async def _load_all_options(self, snapshot: PageSnapshot) -> PageSnapshot:
-        """Варианты ниже экрана могут подгружаться при прокрутке: долистываем и читаем страницу ещё раз."""
-        questions = self._choose_shown(self.book.unanswered(snapshot))
-        if not questions or not await self.tab.scroll_to_last_options(questions):
-            return snapshot
-        await asyncio.sleep(0.7)
-        return await self._reader.read()
 
     def _choose_shown(self, unanswered: list[Question]) -> list[Question]:
         """Вопрос на знание показываем строго по одному: иначе модель отвечает на всю пачку по памяти, а поиском

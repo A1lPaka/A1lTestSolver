@@ -54,6 +54,24 @@ class HelpNeeded:
     text: str
 
 
+class HumanPlace(Enum):
+    """Где человеку нужно что-то сделать."""
+    TEST = "вкладка с тестом"
+    GOOGLE = "вкладка Google"
+
+
+@dataclass(frozen=True)
+class HumanNeeded:
+    """Работа стоит и ждёт человека. Когда он всё сделает, придёт HumanDone."""
+    text: str
+    place: HumanPlace
+
+
+@dataclass(frozen=True)
+class HumanDone:
+    """Человек справился, работа пошла дальше."""
+
+
 @dataclass(frozen=True)
 class ErrorHappened:
     """Работа прервана ошибкой. После неё всё равно придёт Finished."""
@@ -69,5 +87,5 @@ class Finished:
     seconds: float = 0.0
 
 
-Event = StageStarted | Note | QuestionShown | AnswerGiven | HelpNeeded | ErrorHappened | Finished
+Event = StageStarted | Note | QuestionShown | AnswerGiven | HelpNeeded | HumanNeeded | HumanDone | ErrorHappened | Finished
 Listener = Callable[[Event], None]   # кому сообщать; вызывается в том же потоке, где работает агент

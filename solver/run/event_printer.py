@@ -1,5 +1,5 @@
 """События словами."""
-from ..events import ErrorHappened, Event, Finished, HelpNeeded, Note, Outcome, Stage, StageStarted
+from ..events import ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Note, Outcome, Stage, StageStarted
 
 _LINE = "=" * 40
 _STAGES = {
@@ -28,6 +28,10 @@ class EventPrinter:
                 return "  " + text
             case HelpNeeded(text):
                 return "🙋 " + text
+            case HumanNeeded(text, place):
+                return f"✋ Жду вас ({place.value}): {text}"
+            case HumanDone():
+                return "✋ Спасибо, продолжаю."
             case ErrorHappened(text):
                 return "\n❌ " + text
             case Finished():

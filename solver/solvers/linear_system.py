@@ -16,6 +16,10 @@ _TERM_PARTS_RE = re.compile(rf"([-+]?)\s*({_NUMBER})?\s*[·*]?\s*({_VARIABLE})")
 _BETWEEN_RE = re.compile(r"[\s;,.|\\{}\[\]]*(?:и\s+)?")
 # «тогда x₂ = …» — это вопрос, а «x² + y = 3» — уравнение, которое разобрать не вышло
 _MISSED_EQUATION_RE = re.compile(rf"{_VARIABLE}[^=;{{}}]{{0,25}}=(?!\s*(?:[….?_]|$))")
+# «Решите систему и найдите y»: спрашивают ровно одно неизвестное
+_ONE_UNKNOWN_RE = re.compile(
+    rf"\W*(?:(?:решите|дана|для)\s+систем\w+(?:\s+(?:линейных\s+)?уравнений)?\W*(?:и\s+)?)?"
+    rf"(?:найдите|чему\s+равн\w+|вычислите|укажите|тогда)?\s*(?:значение\s+)?({_VARIABLE})\s*=?\W*", re.I)
 
 _Rows = list[list[Fraction]]
 
@@ -129,6 +133,15 @@ class LinearSystemSolver(FactSolver):
         """Решение найдено полностью: думать модели больше не над чем."""
         system = LinearSystem.parse(text)
         return system is not None and system.solution() is not None
+
+    def exact_number(self, text: str) -> Fraction | None:
+        system = LinearSystem.parse(text)
+        solution = system.solution() if system else None
+        rest = _EQUATION_RE.sub(" ", text.translate(_ONE_SPELLING).replace("&", " "))
+        asked = _ONE_UNKNOWN_RE.fullmatch(" ".join(rest.split()))
+        if not solution or not asked:
+            return None
+        return dict(zip(system.names, solution)).get(asked[1].replace("_", ""))
 
     def facts(self, text: str) -> str:
         system = LinearSystem.parse(text)

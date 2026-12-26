@@ -1,0 +1,311 @@
+"""Решатель «Google ИИ-поиск»: Google подставной, страницы теста настоящие (tests/pages), в скрытом браузере."""
+import asyncio
+import re
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from playwright.async_api import Page, async_playwright
+
+from page_player import PagePlayer
+from solver.events import AnswerGiven, Event, HelpNeeded, HumanDone, HumanNeeded, HumanPlace
+from solver.google import GoogleSolver
+from solver.google.exact_answer import ExactAnswer
+from solver.google.forms import form_for
+from solver.google.google_chat import GoogleChat
+from solver.google.google_prompt import GooglePrompt, verdict
+from solver.questions import Question, QuestionRules
+from solver.run.settings import Settings
+from solver.run.preparation import TestPreparation
+from solver.session import TestSubject
+from solver.sources import ReferenceLibrary
+from solver.sources.ai_mode_page import AiPageState
+
+PAGES = Path(__file__).resolve().parent / "pages"
+FINAL_BUTTON = re.compile(r"клик: .*(сдать|завершить|закончить|готово|проверить ответы)", re.I)
+
+
+def question(type_: str, text: str, **parts: Any) -> Question:
+    found = Question.from_page({"type": type_, "text": text, **parts})
+    found.key = found.make_key()
+    return found
+
+
+def choice(text: str, *options: str, type_: str = "single", **parts: Any) -> Question:
+    return question(type_, text, options=[{"id": f"o{i}", "text": option} for i, option in enumerate(options)], **parts)
+
+
+# --- разбор ответа ---
+@pytest.mark.parametrize("reply, answer", [
+    ("ОТВЕТ: 2\nХотите, объясню подробнее?", "2"),
+    ("ОТВЕТ:\n2, 4\nМогу разобрать делители.", "2, 4"),
+    ("**ОТВЕТ: since**.", "since"),
+    ("Думаю, что второй.", ""),
+    ("ОТВЕТ:", ""),
+])
+def test_verdict(reply: str, answer: str) -> None:
+    assert verdict(reply) == answer
+
+
+@pytest.mark.parametrize("reply, values", [
+    ("2", ["Юпитер"]), ("2)", ["Юпитер"]), ("2) Юпитер", ["Юпитер"]), ("Вариант 2", ["Юпитер"]), ("юпитер", ["Юпитер"]),
+    ("4", None), ("0", None), ("2, 3", None), ("2-3", None), ("2.5", None), ("2) Марс", None), ("Сатурн", None), ("", None),
+])
+def test_single(reply: str, values: list[str] | None) -> None:
+    planet = choice("Какая планета больше?", "Марс", "Юпитер", "Венера")
+    assert form_for(planet).values(planet, reply) == values
+
+
+@pytest.mark.parametrize("reply, count, values", [
+    ("1, 3", 0, ["11", "2"]), ("1 и 3", 2, ["11", "2"]), ("3", 0, ["2"]),
+    ("1, 3", 3, None), ("1, 7", 0, None), ("1, 1", 0, None), ("", 0, None),
+])
+def test_multi(reply: str, count: int, values: list[str] | None) -> None:
+    primes = choice("Какие числа простые?", "11", "15", "2", type_="multi")
+    primes.required_count = count
+    assert form_for(primes).values(primes, reply) == values
+
+
+def test_text_and_slider() -> None:
+    gaps = question("text", "Сутки длятся ___ часа, год ___ дней", fields=[{"id": "a"}, {"id": "b"}])
+    slider = question("text", "35 % от 240", fields=[{"id": "a", "slider": True, "min": 0, "max": 100, "step": 1}])
+    form = form_for(gaps)
+    assert form.values(gaps, "24 | 365") == form.values(gaps, "1) 24 | 2) 365") == ["24", "365"]
+    assert form.values(gaps, "24") is None and form.values(gaps, "24 | ") is None
+    assert form.values(slider, "84") == ["84"] and form.values(slider, "840") is None and form.values(slider, "много") is None
+    assert "от 0 до 100 с шагом 1" in form.instruction(slider)
+
+
+# --- запрос ---
+def prompt_maker(settings: Settings = Settings(), notes: str = "", **subject: Any) -> GooglePrompt:
+    library, rules = ReferenceLibrary(settings), QuestionRules()
+    library.add("конспект", notes)
+    return GooglePrompt(settings, TestSubject(**subject), library, rules)
+
+
+def test_prompt_has_no_private_data() -> None:
+    asked = choice("Студент: Иванов Иван Группа: ИС-21 ivan@mail.test Какая планета больше?", "Марс", "Юпитер")
+    prompt = prompt_maker(Settings(registration_name="Пётр Смирнов")).build(asked, form_for(asked))
+    assert "Какая планета больше?\nВарианты:\n1) Марс\n2) Юпитер\n" in prompt and "«ОТВЕТ: 2»" in prompt
+    assert not re.search("Иванов|ИС-21|mail|Смирнов", prompt)
+
+
+def test_prompt_takes_only_suitable_passage() -> None:
+    notes = ("Мастер Тихон каждый вечер зажигал фонарь на старой мельнице у реки. Масло для лампы привозили из города. "
+             "Дети прибегали смотреть на огонёк и слушать истории мастера о далёких странах и больших кораблях. "
+             "Поезда северной ветки ходят строго по расписанию. Кондуктор проверяет билеты у каждого пассажира. "
+             "Зимой вагоны отапливают углём, а летом открывают окна, чтобы в купе было не слишком жарко и душно. "
+             "На станции продают пирожки, чай и свежие газеты, поэтому стоянка длится целых пятнадцать минут. ")
+    asked = choice("Кто зажигал фонарь на старой мельнице?", "Тихон", "Ефим")
+    other = choice("Какой газ нужен для горения?", "Азот", "Кислород")
+    maker = prompt_maker(notes=notes)
+    prompt = maker.build(asked, form_for(asked))
+    assert "Мастер Тихон" in prompt and len(prompt) < 2500
+    assert "Отрывок" not in maker.build(other, form_for(other))
+
+
+def test_prompt_for_book_and_persona() -> None:
+    asked = choice("Почему герой ушёл?", "Обиделся", "Устал")
+    about_me = choice("Какой твой любимый цвет?", "Синий", "Зелёный")
+    maker = prompt_maker(Settings(persona="пират"), literary="Чайка")
+    assert "по произведению: Чайка" in maker.build(asked, form_for(asked)) and "пират" not in maker.build(asked, form_for(asked))
+    assert "от лица персонажа: пират" in maker.build(about_me, form_for(about_me))
+
+
+# --- точный расчёт ---
+MATRIX = "Найдите определитель матрицы A = [[2, 3], [4, 1]]"
+
+
+@pytest.mark.parametrize("asked, google, values", [
+    (choice(MATRIX, "10", "-10", "14"), ["10"], ["-10"]),
+    (choice(MATRIX, "10", "−10", "14"), ["−10"], ["−10"]),
+    (choice(MATRIX, "10", "14"), ["10"], ["10"]),                              # такого варианта нет: молчим
+    (choice("Найдите определитель матрицы 2A, если A = [[2, 3], [4, 1]]", "-40", "-10"), ["-40"], ["-40"]),
+    (choice("При каком k определитель [[2, 3], [4, 1]] равен k?", "3", "-10"), ["3"], ["3"]),
+    (question("text", MATRIX, fields=[{"id": "a"}]), ["10"], ["-10"]),
+    (question("text", "Решите систему x + y = 3; x - y = 2 и найдите y", fields=[{"id": "a"}]), ["1"], ["0.5"]),
+    (question("text", "Решите систему x + y = 3; x - y = 2 и найдите y", fields=[{"id": "a"}]), ["1/2"], ["1/2"]),
+    (question("text", "Решите систему x + y = 3; x - y = 2. Найдите x + 2y", fields=[{"id": "a"}]), ["3,5"], ["3,5"]),
+])
+def test_exact_answer(asked: Question, google: list[str], values: list[str]) -> None:
+    assert ExactAnswer().check(asked, google) == values
+
+
+# --- прохождение страниц ---
+class FakeGoogle:
+    """Вместо GoogleChat. answers — слова вопроса и верные ответы; номера берёт из самого запроса, как настоящий."""
+
+    def __init__(self, answers: dict[str, list[str]], *first_replies: AiPageState | str) -> None:
+        self._answers = answers
+        self._first = list(first_replies)   # что ответить на первые запросы вместо верного
+        self.prompts: list[str] = []
+
+    async def ask(self, browser: Any, prompt: str) -> AiPageState:
+        self.prompts.append(prompt)
+        reply = self._first.pop(0) if self._first else self._reply(prompt)
+        return reply if isinstance(reply, AiPageState) else AiPageState(reply, True)
+
+    async def close(self) -> None:
+        pass
+
+    def _for_place(self, before: str) -> str:
+        """Поле узнаём по ближайшим словам перед ним."""
+        words = max((words for words in self._answers if words in before), key=before.rfind)
+        return self._answers[words][0]
+
+    def _reply(self, prompt: str) -> str:
+        if "Поля для ответа" in prompt:
+            places = re.findall(r"^\d+\) (.*?) ___", prompt, re.M)
+            return "ОТВЕТ:\n" + " | ".join(self._for_place(place) for place in places) + "\nХотите, объясню?"
+        wanted = next(answers for words, answers in self._answers.items() if words in prompt.split("\n")[0])
+        numbers = {text: number for number, text in re.findall(r"^(\d+)\) (.*)$", prompt, re.M)}
+        if "Варианты:" in prompt:
+            return "ОТВЕТ: " + ", ".join(numbers[text] for text in wanted) + "\nХотите, объясню?"
+        return "ОТВЕТ:\n" + " | ".join(wanted) + "\nХотите, объясню?"
+
+
+async def solve(name: str, google: FakeGoogle, listen: Callable[[Page, Event], Any] = lambda page, event: None,
+                stop_at_human: bool = False, **settings: Any) -> SimpleNamespace:
+    """Проходит страницу до конца. listen — человек: может вмешаться, получив событие.
+    stop_at_human — человек не пришёл, и через секунду нажали «Стоп»."""
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(args=["--host-resolver-rules=MAP * ~NOTFOUND"])
+        play, page = await PagePlayer(browser, (PAGES / f"{name}.html").as_uri(), 0)._open()
+        events, tasks = [], []
+
+        def tell(event: Event) -> None:
+            events.append(event)
+            if stop_at_human and isinstance(event, HumanNeeded):
+                asyncio.get_running_loop().call_later(1.2, work.cancel)
+            act = listen(page, event)
+            if act is not None:
+                tasks.append(asyncio.ensure_future(act))
+
+        solver = GoogleSolver(Settings(auto_advance_wait=0.2, next_question_wait=2, human_answer_pause=1, **settings), tell)
+        solver._chat = google
+
+        async def attach(ws_url: str, tab_id: str) -> None:
+            solver._tab.browser, solver._tab.page = browser, page
+        solver._tab.attach = attach
+        await solver.connect("", SimpleNamespace(id="t"), TestPreparation(Settings(), None, tell))
+        work = asyncio.ensure_future(solver.run())
+        await asyncio.wait({work}, timeout=35)
+        for task in tasks:
+            if task.done():
+                task.result()   # у «человека» не получилось — это ошибка самого теста
+        error = "не закончил" if not work.done() else "остановлен" if work.cancelled() else work.exception()
+        work.cancel()
+        inputs = await page.evaluate("""() => [...document.querySelectorAll('input')].map(e =>
+            /radio|checkbox/.test(e.type) ? (e.checked ? '+' + e.closest('label').innerText.trim() : '') : e.value).filter(Boolean)""")
+        found = SimpleNamespace(events=events, inputs=inputs, actions=play.actions, error=error, prompts=google.prompts,
+                                answers=[record.values for record in solver.answers])
+        await browser.close()
+        assert not [action for action in found.actions if FINAL_BUTTON.search(action)], "нажата кнопка сдачи теста"
+        return found
+
+
+RADIO = {"7 × 8": ["50"], "простые": ["11", "2", "13"], "кровь": ["Сердце"], "материки": ["Африка", "Антарктида", "Южная Америка"],
+         "часть речи": ["Наречие"], "космос": ["Юрий Гагарин"]}
+RADIO_DONE = ["+50", "+11", "+2", "+13", "+Сердце", "+Африка", "+Антарктида", "+Южная Америка", "+Наречие", "+Юрий Гагарин"]
+TEXTS = {"положительный корень": ["7"], "переход вещества": ["сублимация"], "Бастилии": ["1789-07-14"], "выпадет ровно": ["0,375"],
+         "Отцы и дети": ["Тургенев"], "серной кислоты": ["98"]}
+
+
+def test_one_and_many() -> None:
+    done = asyncio.run(solve("01a_radio_checkbox", FakeGoogle(RADIO)))
+    assert done.error is None and done.inputs == RADIO_DONE and len(done.prompts) == 6
+    assert not any(isinstance(event, HumanNeeded) for event in done.events)
+
+
+def test_typed_answers_and_missed_date() -> None:
+    """Поле с датой программа не распознаёт: прежде чем уйти со страницы, она ждёт, пока его заполнит человек."""
+    async def fill_date(page: Page) -> None:
+        assert await page.locator("input").first.input_value() == "7"   # со страницы ещё не ушли
+        await page.locator("input[type=date]").fill("1789-07-14")
+        await page.get_by_role("button", name="На вторую страницу").click(timeout=3000)
+
+    done = asyncio.run(solve("02a_vvod", FakeGoogle(TEXTS), lambda page, event: fill_date(page) if isinstance(event, HumanNeeded) else None))
+    assert done.error is None and done.inputs == ["0,375", "Тургенев", "98"]
+    assert done.answers == [["7", "сублимация"], ["0,375", "Тургенев", "98"]]
+    assert "6. Чему равна молярная масса" in done.prompts[1].split("3) ")[1]   # начало вопроса не обрезано
+    assert ["Вопрос 3 не распознан" in event.text for event in done.events if isinstance(event, HumanNeeded)] == [True]
+
+
+def test_gaps() -> None:
+    google = FakeGoogle({"своей оси за": ["24"], "год длится": ["365"], "Земли называется": ["Луна"],
+                         "равнобедренного треугольника": ["равны"], "90° называют": ["прямоугольным"], "самую дли": ["гипотенузой"]})
+    done = asyncio.run(solve("02c_propuski", google))
+    assert done.error is None and done.answers == [["24", "365", "Луна"], ["равны", "прямоугольным", "гипотенузой"]]
+
+
+def test_slider_and_unknown_last_question() -> None:
+    """Последний вопрос — самодельная ручка, её программа не распознаёт. Молчать об этом нельзя."""
+    done = asyncio.run(solve("13a_polzunok", FakeGoogle({"5x": ["12"], "293": ["20"]})))
+    assert done.error is None and done.answers == [["12"], ["20"]]
+    assert [event.text for event in done.events if isinstance(event, HelpNeeded)] == [
+        "Вопрос 3 не распознан. Ответьте на него сами перед сдачей теста."]
+
+
+def test_second_try_and_one_request_per_question() -> None:
+    google = FakeGoogle(RADIO, "ОТВЕТ: 9")
+    done = asyncio.run(solve("01a_radio_checkbox", google))
+    assert done.inputs == RADIO_DONE and len(done.prompts) == 7
+    assert "не по форме" in done.prompts[1] and "7 × 8" in done.prompts[1]
+
+
+@pytest.mark.parametrize("replies", [[AiPageState(trouble="просит вход")], ["ОТВЕТ: 9", "Не знаю"]])
+def test_human_answers_instead(replies: list) -> None:
+    async def click(page: Page) -> None:
+        await page.get_by_text("62", exact=True).click()
+
+    google = FakeGoogle(RADIO, *replies)
+    done = asyncio.run(solve("01a_radio_checkbox", google, lambda page, event: click(page) if isinstance(event, HumanNeeded) else None))
+    assert done.error is None and done.inputs == ["+62", *RADIO_DONE[1:]] and done.answers[0] == ["ответил человек"]
+    assert [event.place for event in done.events if isinstance(event, HumanNeeded)] == [HumanPlace.TEST]
+    assert sum(isinstance(event, HumanDone) for event in done.events) == 1
+
+
+def test_nobody_answers_and_stop_works() -> None:
+    """Человек не пришёл: программа ничего не ставит наугад, а остановка срабатывает и во время ожидания."""
+    google = FakeGoogle(RADIO, AiPageState(trouble="не открылся"))
+    done = asyncio.run(solve("01a_radio_checkbox", google, stop_at_human=True))
+    assert done.error == "остановлен" and done.inputs == [] and not any(isinstance(e, AnswerGiven) for e in done.events)
+
+
+# --- вкладка Google ---
+class FakePage:
+    """Капча, пока её не пройдёт человек, потом ответ."""
+
+    def __init__(self, looks: int) -> None:
+        self.looks, self.url, self.opened = looks, "", 0
+
+    async def goto(self, url: str, **_: Any) -> None:
+        self.url, self.opened = "https://www.google.com/sorry/index?q=1", self.opened + 1
+        self._asked = url
+
+    async def evaluate(self, js: str) -> dict:
+        return {"answer": "ОТВЕТ: 2", "done": True, "page": ""}
+
+    def human_passed(self) -> None:
+        self.url = self._asked
+
+
+def test_captcha_waits_for_human() -> None:
+    page, events = FakePage(2), []
+
+    def tell(event: Event) -> None:
+        events.append(event)
+        if isinstance(event, HumanNeeded):
+            page.human_passed()
+
+    solver = GoogleSolver(Settings(), tell)
+    solver._tab.page = SimpleNamespace(is_closed=lambda: False)
+
+    async def get(browser: Any) -> FakePage:
+        return page
+    solver._chat._tab = SimpleNamespace(get=get)
+    state = asyncio.run(solver._chat.ask(None, "вопрос"))
+    assert state.answer == "ОТВЕТ: 2" and page.opened == 1   # второго запроса после капчи нет
+    assert [type(event) for event in events] == [HumanNeeded, HumanDone] and events[0].place is HumanPlace.GOOGLE

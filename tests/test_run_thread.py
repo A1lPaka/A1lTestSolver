@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.run_thread import RunThread
 from solver.events import ErrorHappened, Finished, Outcome, Stage, StageStarted
-from solver.run import test_run
+from solver.run import model_solver
 from solver.sources import Chrome
 from qt_wait import wait_for
 from test_run import FakeAgent, clean_logging, world    # clean_logging и world — заготовки pytest
@@ -101,6 +101,6 @@ def test_missing_model(application, world, monkeypatch):
     def no_model(model):
         raise RuntimeError(f"В Ollama нет модели {model}")
 
-    monkeypatch.setattr(test_run, "check_model", no_model)
+    monkeypatch.setattr(model_solver, "check_model", no_model)
     events = solve(world, choose())
     assert any(isinstance(event, ErrorHappened) and "умная:9b" in event.text for event in events)

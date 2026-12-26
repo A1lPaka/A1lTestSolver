@@ -566,7 +566,7 @@ _ANALYZE_JS = r"""
     h.els.forEach(e => e.setAttribute('data-qa-g', g.gid));
     groups.splice(i + 1, 1);
   }
-  const textBetween = (root, prev, el) => {
+  const textBetween = (root, prev, el, limit = 60) => {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const parts = []; let n;
     while ((n = w.nextNode())) {
@@ -575,7 +575,7 @@ _ANALYZE_JS = r"""
       const t = clean(n.nodeValue); if (t) parts.push(t);
     }
     const s = clean(parts.join(' '));
-    return s.length > 60 ? '…' + s.slice(-60) : s;
+    return s.length > limit ? '…' + s.slice(-limit) : s;
   };
   // Граница вопроса — до чужого вопроса; поля ввода рядом (служебные / «Другое») границей не считаются
   for (const g of groups) {
@@ -745,6 +745,7 @@ _ANALYZE_JS = r"""
                || (els.length > 1 ? (textBetween(b, els[els.indexOf(f.el) - 1], f.el) || rowLabel(f.el, els, [f.el])) : ''),
         value: f.el.isContentEditable ? clean(f.el.innerText) : (f.el.value || ''),
         after: textAfterField(b, f.el, els[els.indexOf(f.el) + 1]),
+        before: els.length > 1 ? textBetween(b, els[els.indexOf(f.el) - 1], f.el, 400) : '',
       }));
       q.answered = q.fields.every(f => f.value.trim());
     } else if (g.kind === 'select') {

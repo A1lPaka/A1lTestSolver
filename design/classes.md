@@ -151,7 +151,9 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Settings` | все настройки одним объектом | `settings.py` |
 | `ConsoleApp` | спрашивает в консоли, какие вкладки взять | `console_app.py` |
 | `EventPrinter` | печатает события словами; всё напечатанное попадает в лог | `event_printer.py` |
-| `TestRun` | один запуск от подготовки до выгрузки модели: `run` и `stop` | `test_run.py` |
+| `TestRun` | один запуск от подготовки до отчёта: `run` и `stop` | `test_run.py` |
+| `TestSolver` | общее для решателей: проверить, подключиться, решить, остановить, отпустить | `test_solver.py` |
+| `ModelSolver` | решатель на модели из Ollama: browser-use и `TestSession` | `model_solver.py` |
 | `TestPreparation` | до первого вопроса: конспекты, тема, текст произведения | `preparation.py` |
 | `TaskText` | текст задания для модели | `task_text.py` |
 | `QuizAgent` | агент browser-use, подключённый к вкладке с тестом | `quiz_agent.py` |
@@ -161,11 +163,31 @@ JavaScript для этих страниц лежит рядом, в `page_script
 
 К первому плану добавлены `TestPreparation` и `QuizAgent`: иначе `TestRun` делал бы всё сам. Ещё добавлен `AnswerRecord` в `session/answer_book.py` — один поставленный ответ, раньше это был словарь.
 
-Проверка, что Ollama работает и модель в ней есть, — функция `check_model` в `model/model_check.py`. `TestRun` вызывает её первой.
+Проверка, что Ollama работает и модель в ней есть, — функция `check_model` в `model/model_check.py`. Её вызывает `ModelSolver`.
+
+Каким решателем проходить тест, говорит `Settings.solver`, а создаёт его `create_solver` в `solvers_list.py`. `TestRun` не знает, какой именно решатель работает.
 
 Подготовка библиотеки browser-use (заплатка для текста из одного символа, лог) — функция `set_up_browser_use` в `browser_use_setup.py`. Её вызывает `__main__.py` после всех импортов.
 
 `Settings` нужны всем пакетам, поэтому `run/__init__.py` ничего не импортирует: иначе получился бы круг.
+
+### Google ИИ-поиск: `solver/google/` (в работе: пока только выбор варианта, ввод, пропуски и ползунок)
+
+Отдельный решатель без модели. Страницу читают, ответы ставят и «Далее» жмут те же классы, что и раньше.
+
+| Класс | Что делает | Файл |
+|---|---|---|
+| `GoogleSolver` | бригадир: вопрос → Google → ответ на страницу → дальше | `google_solver.py` |
+| `GoogleAdviser`, `Advice` | один вопрос — один запрос, один переспрос, память ответов | `google_adviser.py` |
+| `AnswerForm` и наследники | о чём просить для каждого вида вопроса и как понять ответ | `forms.py` |
+| `GooglePrompt` | текст запроса без личных данных | `google_prompt.py` |
+| `GoogleChat` | открыть вопрос, дождаться ответа, на капче позвать человека | `google_chat.py` |
+| `GoogleTab` | одна фоновая вкладка на тест | `google_tab.py` |
+| `HumanHelp` | зовёт человека и понимает, когда можно продолжать | `human_help.py` |
+| `MissedQuestion` | замечает вопрос, который чтение страницы пропустило | `missed_question.py` |
+| `ExactAnswer` | сверяет Google с точным расчётом матриц и систем | `exact_answer.py` |
+
+Всё, что известно о самой странице Google, по-прежнему в `sources/ai_mode_page.py`. Общее с `TestSession` вынесено в `session/page_look.py` (`PageLook`), личные данные вырезает `solver/privacy.py` (`PrivacyFilter`).
 
 ### События: `solver/events.py` (этап 6, готово)
 
@@ -178,6 +200,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `QuestionShown` | модель получила новый вопрос: номер и текст |
 | `AnswerGiven` | ответ поставлен |
 | `HelpNeeded` | вопрос стоит проверить самому: пропущен, отвечен догадкой или не распознан |
+| `HumanNeeded`, `HumanDone` | работа стоит и ждёт человека (где — `HumanPlace`); человек справился |
 | `ErrorHappened` | работа прервана ошибкой |
 | `Finished` | всегда последнее: чем кончилось (`Outcome`), ответы, результат, время |
 

@@ -1,6 +1,7 @@
 """Что отправить режиму ИИ: только вопрос и варианты, без личных данных."""
 import re
 
+from ..privacy import PrivacyFilter
 from ..questions import Question, QuestionType, without_site_number
 
 _PAIRS_FORM = "пары «левое → правое» для всех элементов слева, через « | »"
@@ -12,14 +13,6 @@ _ANSWER_FORMS = {
     QuestionType.ORDER: "все элементы в правильном порядке через « | »",
 }   # остальные виды — пары
 
-_CONTACT_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<!\d)(?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\d)")
-_NAME = r"(?!\w+\s*:)[А-ЯЁA-Z][а-яёa-z]*(?:-[А-ЯЁA-Z][а-яёa-z]+)?\.?"   # «Группа:» после имени — уже не имя
-# «Студент: Иванов Иван», «Группа: ИС-21». У группы и класса нужна цифра: «Класс: млекопитающие» — это вопрос
-_PERSON_RE = re.compile(
-    rf"(?<!\w)(?i:студент\w*|учащ\w+|учени\w+|участник\w*|пользовател\w+|фио|ф\.\s?и\.\s?о\.|фамилия(?:,?\s+имя)?(?:,?\s+отчество)?|имя|"
-    rf"отчество)\s*:\s*{_NAME}(?:\s+{_NAME}){{0,2}}"
-    r"|(?<!\w)(?i:группа|класс|логин)\s*:\s*(?=\S*\d)\S+")
-
 
 class AiPrompt:
     """Собирает запрос по одному вопросу."""
@@ -27,7 +20,7 @@ class AiPrompt:
     def __init__(self, max_chars: int, private_words: list[str]) -> None:
         """private_words — имя и школа из настроек: их не должно быть в запросе."""
         self._max_chars = max_chars
-        self._private_words = [word for word in private_words if word]
+        self._privacy = PrivacyFilter(private_words)
 
     def build(self, question: Question) -> str:
         """Пустая строка — спрашивать не о чем."""
@@ -39,7 +32,7 @@ class AiPrompt:
             text = text[-self._max_chars:].split(" ", 1)[-1]
         count = f" Верных вариантов ровно {question.required_count}." if question.required_count else ""
         form = _ANSWER_FORMS.get(question.type, _PAIRS_FORM)
-        return self._without_private("\n".join([
+        return self._privacy.clean("\n".join([
             f"Вопрос теста: {text}{count}", *parts,
             f"Первой строкой напиши «ОТВЕТ: » и {form}. Второй строкой — одно короткое предложение, почему."]))
 
@@ -70,9 +63,3 @@ class AiPrompt:
     @staticmethod
     def _list_items(question: Question) -> list[str]:
         return [item.text for row in question.rows[:1] for item in row.choices] or question.opened_items
-
-    def _without_private(self, prompt: str) -> str:
-        prompt = _PERSON_RE.sub("", _CONTACT_RE.sub("", prompt))
-        for word in self._private_words:
-            prompt = re.sub(re.escape(word), "", prompt, flags=re.I)
-        return prompt
