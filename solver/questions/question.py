@@ -191,6 +191,8 @@ class Question:
 
     passages: list[str] = field(default_factory=list)   # отрывки из конспекта к этому вопросу
     passages_have_answer: bool = False
+    ai_answer: str = ""       # что ответил режим ИИ в поиске Google
+    ai_options: list[str] = field(default_factory=list)   # варианты, с которыми этот ответ явно совпал
 
     @classmethod
     def from_page(cls, data: dict[str, Any], frame: Any = None) -> Self:

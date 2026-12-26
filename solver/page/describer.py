@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ..questions import Question, QuestionRules, QuestionType
 from ..run.settings import Settings
 from ..solvers import all_solvers
+from ..text import short
 from .bodies import ALL_BODIES
 from .snapshot import PageSnapshot
 
@@ -35,7 +36,7 @@ class QuestionDescriber:
         body = next(body for body in ALL_BODIES if body.suits(question))
         parts = [self._title(number, question), self._exception_note(question), self._picture_note(question),
                  *(solver.hint(question.text) for solver in self._solvers),
-                 self._passages(question, is_literary), self._picture_search(question), body.describe(question)]
+                 self._passages(question, is_literary), self._picture_search(question), self._ai_answer(question), body.describe(question)]
         text = "\n   ".join(part for part in parts if part)
         return text + ("\n   ⚠️ " + self._retry_advice(question) if is_answer_stuck else "")
 
@@ -96,6 +97,15 @@ class QuestionDescriber:
         return (f"Поиск по этой картинке в Яндексе: {question.picture.search_hint}\n   "
                 "(для ребуса это часто прямо подсказывает слово; сверь с вариантами. "
                 "Если зашифровано понятие, а варианты — определения, выбери определение этого понятия.)")
+
+    @staticmethod
+    def _ai_answer(question: Question) -> str:
+        if not question.ai_answer:
+            return ""
+        options = ", ".join(f"«{option}»" for option in question.ai_options)
+        advice = (f"Скрипт: в вариантах это {options}. Так и отвечай, web_search не нужен."
+                  if options else "Сверь его с условием и ответь в нужной форме.")
+        return f"🤖 Ответ ИИ из поиска Google: «{short(question.ai_answer, 700)}»\n   {advice}"
 
     @staticmethod
     def _retry_advice(question: Question) -> str:

@@ -118,7 +118,7 @@ class SolverAgent(DriverAgent):
     """Переходник к новому агенту: страницей владеет TestPage."""
 
     def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        super().__init__(module.TestSession(Settings(), module.TestSubject(), ReferenceLibrary(Settings()),
+        super().__init__(module.TestSession(Settings(ai_mode=False), module.TestSubject(), ReferenceLibrary(Settings()),
                                             lambda event: None))
         self._driver.tab.browser, self._driver.tab.page = browser, page
 

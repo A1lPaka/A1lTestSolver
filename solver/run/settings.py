@@ -88,6 +88,11 @@ class Settings:
         ("Bing", "https://www.bing.com/search?setlang=ru&q={q}", "#b_results"),
     )
 
+    # Режим ИИ в поиске Google: отвечает на вопросы на знание и на язык вместо обычного поиска. Не ответил — обычный поиск.
+    ai_mode: bool = True
+    ai_mode_wait: float = 12.0           # сек: сколько ждать дописанный ответ (обычно хватает 1–3)
+    ai_question_chars: int = 1500        # более длинный вопрос обрезается с начала
+
     # ---------- Файлы ----------
     report_file: Path = PROJECT_DIR / "report.txt"            # отчёт о последнем прогоне
     log_dir: Path = PROJECT_DIR / "logs"                      # полный лог каждого запуска

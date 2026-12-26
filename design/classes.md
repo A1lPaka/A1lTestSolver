@@ -80,6 +80,8 @@ flowchart TD
 | `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `navigator.py` |
 | `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_guard.py` |
 | `SearchPlanner` | нужен ли поиск по вопросу и какой запрос | `search_planner.py` |
+| `AiAdviser` | спрашивает режим ИИ один раз на вопрос и находит названный вариант | `ai_adviser.py` |
+| `AiPrompt` | текст запроса: вопрос и варианты, без личных данных | `ai_prompt.py` |
 | `SearchHints` | какой вариант подтверждает выдача поиска | `search_hints.py` |
 
 `SearchPlanner`, `SearchHints`, `AnswerBook`, `Answerer` и `TestSubject` добавлены к первому плану: без них `TestSession` остался бы слишком большим.
@@ -116,6 +118,9 @@ flowchart TD
 | `LiteraryWork` | произведение: название, автор и тот ли текст скачан | `test_title.py` |
 | `BookFinder`, `BookText` | ищет полный текст произведения | `book_finder.py` |
 | `WebSearch`, `SearchResult` | поиск в интернете, считает лимит | `web_search.py` |
+| `AiMode` | спрашивает режим ИИ Google, ждёт ответ, после двух неудач подряд выключается | `ai_mode.py` |
+| `AiModePage`, `AiPageState` | **всё, что зависит от страницы Google**: адрес, где ответ, дописан ли он, капча | `ai_mode_page.py` |
+| `IncognitoPage` | одно свёрнутое окно инкогнито на весь тест | `incognito.py` |
 | `ImageSearch`, `ImageLabel` | поиск по картинке | `image_search.py` |
 
 К первому плану добавлены `BackgroundTabs` (фоновые вкладки нужны трём видам поиска) и `LiteraryWork` (вместо общей переменной `REF_WORK`). `ChromeTab`, `Notes`, `Passage`, `BookText`, `SearchResult`, `ImageLabel` — просто данные, без своей работы.

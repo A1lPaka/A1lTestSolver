@@ -60,7 +60,7 @@ class Answerer:
                 return self._skip(number, question)
             values = nearest   # ответ стоит: дальше всё как после обычного ответа
             self._book.last_action_failed = False
-        record = self._record(number, question, values)
+        record = self._record(number, question, values, bool(shown.ai_answer))
         record.after = await self._navigator.go_on(question, before)
         return ActionResult(
             extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {record.after}".strip(),
@@ -125,8 +125,8 @@ class Answerer:
         self._tell(HelpNeeded(f"Ответ на «{short(question.text)}» — догадка: «{_listed(nearest)}». Проверьте его."))
         return nearest
 
-    def _record(self, number: int, question: Question, values: list[str]) -> AnswerRecord:
-        was_searched = self._search.was_used
+    def _record(self, number: int, question: Question, values: list[str], was_ai_asked: bool) -> AnswerRecord:
+        was_searched = self._search.was_used or was_ai_asked
         self._search.answer_given()
         self._tab.test_frame = question.frame
         self._waiter.answer_given()

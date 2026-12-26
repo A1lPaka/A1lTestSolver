@@ -65,8 +65,10 @@ class ThinkingPolicy:
                      if not self._session.planner.is_opinion(question)]
         if not questions:
             return self._about_opinion()
-        has_found = _FOUND_MARK in " ".join(_message_text(message) for message in messages[-3:])
-        return (self._about_picture(questions)
+        has_found = (_FOUND_MARK in " ".join(_message_text(message) for message in messages[-3:])
+                     or any(question.ai_answer for _, question in questions))
+        return (self._about_ai(questions)
+                or self._about_picture(questions)
                 or self._about_language(questions)
                 or (None if has_found else self._before_search(questions))
                 or self._about_exception(questions)
@@ -79,6 +81,12 @@ class ThinkingPolicy:
         if self._settings.persona:
             return Thinking(True, "тест-личность — обдумываю ответ в образе персонажа")
         return Thinking(False, "тест-личность — правильного ответа нет")
+
+    @staticmethod
+    def _about_ai(questions: _Numbered) -> Thinking | None:
+        if all(question.ai_options for _, question in questions):
+            return Thinking(False, "ответ режима ИИ совпал с вариантом")
+        return None
 
     @staticmethod
     def _about_picture(questions: _Numbered) -> Thinking | None:

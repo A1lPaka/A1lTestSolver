@@ -12,7 +12,8 @@ from ..page import (
 )
 from ..questions import Question, QuestionRules
 from ..run.settings import Settings
-from ..sources import ImageSearch, ReferenceLibrary, WebSearch
+from ..sources import AiMode, ImageSearch, ReferenceLibrary, WebSearch
+from .ai_adviser import AiAdviser
 from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
@@ -44,6 +45,7 @@ class TestSession:
         self.book = AnswerBook()
         self.hints = SearchHints(self.rules)
         self.planner = SearchPlanner(self.subject, self.rules, self.library, settings)
+        self._adviser = AiAdviser(self.planner, AiMode(settings), settings)
         self.result = ResultReader(self.tab)
         self._reader = QuestionReader(self.tab)
         self._waiter = QuestionWaiter(self.tab, self._reader, self.book.is_answered, settings)
@@ -164,6 +166,7 @@ class TestSession:
         for question in self.shown:
             if question.has_lists and not question.rows[0].choices:
                 await self._dropdowns.look_inside(question)
+        await self._adviser.advise(self.tab.browser, self.shown)
         return self._describer.describe(PageView(
             snapshot=snapshot, unanswered=unanswered, shown=self.shown, stuck_keys=self.book.stuck,
             has_answers=has_answers, is_literary=bool(self.subject.literary)))

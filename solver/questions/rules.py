@@ -15,6 +15,8 @@ _KNOW_PHRASE_RE = re.compile(
     r"|(?:ли|бы)\s+(?:ты|вы)\s+(?:узна|определ|назва|ответ|смог|сможе)", re.I)
 # форма регистрации / анкета участника: правильного ответа нет — искать в интернете нечего
 _REGISTRATION_RE = re.compile(r"регистрац|фамили\w*|\bимя\b|\bваш\s+(?:пол|возраст)|укажите\s+(?:\w+\s+)?(?:возраст|пол|класс)", re.I)
+# «Введите фамилию художника, который написал…», «фамилия автора «Обломова»» — вопрос на знание, а не анкета
+_ABOUT_OTHERS_RE = re.compile(r"\b(?:кто|кого|кому|кем|чей|чья|чь[её]|как(?:ой|ая|ое|ие|ого|ую|им)|котор\w+|автор\w*)\b|«", re.I)
 _SPELLING_RE = re.compile(r"ударени|как правильно|пишется|слитно|раздельно|написани|правописани", re.I)
 # Год / дата / век — модель «уверенно» называет разные годы от прогона к прогону: проверяем поиском
 _DATE_RE = re.compile(
@@ -122,6 +124,8 @@ class QuestionRules:
                     and len(re.findall(r"\b[A-Za-z]{2,}\b", text)) >= 4)
 
     def is_registration_form(self, question: Question) -> bool:
+        if _ABOUT_OTHERS_RE.search(question.text) and not _PERSONAL_RE.search(question.text):
+            return False
         labels = [question.text, *question.row_labels, *(item.label for item in question.fields)]
         return bool(_REGISTRATION_RE.search(" ".join(labels)))
 

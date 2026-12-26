@@ -75,6 +75,8 @@ class GuessCheck:
         if not memory.is_hesitant:
             return None
         question = self._session.question(answers[0].question) if answers else None
+        if question and question.ai_options:
+            return None   # вариант назвал режим ИИ
         if question and self._session.planner.is_opinion(question):
             return None   # «кто ты из Винкс»: правильного ответа нет — искать бесполезно
         query = (self._session.planner.query(question) if question else None) or memory.search_query

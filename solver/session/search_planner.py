@@ -3,6 +3,7 @@ import re
 
 from ..questions import Question, QuestionRules, QuestionType, StressQuestion, without_site_number
 from ..run.settings import Settings
+from ..solvers import all_solvers
 from ..sources import ReferenceLibrary
 from ..text import _REF_STOP, _stems
 from .subject import TestSubject
@@ -24,6 +25,7 @@ class SearchPlanner:
         self._rules = rules
         self._library = library
         self._settings = settings
+        self._solvers = all_solvers()
 
     def is_opinion(self, question: Question) -> bool:
         """Вопрос о самом проходящем (тесты-личности, опросы): «Какой твой любимый цвет?»."""
@@ -42,8 +44,33 @@ class SearchPlanner:
         found = sum(1 for stem in stems if self._library.knows(stem))
         return bool(stems) and found >= min(2, len(stems)) and found >= len(stems) * 0.5
 
+    def suits_ai(self, question: Question) -> bool:
+        """Вопрос на знание или на язык, который режим ИИ поймёт по одному тексту."""
+        if self.needs_no_search(question) or self._rules.is_registration_form(question):
+            return False
+        if any(solver.hint(question.text) for solver in self._solvers):
+            return False   # точно посчитал скрипт
+        if self.is_in_notes(question) or (question.passages and question.passages_have_answer):
+            return False
+        return not self._needs_picture(question) and not self._needs_title(question)
+
+    @staticmethod
+    def _needs_picture(question: Question) -> bool:
+        """Без картинки вопрос не понять. Переписанный с картинки текстом — обычный вопрос."""
+        picture = question.picture
+        return (picture.holds_question or picture.holds_codes or question.options_are_pictures
+                or (picture.is_subject and not picture.was_read))
+
+    def _needs_title(self, question: Question) -> bool:
+        """«Почему он ушёл?»: без названия произведения ИИ ответит о чужой книге, а кроме вопроса ему ничего
+        не отправляется. Обычный поиск название добавляет."""
+        title = self._subject.literary
+        return bool(title) and title.lower() not in question.text.lower()
+
     def required_query(self, question: Question) -> str | None:
         """Запрос для обязательной проверки или None, если она не нужна."""
+        if question.ai_answer:
+            return None   # уже ответил режим ИИ
         if question.picture.holds_question:
             return None   # искать нечего: слов вопроса скрипт не знает, их видит только модель на снимке
         stress = StressQuestion(question)
