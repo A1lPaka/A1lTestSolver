@@ -8,7 +8,10 @@ import re
 FORMULA_ALT_JS = r"""
   const formulaAlt = e => {
     if (!e || e.tagName !== 'IMG') return '';
-    const alt = (e.getAttribute('alt') || '').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+    // «f левая круглая скобка x правая круглая скобка» → «f(x)»
+    const alt = (e.getAttribute('alt') || '').replace(/\u00ad/g, '').replace(/\s+/g, ' ')
+      .replace(/([A-Za-z']) левая круглая скобка ?/g, '$1(').replace(/левая круглая скобка ?/g, '(').replace(/ ?правая круглая скобка/g, ')')
+      .replace(/ ?левая квадратная скобка ?/g, '[').replace(/ ?правая квадратная скобка/g, ']').trim();
     const isFormula = /(^|[\s_-])(tex|latex|formula|math|mathjax)([\s_-]|$)/i.test(e.getAttribute('class') || '')
       || /latex|formula|codecogs/i.test((e.getAttribute('src') || '').slice(0, 300));
     return isFormula && !/^(формула|formula|картинка|рисунок|image|img|latex|tex)?\W*\d*$/i.test(alt) ? alt : '';

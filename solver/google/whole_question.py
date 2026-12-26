@@ -83,6 +83,7 @@ _COUNTER_RE = re.compile(r"^(?:.*\s)?(?:вопрос|задание)\s*№?\s*\d
 _LABEL_RE = re.compile(r"^(?:вопрос|задание)\s*:\s*", re.I)
 _SERVICE_RE = re.compile(r"^(?:тип (?:ответа|вопроса)\s*:|пропущено\s*:|отвеченный ранее вопрос|вы можете изменить (?:ваш|свой) ответ|"
                          r"(?:введите|впишите|запишите)?\s*(?:ваш |свой )?ответ\s*:?$|варианты ответов\s*:?$)", re.I)
+_FIELD_LABEL_RE = re.compile(r"\s*(?:(?:введите|впишите|запишите)\s+)?(?:(?:ваш|свой)\s+)?ответ\s*:?\s*$", re.I)   # «… выстрелов. Ответ:»
 _LONG = 300   # знаков: такой текст общее чтение могло обрезать
 
 
@@ -153,7 +154,7 @@ class WholeQuestion:
                 continue
             text = " ".join(lines if is_inline or question.has_gaps else task)
             is_guess = question.type in (QuestionType.MATCH_DRAG, QuestionType.MATCH) or len(question.fields) > 1
-            if is_guess or _norm(question.text.lstrip("… "))[-60:] in _norm(text):
+            if is_guess or _norm(_FIELD_LABEL_RE.sub("", question.text.lstrip("… ")))[-60:] in _norm(text):
                 return text
         return ""
 

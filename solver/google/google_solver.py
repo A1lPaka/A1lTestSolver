@@ -47,6 +47,7 @@ class GoogleSolver(TestSolver):
         self._human = HumanHelp(self._tab, self._reader, settings, tell)
         self._missed = MissedQuestion(self._tab)
         self._chat = GoogleChat(settings, self._human)
+        self._saw_result = False         # слова о результате были на странице уже при прошлом вопросе
         self._warned: set[str] = set()   # о каких незамеченных вопросах уже предупредили
         self._adviser: GoogleAdviser | None = None   # появится, когда будут готовы тема и конспекты
 
@@ -67,6 +68,9 @@ class GoogleSolver(TestSolver):
             snapshot = await self._look.look()
             snapshot = await self._look.load_all_options(snapshot, self._book.unanswered(snapshot)[:1])
             unanswered = self._book.unanswered(snapshot)
+            if unanswered and await self._is_submitted(snapshot):
+                logging.info("🏁 Открылась страница результата, больше ничего не трогаю.")
+                return
             if unanswered:
                 await self._solve(unanswered[0], snapshot)
             elif await self._is_over(snapshot):
@@ -109,6 +113,14 @@ class GoogleSolver(TestSolver):
             trouble = f"Ответ «{short(' | '.join(advice.values))}» не встал на страницу."
         await self._human.answer(question, trouble)
         self._remember(question, [_BY_HUMAN])
+
+    async def _is_submitted(self, snapshot: PageSnapshot) -> bool:
+        """Тест уже сдан, а «вопросы» на экране — это поля страницы результата («Ваш балл: 0 1 2», поиск по сайту).
+        Счёт «Правильных ответов: 3 из 5» бывает и по ходу теста, но тогда он виден уже на втором вопросе."""
+        is_result = await self._result.is_result_page()
+        is_new = is_result and not self._saw_result
+        self._saw_result = is_result
+        return is_new and len(self._book.answers) >= 2 and not snapshot.counter
 
     async def _look_inside_lists(self, question: Question) -> None:
         """Пункты самодельного списка видны, только если его открыть."""

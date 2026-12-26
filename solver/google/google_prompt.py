@@ -12,6 +12,10 @@ from .forms import AnswerForm
 from .question_camera import Shot
 
 _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.*)$", re.I | re.M)
+_AT_ONCE = "Ответь одной строкой без пояснений"
+_SOLVE = ("Реши кратко по шагам и проверь, что нашёл именно то, о чём спрашивают. "
+          "Самая последняя строка — без пояснений и формул")
+_SHORT_TASK = 60   # знаков
 _RETRY = "Прошлый ответ был не по форме или такого варианта нет. Ответь строго по форме."
 
 _HELLO = "Дальше я пришлю вопросы теста, между собой они не связаны. Сейчас ответь одним словом: «Готово»."
@@ -53,8 +57,15 @@ class GooglePrompt:
         lines = [f"Вопрос теста: {text}", *options, *self._context(question)]
         if is_retry:
             lines.append(_RETRY)
-        lines.append(f"Ответь одной строкой без пояснений: «ОТВЕТ: » и {form.instruction(question)}.")
+        start = _SOLVE if self._needs_solution(question, shot) else _AT_ONCE
+        lines.append(f"{start}: «ОТВЕТ: » и {form.instruction(question)}.")
         return self._privacy.clean("\n".join(lines))
+
+    def _needs_solution(self, question: Question, shot: Shot | None) -> bool:
+        """Задача на расчёт: ответ без решения Google угадывает, и в разных запусках он разный. Короткий пример — нет."""
+        text = without_site_number(question.text)
+        return (self._rules.is_calculation(question) and not self._rules.is_opinion(question)
+                and (shot is not None or len(text) >= _SHORT_TASK))
 
     def _context(self, question: Question) -> list[str]:
         """Что поможет понять вопрос: произведение, отрывок из конспекта, образ."""
@@ -86,8 +97,9 @@ class GooglePrompt:
 
 def verdict(reply: str) -> str:
     """То, что стоит после «ОТВЕТ:». Бывает на той же строке или на следующей, а дальше Google дописывает своё."""
-    found = _VERDICT_RE.search(reply)
-    if not found:
+    everything = list(_VERDICT_RE.finditer(reply))
+    if not everything:
         return ""
+    found = everything[-1]   # в решении Google мог написать «ОТВЕТ:» и раньше
     after = found[1].strip() or reply[found.end():].strip().split("\n")[0]
     return after.replace("**", "").strip(" \t«»\"“”").removesuffix(".").strip()

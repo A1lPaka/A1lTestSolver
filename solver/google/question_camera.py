@@ -59,9 +59,15 @@ _FIND_PICTURES_JS = r"""(control, {controlIds, hasRows, optionIds, blockId, clos
   if (pictures.length > 1) {   // несколько картинок снимаем вместе с тем, что между ними, если там нет чужого
     let box = pictures[0];
     while (box && !pictures.every(p => box.contains(p))) box = box.parentElement;
-    const isOwn = box && box !== document.body && !strangers.some(e => box.contains(e)) && !cards.some(([e]) => box.contains(e))
-      && !box.querySelector(SITE);
-    if (isOwn) shots = [box];
+    const isOwn = () => box && box !== document.body && !strangers.some(e => box.contains(e))
+      && !cards.some(([e]) => box.contains(e)) && !box.querySelector(SITE);
+    // график, прижатый к краю (float), бывает выше своего блока: снимок блока обрезал бы его
+    const isWhole = () => pictures.every(p => {
+      const a = box.getBoundingClientRect(), b = p.getBoundingClientRect();
+      return b.top >= a.top - 2 && b.bottom <= a.bottom + 2 && b.left >= a.left - 2 && b.right <= a.right + 2;
+    });
+    while (isOwn() && !isWhole()) box = box.parentElement;
+    if (isOwn()) shots = [box];
   }
   const all = [...shots, ...drawn];
   all.forEach((e, i) => e.setAttribute('data-qa-shot', String(i)));

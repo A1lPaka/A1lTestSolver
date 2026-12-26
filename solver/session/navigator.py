@@ -24,6 +24,7 @@ class Navigator:
     """Ведёт по тесту от вопроса к вопросу. Финальную кнопку («Сдать тест») не нажимает никогда."""
 
     never_continue = NOT_CONTINUE_RE   # кнопки с такими словами тест не продолжают
+    maybe_final = DONE_RE              # такие на одних сайтах подтверждают вопрос, на других сдают весь тест
 
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, mouse: Mouse, book: AnswerBook,
                  settings: Settings) -> None:
@@ -177,7 +178,7 @@ class Navigator:
             found = await asyncio.wait_for(frame.evaluate(_CONTINUE_JS), 4)
         except Exception:
             return False
-        done = [button for button in found if DONE_RE.search(button["text"])]
+        done = [button for button in found if self.maybe_final.search(button["text"])]
         has_more = bool(done) and await self._has_more_questions(snapshot)
         if done and not has_more:
             found = [button for button in found if button not in done]

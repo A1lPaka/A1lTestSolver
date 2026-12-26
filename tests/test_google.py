@@ -490,6 +490,42 @@ def test_exam_with_hyphens_and_formula_pictures(tmp_path: Path, monkeypatch: pyt
     assert any(green > 200 and red < 60 for _, (red, green, blue) in colors)
 
 
+def test_task_is_solved_not_guessed(tmp_path: Path) -> None:
+    """Задача: Google просят решить, берётся последняя строка «ОТВЕТ:», начало условия не теряется,
+    а прижатый к краю график (float) не обрезается."""
+    story = "Стрелок стреляет по мишени, пока не попадёт. " * 9
+    page = tmp_path / "task.html"
+    page.write_text(f"""<!DOCTYPE html><meta charset="utf-8"><main><button onclick="this.remove()">Начать</button><h1>Работа</h1><div><div><p>Начало условия. {story}</p>
+<p><img style="float:right" width="300" height="400" src="{PICTURE.format('lime')}"><img class="tex" width="60" height="20" alt="f левая круглая скобка x правая круглая скобка = 3" src="{PICTURE.format('blue')}">
+Найдите значение при x = 12 и округлите до 5 знаков.</p></div><div style="clear:both">Ответ: <input type="text"></div></div>
+<button onclick="document.title='сдано'">Сохранить</button></main>""", encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 9\nПроверим: сумма равна 14.\nОТВЕТ: 14")))
+    prompt = done.prompts[0]
+    assert done.error is None and done.answers == [["14"]] and "Реши кратко" in prompt
+    assert "Начало условия" in prompt and "f(x) = 3" in prompt and "клик: Сохранить" not in done.actions
+    shot = Image.open(io.BytesIO(done.shots[0])).convert("RGB")
+    green = [y for y in range(shot.height) if any(shot.getpixel((x, y))[1] > 200 > 60 > shot.getpixel((x, y))[0] for x in range(0, shot.width, 9))]
+    assert len(green) >= 250   # картинка 300×200 в рамке 300×400 видна вся
+
+
+RESULT = """<!DOCTYPE html><meta charset="utf-8"><main id="quiz"><button onclick="draw()">Начать</button></main><script>
+let n = 0;
+const ask = (text, names) => '<div class="question"><p>' + text + '</p>' + names.map(name =>
+  '<label><input type="radio" name="v" onchange="setTimeout(() => { n++; draw(); }, 100)">' + name + '</label>').join('') + '</div>';
+function draw() {
+  document.getElementById('quiz').innerHTML = n < 2 ? ask('Сколько ног у зверя номер ' + (n + 1) + '?', ['Две', 'Четыре'])
+    : '<h2>Ваш результат: 2 балла из 12</h2>' + ask('Ваш балл:', ['0', '1', '2']);
+}</script>"""
+
+
+def test_result_page_is_not_touched(tmp_path: Path) -> None:
+    """Тест сдан: «Ваш балл: 0 1 2» на странице результата — не вопрос."""
+    page = tmp_path / "result.html"
+    page.write_text(RESULT, encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 1", "ОТВЕТ: 2")))
+    assert done.error is None and done.answers == [["Две"], ["Четыре"]] and len(done.prompts) == 2
+
+
 def test_everything_on_picture() -> None:
     google = FakeGoogle({f"рисунке {n}": [letter] for n, letter in enumerate("БГАВ", 1)})
     done = asyncio.run(solve("10d_vsyo_na_kartinke", google))
@@ -595,7 +631,8 @@ def test_talking_to_google() -> None:
 
 
 # --- кнопки перехода ---
-@pytest.mark.parametrize("text, is_pressed", [("Вернуться", False), ("Назад", False), ("Проверить пересечение", True)])
+@pytest.mark.parametrize("text, is_pressed", [("Вернуться", False), ("Назад", False), ("Сохранить", False), ("Пауза", False),
+                                              ("Проверить пересечение", True)])
 def test_never_goes_back(text: str, is_pressed: bool) -> None:
     """Все вопросы отвечены, «Далее» нет: кнопку с необычным текстом нажимает, но не «Вернуться»."""
     async def run() -> tuple[bool, str]:
