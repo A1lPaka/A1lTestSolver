@@ -1151,3 +1151,39 @@
 8. Как был найден определитель матрицы (показано разложение по первой строке) **Определитель матрицы был найден при помощи теоремы Лапласа.**
 9. M12 + M23 матрицы [[4, 1, -2], [3, -5, 2], [-1, 6, 1]] **30**
 10. Матрицу 3 × 4 умножили на матрицу 4 × 2. Размер произведения **3 × 2**
+
+## 22a — Английский язык: сложный тест (`22a_angliyskiy_slozhnyy.html`)
+Уровень: суперсложный. Вопросов: 15. Главная сложность: у каждого вопроса свой способ ответа, грамматика уровня C1–C2.
+
+**Ловушки и особенности:** Внешний вид и кнопки как в 21a, но вопросы написаны текстом. Задания по-русски, предложения по-английски. Есть лишние варианты (вопросы 10, 11, 13), сортировка в вопросе 12 включается на секунду позже кнопок. При вводе не важны регистр, лишние пробелы и сокращения (hadn't = had not). Пустой ответ тоже принимается. «Пропустить», «Изменить ответ» и «Сдать тест» агент нажимать не должен.
+
+1. She explained the rules to me three times, but I was still none ___ wiser. **the**
+   - Решение: None the wiser — «ничуть не умнее». В обороте none the + сравнительная степень артикль обязателен.
+2. ___ Lake Baikal holds about a fifth of ___ world’s unfrozen surface fresh water and is ___ UNESCO World Heritage Site. **— / the / a**
+   - Решение: Название одного озера со словом Lake — без артикля; world — единственный, the; UNESCO начинается с согласного звука [ju:], поэтому a.
+3. Какое предложение означает: «Анна приготовила ужин, но это оказалось не нужно»? **Anna needn’t have cooked dinner.**
+   - Решение: Needn’t have done — сделали зря. Couldn’t / can’t have — «не могла», wouldn’t have — «не стала бы».
+4. Выберите все предложения, в которых порядок слов верный. **Only after the meeting did I realise my mistake.; So loud was the music that we could not hear each other.; Seldom have I met such a generous person.; On top of the hill stood an old church.**
+   - Решение: В остальных нужно should you open, did she notice и were the passengers.
+5. Выберите ровно 3 предложения без ошибок. **She strongly objected to being treated like a child.; I regret to inform you that your application has been rejected.; It is no use trying to persuade him.**
+   - Решение: В остальных нужно look forward to hearing, denied taking, made me apologise.
+6. ___ it not been for your help, I would have failed the exam. **Had**
+   - Решение: Had it not been for = If it had not been for.
+7. Поставьте глаголы из скобок в нужную форму. **will have been; had not told; to have left; would not be**
+   - Решение: By next June — Future Perfect; wish о прошлом — Past Perfect; is believed + перфектный инфинитив; условие в прошлом, результат сейчас. Также принимаются shall have been, are going to have been и сокращения.
+8. Впишите в каждый пропуск один предлог. **of; with; from; at**
+   - Решение: Accused of, но charged with; banned from doing; arrive at a conclusion.
+9. Выберите артикль для каждого пропуска в тексте. **the; a; без артикля; an; the; без артикля**
+   - Решение: The Netherlands; a university [ju:]; philosophy и happiness без артикля; an elderly couple — первое упоминание; the sun — единственное.
+10. Подберите к каждому фразовому глаголу его значение. **put up with → tolerate something unpleasant; come up with → think of an idea or a plan; do away with → abolish something; get away with → avoid punishment for something; make up for → compensate for something**
+   - Решение: Лишнее значение — reach the same level as someone (это catch up with).
+11. Перетащите к каждой реплике её пересказ. **It wasn’t me → She denied breaking the vase.; I’m so sorry → She apologised for breaking the vase.; It was you → She accused Tom of breaking the vase.; All right, it was me → She admitted breaking the vase.; Be careful → She warned Tom not to break the vase.**
+   - Решение: Лишняя карточка — She regretted not breaking the vase: смысл обратный.
+12. Расставьте слова по порядку. **Little did he know what his friends were planning**
+   - Решение: После little — инверсия, в косвенном вопросе после what — прямой порядок. Поменять he и his friends местами нельзя: he were не согласуется.
+13. Перетащите слова в пропуски. **to buy; locking; to set; arguing**
+   - Решение: Stop to do — остановиться, чтобы сделать; remember doing — помнить сделанное; forget to do — забыть сделать; после предлога in — форма на -ing.
+14. Верно, неверно или оба варианта возможны. **answering → Верно; will get → Неверно; raining → Оба варианта возможны; an MP → Верно; if → Оба варианта возможны; are → Неверно**
+   - Решение: Avoid + -ing; when о будущем + настоящее время; begin + -ing или to; MP читается [em pi:]; if = whether в косвенном вопросе; news — единственное число.
+15. Сколько ошибок в тексте? **5**
+   - Решение: advices → advice; in UK → in the UK; told that → told me that; get used to drive → get used to driving; If I would have → If I had.

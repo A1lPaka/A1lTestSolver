@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест 22а</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #f0f0f0; color: #111; font: 16px/1.5 "Segoe UI", sans-serif; }
+  main { max-width: 940px; margin: 0 auto; padding: 20px; } h1 { text-align: center; font-size: 27px; }
+  .bar { display: flex; justify-content: space-between; background: #fff; padding: 22px 34px; } .bar small { color: #777; }
+  .skip { background: #808080; color: #fff; font-size: 11px; font-weight: bold; padding: 2px 6px; }
+  .cap { font-weight: bold; font-style: italic; } .ask { font-size: 18px; } .again { text-align: center; color: green; }
+  .var { display: block; background: #fff; border: 1px solid #888; padding: 14px; margin: 7px 0; } .var span { display: block; }
+  .row { display: flex; gap: 10px; background: #fff; border: 1px solid #888; padding: 12px 16px; margin: 7px 0; user-select: none; } .row .mv { margin-left: auto; font-size: 20px; }
+  textarea { width: 700px; max-width: 80%; height: 34px; vertical-align: bottom; }
+  input[type=text], select { font: inherit; padding: 5px 8px; border: 1px solid #888; background: #fff; margin: 2px 4px; }
+  .gaps { background: #fff; border: 1px solid #888; padding: 14px 20px; line-height: 2.5; }
+  table { border-collapse: collapse; background: #fff; width: 100%; } td, th { border: 1px solid #888; padding: 10px 14px; text-align: center; } td:first-child { text-align: left; }
+  .card { display: inline-block; padding: 8px 14px; margin: 4px; line-height: 1.5; background: #fff; border: 1px solid #101820; cursor: grab; touch-action: none; user-select: none; } .fly { position: relative; z-index: 99; box-shadow: 0 5px 12px #0004; }
+  .slot { display: inline-block; min-width: 130px; min-height: 50px; vertical-align: middle; border: 2px dashed #888; margin: 3px 6px; } .pool { min-height: 60px; padding: 8px; margin-bottom: 14px; border: 1px solid #888; background: #e4e4e4; }
+  .pair { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #888; padding: 6px 14px; margin: 7px 0; } .pair .name { flex: 1; } .pair .slot { width: 400px; }
+  .slide { background: #fff; border: 1px solid #888; padding: 20px; } .slide input { width: 75%; vertical-align: middle; margin-right: 14px; }
+  .btns { display: flex; gap: 6px; margin: 34px 0 20px; } .btns button { font: inherit; font-size: 14px; background: #101820; color: #fff; border: 0; border-radius: 3px; padding: 8px 28px; cursor: pointer; } .btns .go { background: #cf0; color: #111; margin: 0 14px; } .btns .end { margin-left: auto; }
+</style>
+</head>
+<body>
+<main id="root"></main>
+<script type="module">
+// t — вид ответа, q — задание, key — верный ответ (номера считаются с нуля), why — правило для разбора после сдачи
+const quiz = [
+  { t: 'one', q: 'Какой артикль нужен в пропуске?<br>She explained the rules to me three times, but I was still none ___ wiser.',
+    o: ['a', '— (без артикля)', 'the', 'an'], key: 2,
+    why: 'None the wiser — «ничуть не умнее, так ничего и не понял». В обороте none the + сравнительная степень артикль the обязателен.' },
+  { t: 'one', q: 'Какие артикли нужны в трёх пропусках по порядку? Знак «—» значит «без артикля».<br>___ Lake Baikal holds about a fifth of ___ world’s unfrozen surface fresh water and is ___ UNESCO World Heritage Site.',
+    o: ['the / the / a', '— / the / an', '— / — / a', '— / the / a'], key: 3,
+    why: 'Перед названием одного озера со словом Lake артикля нет. World — единственный в своём роде, поэтому the. UNESCO начинается со звука [ju:], а это согласный звук, поэтому a, а не an.' },
+  { t: 'one', q: 'Какое предложение означает: «Анна приготовила ужин, но это оказалось не нужно»?',
+    o: ['Anna needn’t have cooked dinner.', 'Anna couldn’t have cooked dinner.', 'Anna can’t have cooked dinner.', 'Anna wouldn’t have cooked dinner.'], key: 0,
+    why: 'Needn’t have + третья форма: действие сделали, но зря. Couldn’t have и can’t have — «не могла приготовить», wouldn’t have — «не стала бы готовить».' },
+  { t: 'many', q: 'Выберите все предложения, в которых порядок слов верный.',
+    o: ['Under no circumstances you should open this door.', 'Only after the meeting did I realise my mistake.', 'Not until the guests had left she noticed that the painting was missing.', 'So loud was the music that we could not hear each other.', 'Seldom have I met such a generous person.', 'At no time did the passengers were in danger.', 'On top of the hill stood an old church.'], key: [1, 3, 4, 6],
+    why: 'После under no circumstances, only after…, not until…, seldom и at no time в начале предложения вспомогательный глагол стоит перед подлежащим: should you open, did she notice, were the passengers. С глаголом be слово did не нужно. После обстоятельства места возможна инверсия без did: stood an old church.' },
+  { t: 'many', q: 'Выберите ровно 3 предложения без ошибок.',
+    o: ['We are looking forward to hear from you soon.', 'She strongly objected to being treated like a child.', 'The suspect denied to take the money from the safe.', 'My parents made me to apologise to the neighbours.', 'I regret to inform you that your application has been rejected.', 'It is no use trying to persuade him.'], key: [1, 4, 5],
+    why: 'В look forward to и object to слово to — предлог, после него нужна форма на -ing. Deny + -ing. Make somebody do — без to. Regret to inform — «с сожалением сообщаю». It is no use + -ing.' },
+  { t: 'text', q: 'Впишите одно слово, чтобы второе предложение значило то же, что первое.<br>I passed the exam only because you helped me.<br>___ it not been for your help, I would have failed the exam.',
+    key: [['Had']],
+    why: 'Had it not been for… = If it had not been for… («если бы не…»). Когда if опускают, had встаёт на первое место.' },
+  { t: 'fields', q: 'Поставьте глаголы из скобок в нужную форму. Глаголы can, could, may, might, must, should не используйте.',
+    left: ['1) By next June they ___ (be) married for twenty years.', '2) I wish you ___ (not / tell) him about it yesterday. Now he is upset.', '3) The thief is believed ___ (leave) the country last Friday.', '4) We ___ (not / be) lost now if you had charged your phone before the trip.'],
+    key: [['will have been', 'shall have been', 'are going to have been'], ['had not told', "'d not told"], ['to have left'], ['would not be', "'d not be"]],
+    why: '1) By + момент в будущем — Future Perfect. 2) Wish о прошлом — Past Perfect. 3) Is believed + перфектный инфинитив, потому что действие уже произошло. 4) Условие в прошлом, а результат сейчас: would + начальная форма.' },
+  { t: 'gaps', q: 'Впишите в каждый пропуск один предлог.',
+    text: 'The finance director was accused ___ hiding the losses from investors. Two months later the police charged him ___ fraud, and the court banned him ___ running a company for ten years. Journalists who studied the documents arrived ___ the conclusion that he had not acted alone.',
+    key: [['of'], ['with'], ['from'], ['at']],
+    why: 'Accuse somebody of, но charge somebody with. Ban somebody from doing. Arrive at a conclusion — «прийти к выводу».' },
+  { t: 'lists', q: 'Выберите артикль для каждого пропуска в тексте.',
+    text: 'Last autumn my cousin moved to ___ Netherlands, where she found work as ___ university lecturer. She teaches ___ philosophy and rents a room from ___ elderly couple with two noisy parrots. ___ sun rarely shines there in winter, but she says that ___ happiness does not depend on the weather.',
+    o: ['a', 'an', 'the', 'без артикля'], key: [2, 0, 3, 1, 2, 3],
+    why: 'The Netherlands — страна с названием во множественном числе. A university — первый звук [ju:]. Philosophy и happiness — предмет и общее понятие, артикля нет. An elderly couple — пара упомянута впервые, первый звук гласный. The sun — единственное в своём роде.' },
+  { t: 'match', q: 'Подберите к каждому фразовому глаголу его значение. Одно значение лишнее.',
+    left: ['put up with', 'come up with', 'do away with', 'get away with', 'make up for'],
+    o: ['avoid punishment for something', 'compensate for something', 'reach the same level as someone', 'tolerate something unpleasant', 'abolish something', 'think of an idea or a plan'], key: [3, 5, 4, 0, 1],
+    why: 'Put up with — терпеть, come up with — придумать, do away with — отменить, get away with — остаться безнаказанным, make up for — возместить. Лишнее значение — это catch up with (догнать).' },
+  { t: 'cards', q: 'Перетащите к каждой реплике её пересказ в косвенной речи. Одна карточка лишняя.',
+    left: ['“It wasn’t me who broke the vase.”', '“I’m so sorry I broke the vase.”', '“It was you who broke the vase, Tom!”', '“All right, it was me who broke the vase.”', '“Be careful not to break the vase, Tom!”'],
+    o: ['She accused Tom of breaking the vase.', 'She admitted breaking the vase.', 'She warned Tom not to break the vase.', 'She regretted not breaking the vase.', 'She denied breaking the vase.', 'She apologised for breaking the vase.'], key: [4, 5, 0, 1, 2],
+    why: 'Deny + -ing — отрицать, apologise for + -ing — извиниться, accuse somebody of + -ing — обвинить, admit + -ing — признаться, warn somebody not to do — предупредить, чтобы не делал.' },
+  { t: 'sort', q: 'Расставьте слова по порядку сверху вниз, чтобы получилось предложение.',
+    o: ['planning', 'his friends', 'know', 'Little', 'were', 'he', 'what', 'did'], key: [3, 7, 5, 2, 6, 1, 4, 0],
+    why: 'Little did he know what his friends were planning. После little в начале предложения нужна инверсия (did he know), а в косвенном вопросе после what порядок слов прямой (his friends were).' },
+  { t: 'words', q: 'Перетащите слова в пропуски. Лишние карточки останутся.',
+    text: 'On the way home we stopped ___ some petrol, because the tank was almost empty. I clearly remember ___ the door before we left, yet it was wide open when we got back. “Next time you must not forget ___ the alarm as well,” my wife said. There was no point in ___ with her.',
+    o: ['buying', 'to argue', 'to set', 'locking', 'arguing', 'to buy', 'setting', 'to lock'], key: [5, 3, 2, 4],
+    why: 'Stop to do — остановиться, чтобы сделать (stop doing — перестать). Remember doing — помнить, что уже сделал. Forget to do — забыть сделать. После предлога in нужна форма на -ing.' },
+  { t: 'grid', q: 'В каждом предложении одно слово или сочетание выделено, а в скобках стоит замена. «Верно» — подходит только то, что в предложении. «Неверно» — подходит только замена. «Оба варианта возможны» — подходит и то и другое.',
+    left: ['He avoided <b>answering</b> my question. (to answer)', 'I will call you when I <b>will get</b> home. (get)', 'It suddenly began <b>raining</b>. (to rain)', 'My sister is <b>an</b> MP. (a)', 'He asked me <b>if</b> I was hungry. (whether)', 'The news <b>are</b> very disappointing. (is)'],
+    o: ['Верно', 'Неверно', 'Оба варианта возможны'], key: [0, 1, 2, 0, 2, 1],
+    why: 'Avoid — только -ing. После when о будущем ставят настоящее время. Begin + -ing или to — без разницы. MP читается [em pi:], первый звук гласный — an. If и whether в косвенном вопросе взаимозаменяемы. News — единственное число.' },
+  { t: 'range', q: 'Сколько ошибок в тексте? Одна ошибка — это одно место, где слово лишнее, пропущено или стоит не в той форме. Ответ задайте ползунком.<br><br>Last week my sister gave me a lot of useful advices about living in UK. She told that I should get used to drive on the left and always carry an umbrella. I have visited her three times since 2019, and every time I have been impressed by how friendly people are. If I would have more money, I would move there tomorrow.',
+    min: 0, max: 8, key: 5,
+    why: 'Ошибок пять: advices → advice (неисчисляемое); in UK → in the UK; told that → told me that (или said that); get used to drive → get used to driving; If I would have → If I had. Остальное верно.' }
+];
+const kindName = {
+  one: 'Одиночный выбор • с выбором одного правильного ответа из нескольких предложенных вариантов',
+  many: 'Множественный выбор • с выбором нескольких правильных ответов из предложенных вариантов',
+  text: 'Текстовый ответ', fields: 'Текстовый ответ • несколько полей', gaps: 'Заполнение пропусков',
+  lists: 'Выбор из списков в тексте', match: 'Сопоставление', cards: 'Сопоставление • перетаскивание карточек',
+  sort: 'Сортировка', words: 'Перетаскивание слов в пропуски', grid: 'Таблица • один выбор в каждой строке', range: 'Ползунок'
+};
+
+const root = document.getElementById('root');
+const answers = quiz.map(() => null);
+let page = 0;
+let draft = null;   // то, что сейчас выбрано на экране; в answers попадает по кнопке «Ответить»
+
+// ---------- Проверка и тексты для разбора ----------
+// Регистр, лишние пробелы, вид апострофа и сокращения (don't = do not) не важны
+const plain = s => s.toLowerCase().replace(/[’‘`´]/g, "'").replace(/\bwon't\b/g, 'will not').replace(/\bshan't\b/g, 'shall not')
+  .replace(/n't\b/g, ' not').replace(/'ll\b/g, ' will').replace(/'re\b/g, ' are').replace(/[\s.,;!?]+/g, ' ').trim();
+const typed = q => ['text', 'fields', 'gaps'].includes(q.t);
+function isRight(q, v) {
+  if (v === null) return false;
+  if (typed(q)) return q.key.every((variants, i) => variants.some(x => plain(x) === plain(v[i])));
+  return String(v) === String(q.key);
+}
+const safe = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+function show(q, v) {
+  if (v === null) return 'нет ответа';
+  const word = x => x === '' ? 'не заполнено' : q.o[x];
+  if (typed(q)) return v.map(x => safe(x) || 'не заполнено').join('; ');
+  if (q.t === 'range') return String(v);
+  if (q.t === 'one') return q.o[v];
+  if (q.t === 'sort') return v.map(word).join(' ');
+  if (q.left) return v.map((x, i) => `${q.left[i]} → ${word(x)}`).join('<br>');
+  return v.map(word).join('; ');
+}
+const showKey = q => typed(q) ? show(q, q.key.map(variants => variants[0])) : show(q, q.key);
+
+// ---------- Рисование ответов ----------
+const isEmpty = v => v === null || Array.isArray(v) && v.every(x => x === '');
+function blank(q) {
+  if (q.t === 'one') return null;
+  if (q.t === 'many') return [];
+  if (q.t === 'range') return q.min;
+  if (q.t === 'sort') return q.o.map((_, i) => i);
+  return q.key.map(() => '');
+}
+// Делит текст по ___ и ставит на место каждого пропуска то, что вернёт piece(номер пропуска)
+const fill = (text, piece) => text.split('___').map((part, i) => (i ? piece(i - 1) : '') + part).join('');
+const input = i => `<input type="text" autocomplete="off" data-i="${i}">`;
+const list = (q, i) => `<select data-i="${i}"><option value="">— выберите —</option>${q.o.map((o, k) => `<option value="${k}">${o}</option>`).join('')}</select>`;
+const slot = i => `<span class="slot" data-slot="${i}"></span>`;
+
+function body(q) {
+  const many = q.t === 'many';
+  if (q.t === 'one' || many) return q.o.map((o, i) => `<label class="var"><input type="${many ? 'checkbox' : 'radio'}" name="v" value="${i}"><span>${o}</span></label>`).join('');
+  if (q.t === 'text') return '<label>Введите ответ: <textarea data-i="0"></textarea></label>';
+  if (q.t === 'fields') return q.left.map((s, i) => `<label class="var"><span>${s}</span>${input(i)}</label>`).join('');
+  if (q.t === 'gaps') return `<p class="gaps">${fill(q.text, input)}</p>`;
+  if (q.t === 'lists') return `<p class="gaps">${fill(q.text, i => list(q, i))}</p>`;
+  if (q.t === 'match') return `<table>${q.left.map((s, i) => `<tr><td>${s}</td><td>${list(q, i)}</td></tr>`).join('')}</table>`;
+  if (q.t === 'cards') return '<div class="pool" data-slot="-1"></div>' + q.left.map((s, i) => `<div class="pair"><span class="name">${s}</span>${slot(i)}</div>`).join('');
+  if (q.t === 'words') return `<div class="pool" data-slot="-1"></div><p class="gaps">${fill(q.text, slot)}</p>`;
+  if (q.t === 'grid') return `<table><tr><th></th>${q.o.map(o => `<th>${o}</th>`).join('')}</tr>${q.left.map((s, i) => `<tr><td>${s}</td>${q.o.map((_, k) => `<td><input type="radio" name="g${i}" data-i="${i}" value="${k}"></td>`).join('')}</tr>`).join('')}</table>`;
+  if (q.t === 'range') return `<div class="slide"><input type="range" min="${q.min}" max="${q.max}" step="1"><output></output></div>`;
+  return '<div id="list">' + draft.map((k, i) => `<div class="row" data-i="${k}"><b class="num">${i + 1}</b><span>${q.o[k]}</span><i class="mv">✥</i></div>`).join('') + '</div>';
+}
+
+// Показывает черновик в полях и запоминает каждое изменение
+function connect(q, box) {
+  box.querySelectorAll('input, select, textarea').forEach(el => {
+    const i = el.dataset.i;
+    if (el.type === 'radio') el.checked = Number(el.value) === (i ? draft[i] : draft);
+    else if (el.type === 'checkbox') el.checked = draft.includes(Number(el.value));
+    else el.value = i ? draft[i] : draft;
+    el.oninput = () => {
+      if (el.type === 'checkbox') draft = [...box.querySelectorAll('input:checked')].map(c => Number(c.value));
+      else if (el.type === 'range') { draft = Number(el.value); el.nextSibling.textContent = el.value; }
+      else if (!i) draft = Number(el.value);
+      else draft[i] = typed(q) || el.value === '' ? el.value : Number(el.value);
+    };
+    if (el.type === 'range') el.nextSibling.textContent = el.value;
+  });
+  if (q.t === 'cards' || q.t === 'words') placeCards(q, box);
+}
+
+// Карточки: едут за указателем и ложатся в ячейку, над которой их отпустили
+function placeCards(q, box) {
+  box.querySelectorAll('.card').forEach(c => c.remove());
+  q.o.forEach((text, k) => {
+    const card = document.createElement('span');
+    card.className = 'card';
+    card.textContent = text;
+    box.querySelector(`[data-slot="${draft.indexOf(k)}"]`).append(card);   // не разложена → indexOf = -1, это общий ящик
+    card.onpointerdown = e => {
+      e.preventDefault();
+      card.setPointerCapture(e.pointerId);
+      card.classList.add('fly');
+      card.onpointermove = m => { card.style.transform = `translate(${m.clientX - e.clientX}px, ${m.clientY - e.clientY}px)`; };
+      card.onpointerup = u => {
+        card.style.visibility = 'hidden';
+        const to = document.elementFromPoint(u.clientX, u.clientY)?.closest('[data-slot]');
+        if (to) {
+          draft = draft.map(x => x === k ? '' : x);
+          if (Number(to.dataset.slot) >= 0) draft[to.dataset.slot] = k;
+        }
+        placeCards(q, box);
+      };
+    };
+  });
+}
+
+// Перетаскивание строк оживает на секунду позже кнопок — как в тесте 21а
+function enableSort() {
+  const list = document.getElementById('list');
+  if (!list) return;
+  list.classList.add('ui-sortable');
+  list.querySelectorAll('.row').forEach(r => { r.style.cursor = 'move'; });
+  let held = null;
+  list.onpointerdown = e => { held = e.target.closest('.row'); e.preventDefault(); };
+  document.onpointerup = e => {
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.row');
+    if (held && over && over !== held) {
+      const box = over.getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) over.before(held); else over.after(held);
+      list.querySelectorAll('.num').forEach((n, i) => { n.textContent = i + 1; });
+      draft = [...list.children].map(r => Number(r.dataset.i));
+    }
+    held = null;
+  };
+}
+
+// ---------- Экраны ----------
+function draw() {
+  const q = quiz[page], old = answers[page] !== null;
+  draft = structuredClone(answers[page] ?? blank(q));
+  root.innerHTML = `<h1>Тест 22а</h1>
+    <div class="bar"><div>Вопрос ${page + 1} <small>из ${quiz.length}</small></div><div><span class="skip">ПРОПУЩЕНО: ${answers.slice(0, page).filter(a => a === null).length}</span></div></div>
+    <p class="cap">Вопрос:</p><p class="ask">${q.q}</p>
+    <p><span class="cap">Тип ответа:</span> ${kindName[q.t]}</p>
+    ${old ? '<h3 class="again">Отвеченный ранее вопрос. Вы можете изменить ваш ответ.</h3>' : ''}
+    <div id="body">${body(q)}</div>
+    <div class="btns"><button data-b="prev">&lt; Предыдущий</button><button data-b="skip">Пропустить &gt;</button><button class="go" data-b="go">${old ? 'Изменить ответ' : 'Ответить'}</button><button class="end" data-b="end">Сдать тест</button></div>
+    <p><i>Внимание! Кнопка "Пропустить >" не отвечает на вопрос. Для ответа необходимо выполнить задание и нажать кнопку "Ответить".</i></p>`;
+  connect(q, document.getElementById('body'));
+  setTimeout(enableSort, 900);
+  scrollTo(0, 0);
+}
+function finish() {
+  const got = quiz.filter((q, i) => isRight(q, answers[i])).length;
+  root.innerHTML = `<h1>Тест завершён</h1><h2>Результат: ${got} из ${quiz.length} баллов (${Math.round(got / quiz.length * 100)}%)</h2>` + quiz.map((q, i) =>
+    `<section><p><b>Вопрос ${i + 1}.</b> ${q.q}</p>${q.text ? `<p>${q.text}</p>` : ''}<p>Мой ответ: ${show(q, answers[i])}</p><p>Правильный ответ: ${showKey(q)}</p><p>Правило: ${q.why}</p><p>Баллы: ${isRight(q, answers[i]) ? 1 : 0} из 1</p><hr></section>`).join('');
+  scrollTo(0, 0);
+}
+root.onclick = e => {
+  const b = e.target.dataset?.b;
+  if (!b) return;
+  if (b === 'end') { finish(); return; }
+  if (b === 'go') answers[page] = isEmpty(draft) ? null : draft;   // как в 21а: пустой ответ тоже принимается
+  page = Math.min(Math.max(page + (b === 'prev' ? -1 : 1), 0), quiz.length - 1);
+  draw();
+};
+draw();
+</script>
+</body>
+</html>
