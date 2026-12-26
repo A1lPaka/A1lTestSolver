@@ -21,6 +21,9 @@
   .slot { display: inline-block; min-width: 130px; min-height: 50px; vertical-align: middle; border: 2px dashed #888; margin: 3px 6px; } .pool { min-height: 60px; padding: 8px; margin-bottom: 14px; border: 1px solid #888; background: #e4e4e4; }
   .pair { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #888; padding: 6px 14px; margin: 7px 0; } .pair .name { flex: 1; } .pair .slot { width: 400px; }
   .slide { background: #fff; border: 1px solid #888; padding: 20px; } .slide input { width: 75%; vertical-align: middle; margin-right: 14px; }
+  .cols { display: flex; gap: 24px; } .cols > div { flex: 1; } .line { display: flex; gap: 12px; margin: 0 0 12px; } .frame { flex: 1; background: #fff; border: 1px solid #888; padding: 8px 12px; }
+  .panel { width: 250px; margin: 0 auto; padding: 20px; background: #e4e4e4; border: 1px solid #888; } .duo { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; } .rest { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
+  .letter, .tile, .hole { width: 70px; height: 38px; line-height: 38px; text-align: center; font-weight: bold; background: #fff; } .hole { background: #c8c8c8; } .tile { cursor: move; touch-action: none; user-select: none; }
   .btns { display: flex; gap: 6px; margin: 34px 0 20px; } .btns button { font: inherit; font-size: 14px; background: #101820; color: #fff; border: 0; border-radius: 3px; padding: 8px 28px; cursor: pointer; } .btns .go { background: #cf0; color: #111; margin: 0 14px; } .btns .end { margin-left: auto; }
 </style>
 </head>
@@ -80,14 +83,18 @@ const quiz = [
     why: 'Avoid — только -ing. После when о будущем ставят настоящее время. Begin + -ing или to — без разницы. MP читается [em pi:], первый звук гласный — an. If и whether в косвенном вопросе взаимозаменяемы. News — единственное число.' },
   { t: 'range', q: 'Сколько ошибок в тексте? Одна ошибка — это одно место, где слово лишнее, пропущено или стоит не в той форме. Ответ задайте ползунком.<br><br>Last week my sister gave me a lot of useful advices about living in UK. She told that I should get used to drive on the left and always carry an umbrella. I have visited her three times since 2019, and every time I have been impressed by how friendly people are. If I would have more money, I would move there tomorrow.',
     min: 0, max: 8, key: 5,
-    why: 'Ошибок пять: advices → advice (неисчисляемое); in UK → in the UK; told that → told me that (или said that); get used to drive → get used to driving; If I would have → If I had. Остальное верно.' }
+    why: 'Ошибок пять: advices → advice (неисчисляемое); in UK → in the UK; told that → told me that (или said that); get used to drive → get used to driving; If I would have → If I had. Остальное верно.' },
+  { t: 'letters', q: 'Подберите к каждому предложению его смысл.',
+    left: ['She must have left.', 'She should have left.', 'She had to leave.', 'She might have left.'],
+    o: ['She left because there was no other choice.', 'It is possible that she left, but I am not sure.', 'It was the right thing to do, but she stayed.', 'I am almost certain that she left.'], key: [3, 2, 0, 1],
+    why: 'Must have + третья форма — «наверняка ушла». Should have — «надо было уйти, но она не ушла». Had to — «пришлось уйти». Might have — «возможно, ушла».' }
 ];
 const kindName = {
   one: 'Одиночный выбор • с выбором одного правильного ответа из нескольких предложенных вариантов',
   many: 'Множественный выбор • с выбором нескольких правильных ответов из предложенных вариантов',
   text: 'Текстовый ответ', fields: 'Текстовый ответ • несколько полей', gaps: 'Заполнение пропусков',
   lists: 'Выбор из списков в тексте', match: 'Сопоставление', cards: 'Сопоставление • перетаскивание карточек',
-  sort: 'Сортировка', words: 'Перетаскивание слов в пропуски', grid: 'Таблица • один выбор в каждой строке', range: 'Ползунок'
+  sort: 'Сортировка', words: 'Перетаскивание слов в пропуски', grid: 'Таблица • один выбор в каждой строке', range: 'Ползунок', letters: 'Сопоставление'
 };
 
 const root = document.getElementById('root');
@@ -131,6 +138,8 @@ function blank(q) {
 const fill = (text, piece) => text.split('___').map((part, i) => (i ? piece(i - 1) : '') + part).join('');
 const input = i => `<input type="text" autocomplete="off" data-i="${i}">`;
 const list = (q, i) => `<select data-i="${i}"><option value="">— выберите —</option>${q.o.map((o, k) => `<option value="${k}">${o}</option>`).join('')}</select>`;
+const letter = i => 'ABCDEFGH'[i];
+const column = (texts, first) => `<div>${texts.map((s, i) => `<div class="line"><b>${letter(first + i)}.</b><div class="frame">${s}</div></div>`).join('')}</div>`;
 const slot = i => `<span class="slot" data-slot="${i}"></span>`;
 
 function body(q) {
@@ -143,6 +152,10 @@ function body(q) {
   if (q.t === 'match') return `<table>${q.left.map((s, i) => `<tr><td>${s}</td><td>${list(q, i)}</td></tr>`).join('')}</table>`;
   if (q.t === 'cards') return '<div class="pool" data-slot="-1"></div>' + q.left.map((s, i) => `<div class="pair"><span class="name">${s}</span>${slot(i)}</div>`).join('');
   if (q.t === 'words') return `<div class="pool" data-slot="-1"></div><p class="gaps">${fill(q.text, slot)}</p>`;
+  // Как в 04c: тексты лежат в списках сверху, а перетаскивают только карточки с буквами
+  if (q.t === 'letters') return `<div class="cols">${column(q.left, 0)}${column(q.o, q.left.length)}</div>
+    <p><i>Перетаскивая элементы мышью, сгруппируйте их в пары так, чтобы левый элемент в каждой паре соответствовал правому.</i></p>
+    <div class="panel">${q.left.map((_, i) => `<div class="duo"><div class="letter">${letter(i)}</div><span>⬌</span><div class="hole" data-slot="${i}"></div></div>`).join('')}<p><b>Варианты ответов:</b></p><div class="rest" data-slot="-1"></div></div>`;
   if (q.t === 'grid') return `<table><tr><th></th>${q.o.map(o => `<th>${o}</th>`).join('')}</tr>${q.left.map((s, i) => `<tr><td>${s}</td>${q.o.map((_, k) => `<td><input type="radio" name="g${i}" data-i="${i}" value="${k}"></td>`).join('')}</tr>`).join('')}</table>`;
   if (q.t === 'range') return `<div class="slide"><input type="range" min="${q.min}" max="${q.max}" step="1"><output></output></div>`;
   return '<div id="list">' + draft.map((k, i) => `<div class="row" data-i="${k}"><b class="num">${i + 1}</b><span>${q.o[k]}</span><i class="mv">✥</i></div>`).join('') + '</div>';
@@ -163,16 +176,17 @@ function connect(q, box) {
     };
     if (el.type === 'range') el.nextSibling.textContent = el.value;
   });
-  if (q.t === 'cards' || q.t === 'words') placeCards(q, box);
+  if (['cards', 'words', 'letters'].includes(q.t)) placeCards(q, box);
 }
 
 // Карточки: едут за указателем и ложатся в ячейку, над которой их отпустили
 function placeCards(q, box) {
-  box.querySelectorAll('.card').forEach(c => c.remove());
+  box.querySelectorAll('.card, .tile').forEach(c => c.remove());
   q.o.forEach((text, k) => {
-    const card = document.createElement('span');
-    card.className = 'card';
-    card.textContent = text;
+    const onlyLetter = q.t === 'letters';
+    const card = document.createElement(onlyLetter ? 'div' : 'span');
+    card.className = onlyLetter ? 'tile' : 'card';
+    card.textContent = onlyLetter ? letter(q.left.length + k) : text;
     box.querySelector(`[data-slot="${draft.indexOf(k)}"]`).append(card);   // не разложена → indexOf = -1, это общий ящик
     card.onpointerdown = e => {
       e.preventDefault();
