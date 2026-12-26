@@ -12,10 +12,10 @@ from ..run.test_solver import TestSolver
 from ..session import AnswerRecord
 from ..session.answer_book import AnswerBook
 from ..session.finish_guard import FinishGuard
-from ..session.navigator import Navigator
 from ..session.page_look import PageLook
 from ..sources import ChromeTab
 from ..text import short
+from .forward_navigator import ForwardNavigator
 from .google_adviser import GoogleAdviser
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
@@ -40,7 +40,7 @@ class GoogleSolver(TestSolver):
         mouse = Mouse(self._tab)
         self._writers = {question_type: writer for writer_class in WRITER_CLASSES
                          for writer in [writer_class(self._tab, self._reader, mouse)] for question_type in writer.types}
-        self._navigator = Navigator(self._tab, self._reader, self._waiter, mouse, self._book, settings)
+        self._navigator = ForwardNavigator(self._tab, self._reader, self._waiter, mouse, self._book, settings)
         self._result = ResultReader(self._tab)
         self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, self._book)
         self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, self._book)

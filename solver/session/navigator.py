@@ -23,6 +23,8 @@ _CHANGED_ITSELF = "Вопрос сменился сам (автопереход)
 class Navigator:
     """Ведёт по тесту от вопроса к вопросу. Финальную кнопку («Сдать тест») не нажимает никогда."""
 
+    never_continue = NOT_CONTINUE_RE   # кнопки с такими словами тест не продолжают
+
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, mouse: Mouse, book: AnswerBook,
                  settings: Settings) -> None:
         self._tab = tab
@@ -183,7 +185,7 @@ class Navigator:
         # «Готово» под каждым вопросом нажимаем каждый раз, остальные кнопки — по одному разу
         mark = {button["id"]: button["text"].lower() + (f" {snapshot.counter}" if button in done else "") for button in found}
         new = [button for button in found if mark[button["id"]] not in self._pressed_continue
-               and not NOT_CONTINUE_RE.search(button["text"])]
+               and not self.never_continue.search(button["text"])]
         if not new:
             return False
         text = new[-1]["text"]

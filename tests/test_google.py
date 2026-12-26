@@ -18,6 +18,7 @@ from solver.google.exact_answer import ExactAnswer
 from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
+from solver.page import PageSnapshot
 from solver.privacy import PrivacyFilter
 from solver.questions import Question, QuestionRules
 from solver.run.settings import Settings
@@ -532,6 +533,24 @@ def test_talking_to_google() -> None:
             await browser.close()
             return answers
     assert asyncio.run(talk()) == ["ОТВЕТ: |5000", "ОТВЕТ: image/jpeg7|6", "ОТВЕТ: |3"]
+
+
+# --- кнопки перехода ---
+@pytest.mark.parametrize("text, is_pressed", [("Вернуться", False), ("Назад", False), ("Проверить пересечение", True)])
+def test_never_goes_back(text: str, is_pressed: bool) -> None:
+    """Все вопросы отвечены, «Далее» нет: кнопку с необычным текстом нажимает, но не «Вернуться»."""
+    async def run() -> tuple[bool, str]:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            page = await browser.new_page()
+            await page.set_content(f"<button onclick=\"document.title = 'нажата'\">{text}</button>")
+            solver = GoogleSolver(Settings(), lambda event: None)
+            solver._tab.browser, solver._tab.page = browser, page
+            solver._tab.test_frame = page.main_frame
+            result = await solver._navigator.press_continue(PageSnapshot()), await page.title()
+            await browser.close()
+            return result
+    assert asyncio.run(run()) == (is_pressed, "нажата" if is_pressed else "")
 
 
 # --- текст вопроса целиком ---
