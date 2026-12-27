@@ -1,4 +1,4 @@
-"""Полоса прокрутки для списка."""
+"""Полоса прокрутки: стоячая для списка или лежачая для ленты."""
 from enum import Enum, auto
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -6,7 +6,7 @@ from PySide6.QtGui import QMouseEvent
 
 from ui.area import Area, Size
 from ui.canvas import Canvas
-from ui.pictures import ARROW_DOWN, ARROW_UP, Rows
+from ui.pictures import ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, Rows
 from ui.pixel_widget import PixelWidget
 
 FIRST_REPEAT_MS = 300
@@ -24,11 +24,15 @@ class Part(Enum):
 
 
 class ScrollBar(PixelWidget):
-    """Вертикальная: две стрелки и ползунок. Считает в строках: position — какая строка сейчас верхняя."""
+    """Две стрелки и ползунок. Считает в строках: position — какая строка сейчас верхняя.
+
+    Лежачая считает всё так же, будто стоит, а поворачивается только при рисовании и под мышью.
+    """
     moved = Signal(int)
 
-    def __init__(self, parent: PixelWidget) -> None:
+    def __init__(self, parent: PixelWidget, is_horizontal: bool = False) -> None:
         super().__init__(parent)
+        self._is_horizontal = is_horizontal
         self._total = 0
         self._visible = 0
         self._position = 0
@@ -60,7 +64,8 @@ class ScrollBar(PixelWidget):
             self.moved.emit(position)
 
     def preferred_size(self) -> Size:
-        return Size(self.theme.sizes.scroll_width, 3 * self.theme.sizes.scroll_width)
+        width = self.theme.sizes.scroll_width
+        return Size(3 * width, width) if self._is_horizontal else Size(width, 3 * width)
 
     # --- вид ---
 
@@ -68,10 +73,11 @@ class ScrollBar(PixelWidget):
         colors = self.theme.colors
         canvas.checkered(self.cells, colors.face, colors.white)
         up, _, down = self._parts()
-        self._draw_arrow(canvas, up, ARROW_UP, self._held is Part.UP)
-        self._draw_arrow(canvas, down, ARROW_DOWN, self._held is Part.DOWN)
+        first, last = (ARROW_LEFT, ARROW_RIGHT) if self._is_horizontal else (ARROW_UP, ARROW_DOWN)
+        self._draw_arrow(canvas, self._turned(up), first, self._held is Part.UP)
+        self._draw_arrow(canvas, self._turned(down), last, self._held is Part.DOWN)
         if self.is_needed:
-            thumb = self._thumb()
+            thumb = self._turned(self._thumb())
             canvas.fill(thumb, colors.face)
             canvas.raised(thumb)
 
@@ -85,9 +91,17 @@ class ScrollBar(PixelWidget):
 
     # --- где что находится ---
 
+    def _turned(self, area: Area) -> Area:
+        """Из стоячей полосы в лежачую и обратно."""
+        return Area(area.y, area.x, area.height, area.width) if self._is_horizontal else area
+
+    def _mouse(self, event: QMouseEvent) -> tuple[int, int]:
+        x, y = self.mouse_cell(event)
+        return (y, x) if self._is_horizontal else (x, y)
+
     def _parts(self) -> tuple[Area, Area, Area]:
         """Верхняя стрелка, дорожка, нижняя стрелка."""
-        track = self.cells
+        track = self._turned(self.cells)
         arrow = min(self.theme.sizes.scroll_width, track.height // 2)
         up = track.cut_top(arrow)
         down = track.cut_bottom(arrow)
@@ -102,7 +116,7 @@ class ScrollBar(PixelWidget):
 
     def _part_at(self, x: int, y: int) -> Part:
         up, _, down = self._parts()
-        if not self.is_needed or not self.cells.contains(x, y):
+        if not self.is_needed or not self._turned(self.cells).contains(x, y):
             return Part.NOTHING
         if up.contains(x, y):
             return Part.UP
@@ -118,7 +132,7 @@ class ScrollBar(PixelWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        x, y = self.mouse_cell(event)
+        x, y = self._mouse(event)
         self._held = self._part_at(x, y)
         if self._held is Part.THUMB:
             self._grab = y - self._thumb().y
@@ -129,7 +143,7 @@ class ScrollBar(PixelWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._held is Part.THUMB:
-            self._drag_thumb(self.mouse_cell(event)[1])
+            self._drag_thumb(self._mouse(event)[1])
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self._held = Part.NOTHING

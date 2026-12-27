@@ -138,7 +138,7 @@ class AvatarView(PixelWidget):
         canvas.sunken(self.cells)
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Аватар стоит посередине, самый низ спрятан за рамкой. Точки у него свои, поэтому рисуем в пикселях экрана."""
+        """Аватар стоит на нижнем краю посередине, плюс сдвиг из настроек. Точки у него свои, поэтому рисуем в пикселях экрана."""
         super().paintEvent(event)
         if self._avatar is None:
             return
@@ -146,10 +146,12 @@ class AvatarView(PixelWidget):
         inside: QRect = self.rect().adjusted(border, border, -border, -border)
         picture = self._picture()
         height = picture.height()
-        top = inside.bottom() + 1 - height + self._avatar.settings.cut * self.theme.zoom
+        settings, zoom = self._avatar.settings, self.theme.zoom
+        left = (self.width() - picture.width()) // 2 + settings.shift_x * zoom
+        top = inside.bottom() + 1 - height + settings.shift_y * zoom
         painter = QPainter(self)
         painter.setClipRect(inside)
-        painter.drawPixmap((self.width() - picture.width()) // 2, top + round(self._hidden_part * height), picture)
+        painter.drawPixmap(left, top + round(self._hidden_part * height), picture)
         painter.end()
 
     # --- события Qt ---

@@ -1,12 +1,13 @@
 """Окно программы: выбрать аватара, собрать ему ленту кадров, подобрать размер и фон. Всё видно сразу."""
 from dataclasses import replace
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from app.background import Background
 from avatar_editor.film_strip import FilmStrip
+from avatar_editor.move_pad import MovePad
 from ui.area import Area
 from ui.avatar import Avatar, AvatarFolder, AvatarSettings, AvatarView, Step
 from ui.avatar.avatar_files import LIMITS, MS_LIMITS, Steps, is_color
@@ -15,7 +16,7 @@ from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, NumberField, Row, TextField, Win98Button
 from ui.window import Win98Window
 
-WINDOW_WIDTH = 363     # шире окон основной программы: рядом с аватаром стоят настройки, под ним лента
+WINDOW_WIDTH = 420     # шире окон основной программы: рядом с аватаром стоят настройки, под ним лента
 VIEW_WIDTH = 197       # окошко аватара такое же, как в основной программе: что обрежется здесь, обрежется и там
 AVATAR_ROWS = 4
 MS_STEP = 10
@@ -24,17 +25,28 @@ ANIMATIONS = ("wake", "idle")
 ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу"]
 
 
+def _without_missing(settings: AvatarSettings, frames: dict) -> AvatarSettings:
+    """Кадр могли удалить из папки, пока он стоял на ленте."""
+    return replace(settings, wake=tuple(step for step in settings.wake if step.frame in frames),
+                   idle=tuple(step for step in settings.idle if step.frame in frames))
+
+
 class EditorWindow(Win98Window):
     """Пишет в папку avatars, и основная программа увидит это при следующем тесте."""
 
     def __init__(self, theme: Win98Theme, folder: AvatarFolder, background: Background) -> None:
         super().__init__(replace(theme, sizes=replace(theme.sizes, window_width=WINDOW_WIDTH)), "Настройки аватара")
+        # Обычное окно, а не «поверх всех»: рядом рисуют в Pixelorama.
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowMinimizeButtonHint)
         self._folder = folder
         self._background = background    # запись на диск идёт в отдельном потоке
         self._saved_name = folder.chosen()
         self._avatar: Avatar | None = None
         self._changed: dict[str, AvatarSettings] = {}    # что поменяли и ещё не сохранили
         self._past: list[AvatarSettings] = []            # какими настройки были раньше, для кнопки «Отменить»
+        self._last_edit = ""                             # что меняли последним, см. _change
+        self._seen_pictures: set = set()                 # какие кадры лежали в папке, когда её читали
         self._is_warned = False                          # уже предупредили, что правки не сохранены
         self._create_look()
         self._create_strip()
@@ -50,21 +62,24 @@ class EditorWindow(Win98Window):
         self._names.selected.connect(lambda index: self._show(self._folder.load(self._names.items[index])))
         self._view = AvatarView(self, None)
         self._size = NumberField(self, "Размер точки", LIMITS["size"], SIZE_STEP)
-        self._size.changed.connect(lambda value: self._change(size=value))
-        self._cut = NumberField(self, "Срезать снизу", LIMITS["cut"], 1)
-        self._cut.changed.connect(lambda value: self._change(cut=round(value)))
+        self._size.changed.connect(lambda value: self._change("size", size=value))
+        self._pad_label = Label(self, "Сдвиг")
+        self._pad = MovePad(self)
+        self._pad.moved.connect(self._move_avatar)
+        self._pad.centered.connect(lambda: self._change("shift", shift_x=0, shift_y=0))
         self._back_row = Row(self)
         self._back = TextField(self._back_row, hint="#707070")
         self._back.edited.connect(self._change_background)
         self._back_row.put(Label(self._back_row, "Цвет фона"), self._back)
         self._dots = CheckBox(self, "Сеточка")
-        self._dots.toggled.connect(lambda is_on: self._change(has_dots=is_on))
+        self._dots.toggled.connect(lambda is_on: self._change("", has_dots=is_on))
 
     def _create_strip(self) -> None:
         self._animations_label = Label(self, "Анимация")
         self._animations = ListBox(self, ANIMATION_NAMES, rows=len(ANIMATION_NAMES))
         self._animations.set_items(ANIMATION_NAMES, 0)
         self._animations.selected.connect(lambda _: self._open_animation())
+        self._animations.pressed_again.connect(self._play_animation)
         self._strip_label = Label(self, "Лента: щёлкни по кадру или перетащи его")
         self._strip = FilmStrip(self)
         self._strip.selected.connect(self._choose_step)
@@ -77,10 +92,13 @@ class EditorWindow(Win98Window):
         self._ms_to.changed.connect(lambda ms: self._change_step(ms_to=round(ms)))
         self._time_row.put(self._ms, self._ms_to)
         self._fill_row = Row(self)
-        self._first = NumberField(self._fill_row, "Взять кадры с", (0, 9999))
-        self._last = NumberField(self._fill_row, "по", (0, 9999))
-        self._fill = self._button(self._fill_row, "Заменить ленту", self._fill_strip)
-        self._fill_row.put(self._first, self._last, self._fill, shares=(4, 2, 4))
+        numbers = Row(self._fill_row)
+        self._first = NumberField(numbers, "Кадры с", (0, 9999))
+        self._last = NumberField(numbers, "по", (0, 9999))
+        numbers.put(self._first, self._last, shares=(3, 2))
+        self._add = self._button(self._fill_row, "Добавить", self._add_frames)
+        self._fill = self._button(self._fill_row, "Заменить всё", self._replace_all)
+        self._fill_row.put(numbers, self._add, self._fill)
 
     def _create_buttons(self) -> None:
         self._step_row = Row(self)
@@ -107,20 +125,34 @@ class EditorWindow(Win98Window):
         """Выбранный аватар вместе с правками."""
         return self._avatar
 
-    def _open_folder(self) -> None:
+    def open(self) -> None:
+        """Сразу целиком и посередине экрана, без анимации."""
+        self.show()
+        free = QApplication.primaryScreen().availableGeometry()
+        self.move(free.center().x() - self.width() // 2, max(free.y(), free.center().y() - self.height() // 2))
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """За заголовок окно можно перетащить. Само движение делает Windows."""
+        if event.button() == Qt.MouseButton.LeftButton and self.mouse_cell(event)[1] < self.theme.sizes.title_height:
+            self.windowHandle().startSystemMove()
+
+    def _open_folder(self, name: str = "") -> None:
+        """name — кого показать. Пусто — того, кого выбрали в прошлый раз."""
         names = self._folder.names()
-        avatar = self._folder.load_chosen()
+        self._seen_pictures = self._folder.pictures()
+        avatar = self._folder.load(name or self._folder.chosen())
         self._names.set_items(names, names.index(avatar.name) if avatar else -1)
         self._show(avatar)
 
     def _show(self, avatar: Avatar | None) -> None:
         if avatar is not None and avatar.name in self._changed:
-            avatar = replace(avatar, settings=self._changed[avatar.name])
+            avatar = replace(avatar, settings=_without_missing(self._changed[avatar.name], avatar.frames))
         self._avatar = avatar
         self._past = []
+        self._last_edit = ""
         self._view.show_avatar(avatar)
         self._strip.set_images(avatar.frames if avatar else {})
-        for part in (self._size, self._cut, self._back_row, self._dots, self._strip, self._fill_row, self._play):
+        for part in (self._size, self._pad, self._back_row, self._dots, self._strip, self._fill_row, self._play):
             part.setEnabled(avatar is not None)
         if avatar is not None:
             self._first.show_value(min(avatar.frames))
@@ -158,30 +190,39 @@ class EditorWindow(Win98Window):
             self._is_warned = True
             self._close.set_text("Не сохранять?")
         else:
-            super().collapse()
+            self.close()
 
     # --- правки вида ---
 
     def _show_look(self) -> None:
         settings = self._avatar.settings if self._avatar else AvatarSettings()
         self._size.show_value(settings.size)
-        self._cut.show_value(settings.cut)
         self._back.set_text(settings.background)
         self._dots.set_checked(settings.has_dots)
 
-    def _change(self, **values: object) -> None:
-        """Поле могли заполнить мы сами, тогда ничего не изменилось и запоминать нечего."""
+    def _change(self, what: str, **values: object) -> None:
+        """what — что меняют. Несколько правок подряд с одним what отменяются разом: удержанная стрелка, набор числа.
+
+        Поле могли заполнить мы сами, тогда ничего не изменилось и запоминать нечего.
+        """
         if self._avatar is None:
             return
         settings = replace(self._avatar.settings, **values)
         if settings != self._avatar.settings:
-            self._past.append(self._avatar.settings)
+            if not what or what != self._last_edit:
+                self._past.append(self._avatar.settings)
+            self._last_edit = what
             self._use(settings)
+
+    def _move_avatar(self, right: int, down: int) -> None:
+        settings, (low, high) = self._avatar.settings, LIMITS["shift_x"]
+        self._change("shift", shift_x=min(high, max(low, settings.shift_x + right)),
+                     shift_y=min(high, max(low, settings.shift_y + down)))
 
     def _change_background(self, text: str) -> None:
         """Пока цвет не допечатан, остаётся прежний."""
         if is_color(text):
-            self._change(background=text)
+            self._change("background", background=text)
 
     def _use(self, settings: AvatarSettings) -> None:
         self._avatar = replace(self._avatar, settings=settings)
@@ -192,6 +233,7 @@ class EditorWindow(Win98Window):
 
     def _go_back(self) -> None:
         if self._past:
+            self._last_edit = ""
             self._use(self._past.pop())
             self._show_look()
             self._show_strip(self._strip.current)
@@ -240,11 +282,11 @@ class EditorWindow(Win98Window):
         index = self._strip.current
         steps = list(self._steps)
         steps[index] = replace(steps[index], **values)
-        self._change_steps(steps, index)
+        self._change_steps(steps, index, f"{self._kind} {index} {list(values)}")
 
-    def _change_steps(self, steps: list[Step], current: int) -> None:
-        """Новая лента. current — какой кадр выбрать после этого."""
-        self._change(**{self._kind: tuple(steps)})
+    def _change_steps(self, steps: list[Step], current: int, what: str = "") -> None:
+        """Новая лента. current — какой кадр выбрать после этого, what — см. _change."""
+        self._change(what, **{self._kind: tuple(steps)})
         self._show_strip(current)
 
     def _move_step(self, old: int, new: int) -> None:
@@ -264,13 +306,39 @@ class EditorWindow(Win98Window):
         if index >= 0:
             self._change_steps([*self._steps[:index], *self._steps[index + 1:]], index)
 
-    def _fill_strip(self) -> None:
-        """Лента из кадров с такого-то по такой-то. Можно и задом наперёд: с 22 по 1."""
+    def _asked_steps(self) -> list[Step]:
+        """Кадры с такого-то по такой-то. Можно и задом наперёд: с 22 по 1."""
         first, last = round(self._first.value), round(self._last.value)
         frames = [frame for frame in sorted(self._avatar.frames) if min(first, last) <= frame <= max(first, last)]
-        if frames:
-            self._change_steps([Step(frame) for frame in (frames if first <= last else reversed(frames))], -1)
+        return [Step(frame) for frame in (frames if first <= last else reversed(frames))]
+
+    def _add_frames(self) -> None:
+        """Встают после выбранного кадра. Не выбран — в конец ленты."""
+        new = self._asked_steps()
+        if new:
+            place = self._strip.current + 1 or len(self._steps)
+            self._change_steps([*self._steps[:place], *new, *self._steps[place:]], place + len(new) - 1)
+            self._view.stop_on(new[-1].frame)
+
+    def _replace_all(self) -> None:
+        new = self._asked_steps()
+        if new:
+            self._change_steps(new, -1)
             self._play_animation()
+
+    # --- клавиши и возвращение в окно ---
+
+    def changeEvent(self, event: QEvent) -> None:
+        """Вернулись в окно, например из Pixelorama. Поменялись кадры — читаем их заново, правки остаются."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.refresh_folder()
+
+    def refresh_folder(self) -> None:
+        if self._folder.pictures() != self._seen_pictures:
+            names = self._folder.names()
+            self._changed = {name: settings for name, settings in self._changed.items() if name in names}
+            self._open_folder(self._avatar.name if self._avatar else "")
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Z and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
@@ -281,10 +349,9 @@ class EditorWindow(Win98Window):
     # --- расстановка ---
 
     def _side(self) -> list[tuple[PixelWidget, int]]:
-        """Детали слева от аватара, сверху вниз, и пустота под каждой."""
-        gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
-        return [(self._names_label, near), (self._names, gap), (self._size, near), (self._cut, near),
-                (self._back_row, near), (self._dots, gap), (self._animations_label, near), (self._animations, 0)]
+        """Детали слева от креста, сверху вниз, и пустота под каждой."""
+        gap = self.theme.sizes.gap
+        return [(self._size, gap), (self._back_row, gap), (self._dots, 0)]
 
     def _bottom(self) -> list[tuple[PixelWidget, int]]:
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
@@ -298,13 +365,17 @@ class EditorWindow(Win98Window):
     def arrange_content(self, area: Area) -> None:
         top = area.cut_top(self.theme.sizes.avatar_height, self.theme.sizes.gap)
         self._view.place(top.cut_right(VIEW_WIDTH, 2 * self.theme.sizes.gap))
+        near = self.theme.sizes.label_gap
+        for label, box in ((self._names_label, self._names), (self._animations_label, self._animations)):
+            cut = top.cut_top if box is self._names else top.cut_bottom
+            height = label.preferred_size().height + near + box.preferred_size().height
+            place = cut(height, 2 * self.theme.sizes.gap)
+            label.place(place.cut_top(label.preferred_size().height, near))
+            box.place(place)
+        pad = self._pad.preferred_size()
+        right = top.cut_right(pad.width, 2 * self.theme.sizes.gap)
+        self._pad_label.place(right.cut_top(self._pad_label.preferred_size().height, near))
+        self._pad.place(right.cut_top(pad.height))
         for place, parts in ((top, self._side()), (area, self._bottom())):
             for part, gap in parts:
                 part.place(place.cut_top(part.preferred_size().height, gap))
-
-    def _move_above_tray(self) -> None:
-        """Эта программа стоит посередине экрана: в углу у часов место основной. Низ не двигается, пока окно растёт."""
-        free = QApplication.primaryScreen().availableGeometry()
-        full = self.preferred_size().height * self.theme.zoom
-        bottom = min(free.bottom() + 1, free.center().y() + full // 2)
-        self.move(free.center().x() - self.width() // 2, max(free.y(), bottom - self.height()))

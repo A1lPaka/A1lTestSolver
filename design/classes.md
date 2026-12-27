@@ -249,7 +249,8 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `AvatarView` | аватар в окошке: выезжает, просыпается, потом покой по кругу | `avatar/avatar_view.py` |
 | `AvatarFolder`, `Avatar`, `AvatarSettings`, `Step` | аватары из папки `avatars`: кадры, ленты и настройки каждого | `avatar/avatar_files.py` |
 | `EditorWindow` | отдельная программа с настройками аватара: кого показывать, ленты кадров, размер, фон | `avatar_editor/editor_window.py` |
-| `FilmStrip` | лента кадров в ней: выбрать, перетащить | `avatar_editor/film_strip.py` |
+| `FilmStrip` | лента кадров в ней, одной строкой: выбрать, перетащить | `avatar_editor/film_strip.py` |
+| `MovePad` | крест из стрелок: сдвигает аватара в окошке | `avatar_editor/move_pad.py` |
 | `ReportWindow` | длинный текст после теста: список ответов или ошибка | `report_window.py` |
 | `TabRow`, `SolverChoice`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |

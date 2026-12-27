@@ -14,7 +14,8 @@ SETTINGS_FILE = "settings.json"
 CHOSEN_FILE = "chosen.txt"    # имя аватара, которого показывать; личный выбор, в git не попадает
 USUAL_MS = 83                 # 12 кадров в секунду, как в Pixelorama
 
-LIMITS = {"size": (0.25, 6.0), "cut": (0, 200)}    # наименьшее и наибольшее значение
+# Наименьшее и наибольшее значение каждого числа.
+LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200)}
 MS_LIMITS = (10, 60_000)
 
 
@@ -42,7 +43,8 @@ class AvatarSettings:
     size: float = 1.5                   # сколько пикселей экрана занимает точка рисунка при масштабе Windows 100 %
     background: str = "#707070"
     has_dots: bool = True               # сеточка из точек, как в Windows 98
-    cut: int = 0                        # сколько точек окна спрятать снизу
+    shift_x: int = 0                    # на сколько точек окна сдвинуть вправо; меньше нуля — влево
+    shift_y: int = 0                    # то же вниз; меньше нуля — вверх
     wake: Steps = ()                    # пробуждение: один раз в начале
     idle: Steps = ()                    # покой: по кругу
 
@@ -63,6 +65,10 @@ class AvatarFolder:
     def names(self) -> list[str]:
         """Аватаром считается папка, где лежит хотя бы один PNG."""
         return sorted({file.parent.name for file in self._path.glob("*/*.png")})
+
+    def pictures(self) -> set[tuple[Path, float]]:
+        """Все кадры всех аватаров и когда их сохранили: так видно, что в папке что-то поменялось."""
+        return {(file, file.stat().st_mtime) for file in self._path.glob("*/*.png")}
 
     def chosen(self) -> str:
         """Пусто — ещё не выбирали."""

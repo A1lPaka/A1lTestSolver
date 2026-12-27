@@ -13,7 +13,7 @@ def main() -> int:
     application = create_application()
     background = Background()
     window = EditorWindow(fit_to_screen(Win98Theme(), application.primaryScreen()), AvatarFolder(), background)
-    window.bring_to_front()
+    window.open()
     code = application.exec()    # закрыли окно — программа закончилась
     background.stop()            # дождаться, пока настройки запишутся
     return code

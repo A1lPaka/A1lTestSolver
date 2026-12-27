@@ -94,7 +94,7 @@ def test_settings_are_saved(folder):
     assert folder.load("Кот").settings == settings
 
 
-@pytest.mark.parametrize("text", ["", "[]", '{"size": "много", "wake": [[1, 0], [99, 50], 5], "idle": 3, "cut": true}'])
+@pytest.mark.parametrize("text", ["", "[]", '{"size": "много", "wake": [[1, 0], [99, 50], 5], "idle": 3, "shift_x": true}'])
 def test_broken_settings_are_ignored(folder, text):
     (folder._path / "Кот" / "settings.json").write_text(text, encoding="utf-8")
     assert folder.load("Кот").settings == AvatarSettings(idle=(Step(1), Step(2), Step(3), Step(4)))
@@ -168,7 +168,7 @@ def editor(folder):
     folder.choose("Кот")
     background = Background()
     window = EditorWindow(Win98Theme(), folder, background)
-    window.show()
+    window.open()
     window._animations.select(1)
     yield window
     window.close()
@@ -202,6 +202,27 @@ def drag(strip, start, end, is_after=False):
 def test_drag(editor, start, end, is_after, result, current):
     drag(editor._strip, start, end, is_after)
     assert frames_of(editor.avatar.settings.idle) == result and editor._strip.current == current
+
+
+def test_long_strip_is_one_line(editor):
+    """Кадров больше, чем влезает: выбранный всегда виден, а к краю можно тащить — лента поедет сама."""
+    editor._names.select(0)
+    editor._animations.select(0)
+    strip, zoom = editor._strip, editor.theme.zoom
+    assert len({strip._cell(index).y for index in range(22)}) == 1 and list(strip._shown())[0] == 0
+    strip.select(21)
+    assert strip._shown()[-1] == 21
+    bar = strip._scroll
+    QTest.mouseClick(bar, LEFT, pos=QPoint(4 * zoom, 4 * zoom))    # стрелка влево
+    assert strip._shown()[-1] == 20
+    strip.select(20)
+    start = strip._cell(20)
+    QTest.mousePress(strip, LEFT, pos=QPoint((start.x + 20) * zoom, 20 * zoom))
+    QTest.mouseMove(strip, QPoint(4 * zoom, 20 * zoom))
+    assert wait_for(lambda: strip._scroll.position == 0, seconds=5)
+    QTest.mouseRelease(strip, LEFT, pos=QPoint(4 * zoom, 20 * zoom))
+    assert frames_of(editor.avatar.settings.wake)[:3] == [21, 1, 2] and strip.current == 0
+    assert not strip._edge_scroll.isActive()
 
 
 def test_copy_delete_undo(editor):
@@ -249,6 +270,77 @@ def test_fill_from_range(editor):
     assert frames_of(settings.wake) == [1, 2] and frames_of(settings.idle) == [4, 3, 2]
 
 
+def test_add_frames(editor):
+    """После выбранного кадра, а если не выбран — в конец."""
+    type_text(editor._first, "2")
+    type_text(editor._last, "3")
+    click(editor._add)
+    assert frames_of(editor.avatar.settings.idle) == [1, 2, 3, 4, 2, 3] and editor._strip.current == 5
+    editor._strip.select(0)
+    click(editor._add)
+    assert frames_of(editor.avatar.settings.idle) == [1, 2, 3, 2, 3, 4, 2, 3] and editor._strip.current == 2
+
+
+def press_pad(pad, x, y):
+    QTest.mouseClick(pad, LEFT, pos=QPoint((x * 16 + 24) * pad.theme.zoom, (y * 16 + 24) * pad.theme.zoom))
+
+
+def test_moves_everywhere(editor):
+    def shift():
+        return editor.avatar.settings.shift_x, editor.avatar.settings.shift_y
+
+    before = editor._view.grab().toImage()
+    for direction, result in (((1, 0), (1, 0)), ((0, 1), (1, 1)), ((0, 1), (1, 2)), ((-1, 0), (0, 2)),
+                              ((-1, 0), (-1, 2)), ((0, -1), (-1, 1))):
+        press_pad(editor._pad, *direction)
+        assert shift() == result
+    assert editor._view.grab().toImage() != before
+    press_pad(editor._pad, 1, 1)    # угол креста пустой
+    assert shift() == (-1, 1)
+    click(editor._undo)             # весь ряд нажатий отменяется разом
+    assert shift() == (0, 0) and not editor._undo.isEnabled()
+    press_pad(editor._pad, 0, 1)
+    press_pad(editor._pad, 0, 0)
+    assert shift() == (0, 0)
+
+
+def test_held_arrow_keeps_moving(editor):
+    zoom = editor.theme.zoom
+    QTest.mousePress(editor._pad, LEFT, pos=QPoint(40 * zoom, 24 * zoom))
+    assert wait_for(lambda: editor.avatar.settings.shift_x >= 4)
+    QTest.mouseRelease(editor._pad, LEFT, pos=QPoint(40 * zoom, 24 * zoom))
+    assert not editor._pad._repeat.isActive()
+
+
+def test_second_click_replays(editor):
+    zoom = editor.theme.zoom
+    editor._strip.select(2)
+    assert not editor._view._timer.isActive()
+    QTest.mouseClick(editor._animations, LEFT, pos=QPoint(20 * zoom, 18 * zoom))    # «Покой», он уже выбран
+    assert editor._view._timer.isActive() and editor._view._frame == 1
+
+
+def test_sees_new_frames(editor, folder):
+    """Кадр дорисовали, а другой удалили, пока редактор открыт. Несохранённые правки остаются."""
+    editor._strip.select(0)
+    type_text(editor._ms, "200")
+    draw_frames(folder._path / "Кот", "Кот_0005")
+    (folder._path / "Кот" / "Кот_0002.png").unlink()
+    editor.refresh_folder()
+    assert list(editor.avatar.frames) == [1, 3, 4, 5]
+    assert editor.avatar.settings.idle == (Step(1, 200), Step(3), Step(4)) and editor._save.isEnabled()
+    draw_frames(folder._path / "Пёс", "Пёс_1")
+    editor.refresh_folder()
+    assert editor._names.items == [MINE, "Кот", "Пёс"] and editor.avatar.name == "Кот"
+
+
+def test_buttons_are_equal(editor):
+    buttons = [editor._copy, editor._delete, editor._undo, editor._add, editor._fill,
+               editor._play, editor._save, editor._close]
+    widths = [button.width() for button in buttons]
+    assert max(widths) - min(widths) <= editor.theme.zoom and len({button.height() for button in buttons}) == 1
+
+
 def test_look_changes_at_once(editor):
     old = editor._view._picture().width()
     type_text(editor._size, "3")
@@ -284,6 +376,6 @@ def test_looking_changes_nothing(editor):
 def test_warns_before_losing_changes(editor):
     editor._dots.set_checked(False)
     click(editor._close)
-    assert editor.isVisible() and not editor._is_collapsing
+    assert editor.isVisible()
     click(editor._close)
-    assert wait_for(lambda: not editor.isVisible())
+    assert not editor.isVisible()

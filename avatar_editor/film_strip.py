@@ -1,5 +1,5 @@
-"""Лента кадров, как в Pixelorama: картинки по порядку, их можно перетаскивать мышью."""
-from PySide6.QtCore import QRect, Qt, Signal
+"""Лента кадров, как в Pixelorama: картинки в одну строку, их можно перетаскивать мышью."""
+from PySide6.QtCore import QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QPixmap, QWheelEvent
 
 from ui.area import Area, Size
@@ -9,11 +9,12 @@ from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
 from ui.widgets import ScrollBar
 
-CELL_WIDTH = 56
-PICTURE_HEIGHT = 34
+CELL_MIN_WIDTH = 56    # кадры чуть расширяются, чтобы заполнить ленту без пустого края
+PICTURE_HEIGHT = 36
 NUMBER_WIDTH = 15     # угол картинки, где написан номер кадра
-SHOWN_ROWS = 3
 DRAG_START = 3        # на сколько точек сдвинуть мышь, чтобы щелчок стал перетаскиванием
+EDGE = 12             # потащили к самому краю — лента едет сама
+EDGE_SCROLL_MS = 150
 NOWHERE = -1
 
 
@@ -32,8 +33,11 @@ class FilmStrip(PixelWidget):
         self._current = NOWHERE
         self._pressed_at: tuple[int, int] | None = None
         self._gap = NOWHERE    # перед каким местом встанет кадр, который тащат
-        self._scroll = ScrollBar(self)
+        self._scroll = ScrollBar(self, is_horizontal=True)
         self._scroll.moved.connect(self.update)
+        self._mouse_x = 0
+        self._edge_scroll = QTimer(self, interval=EDGE_SCROLL_MS)
+        self._edge_scroll.timeout.connect(self._scroll_at_edge)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     @property
@@ -65,57 +69,49 @@ class FilmStrip(PixelWidget):
         super().apply_theme(theme)
 
     def preferred_size(self) -> Size:
-        return Size(200, SHOWN_ROWS * self._cell_height + 2 * self.theme.sizes.border)
+        sizes = self.theme.sizes
+        return Size(200, PICTURE_HEIGHT + sizes.row_height + sizes.scroll_width + 2 * sizes.border)
 
     # --- где что находится ---
-
-    @property
-    def _cell_height(self) -> int:
-        return PICTURE_HEIGHT + self.theme.sizes.row_height
 
     def _inside(self) -> Area:
         """Место под кадры, без рамки и полосы прокрутки."""
         area = self.cells.shrink(self.theme.sizes.border)
-        area.cut_right(self.theme.sizes.scroll_width)
+        area.cut_bottom(self.theme.sizes.scroll_width)
         return area
 
     @property
-    def _columns(self) -> int:
-        return max(1, self._inside().width // CELL_WIDTH)
+    def _fits(self) -> int:
+        """Сколько кадров видно сразу."""
+        return max(1, self._inside().width // CELL_MIN_WIDTH)
 
     def arrange(self, area: Area) -> None:
-        rows = -(-len(self._steps) // self._columns)
-        self._scroll.set_range(rows, max(1, self._inside().height // self._cell_height))
-        self._scroll.place(area.shrink(self.theme.sizes.border).cut_right(self.theme.sizes.scroll_width))
+        self._scroll.set_range(len(self._steps), self._fits)
+        self._scroll.place(area.shrink(self.theme.sizes.border).cut_bottom(self.theme.sizes.scroll_width))
 
     def _cell(self, index: int) -> Area:
         inside = self._inside()
-        row, column = divmod(index, self._columns)
-        return Area(inside.x + column * CELL_WIDTH, inside.y + (row - self._scroll.position) * self._cell_height,
-                    CELL_WIDTH, self._cell_height)
+        width = inside.width // self._fits
+        return Area(inside.x + (index - self._scroll.position) * width, inside.y, width, inside.height)
 
-    def _shown(self) -> list[int]:
+    def _shown(self) -> range:
         """Какие места сейчас видны."""
-        inside = self._inside()
-        return [index for index in range(len(self._steps))
-                if inside.y <= self._cell(index).y and self._cell(index).bottom <= inside.bottom]
+        first = self._scroll.position
+        return range(first, min(len(self._steps), first + self._fits))
 
     def _index_at(self, x: int, y: int) -> int:
         return next((index for index in self._shown() if self._cell(index).contains(x, y)), NOWHERE)
 
-    def _gap_at(self, x: int, y: int) -> int:
+    def _gap_at(self, x: int) -> int:
         """Между какими кадрами мышь. Левая половина кадра — перед ним, правая — после."""
-        index = self._index_at(x, y)
-        if index == NOWHERE:
-            return len(self._steps) if self._inside().contains(x, y) else NOWHERE
-        return index + (x >= self._cell(index).x + CELL_WIDTH // 2)
+        shown = self._shown()
+        middle = self._cell(0).width // 2
+        return next((index for index in shown if x < self._cell(index).x + middle), shown.stop)
 
     def _show_current(self) -> None:
-        if self._current == NOWHERE:
-            return
-        row = self._current // self._columns
-        rows = max(1, self._inside().height // self._cell_height)
-        self._scroll.scroll_to(min(row, max(self._scroll.position, row - rows + 1)))
+        """Прокручивает ровно настолько, чтобы выбранный кадр стал виден."""
+        if self._current != NOWHERE:
+            self._scroll.scroll_to(min(self._current, max(self._scroll.position, self._current - self._fits + 1)))
 
     # --- вид ---
 
@@ -154,12 +150,8 @@ class FilmStrip(PixelWidget):
         painter.end()
 
     def _gap_line(self) -> Area:
-        """После последнего в ряду кадра черта стоит справа от него, а не в начале следующего ряда."""
-        if self._gap in self._shown() and (self._gap % self._columns or self._gap == 0):
-            cell = self._cell(self._gap)
-            return Area(max(self._inside().x, cell.x - 1), cell.y, 2, cell.height)
-        cell = self._cell(max(0, self._gap - 1))
-        return Area(cell.right - 1, cell.y, 2, cell.height)
+        cell, inside = self._cell(self._gap), self._inside()
+        return Area(min(max(inside.x, cell.x - 1), inside.right - 2), cell.y, 2, cell.height)
 
     def _small_picture(self, frame: int, place: Area) -> QPixmap:
         if frame not in self._small:
@@ -184,14 +176,24 @@ class FilmStrip(PixelWidget):
         if self._pressed_at is None:
             return
         x, y = self.mouse_cell(event)
-        is_dragged = self._gap != NOWHERE or max(abs(x - self._pressed_at[0]), abs(y - self._pressed_at[1])) >= DRAG_START
-        gap = self._gap_at(x, y) if is_dragged else NOWHERE
-        if gap != self._gap:
-            self._gap = gap
+        if self._gap != NOWHERE or max(abs(x - self._pressed_at[0]), abs(y - self._pressed_at[1])) >= DRAG_START:
+            self._mouse_x = x
+            self._gap = self._gap_at(x)
             self.update()
+            if not self._edge_scroll.isActive():
+                self._edge_scroll.start()
+
+    def _scroll_at_edge(self) -> None:
+        inside = self._inside()
+        if self._mouse_x < inside.x + EDGE:
+            self._scroll.scroll_to(self._scroll.position - 1)
+        elif self._mouse_x >= inside.right - EDGE:
+            self._scroll.scroll_to(self._scroll.position + 1)
+        self._gap = self._gap_at(self._mouse_x)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         gap, self._gap, self._pressed_at = self._gap, NOWHERE, None
+        self._edge_scroll.stop()
         self.update()
         if gap != NOWHERE:
             target = gap - (gap > self._current)    # сам кадр со старого места уйдёт, и всё после него сдвинется
@@ -204,7 +206,7 @@ class FilmStrip(PixelWidget):
             self._scroll.scroll_to(self._scroll.position + (-1 if turn > 0 else 1))
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        steps = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Up: -self._columns, Qt.Key.Key_Down: self._columns}
+        steps = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}
         if event.key() in steps:
             self.select(self._current + steps[event.key()])
         elif event.key() == Qt.Key.Key_Delete:
