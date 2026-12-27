@@ -1,6 +1,7 @@
 """Общее для всех проверок: загрузка старого агента и запрет на настоящую модель."""
 import gc
 import importlib.util
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -11,6 +12,7 @@ import pytest
 from page_player import FakeOllama
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ["ANONYMIZED_TELEMETRY"] = "false"   # проверки не шлют статистику browser-use, как и сама программа
 
 
 @pytest.fixture(scope="session")
