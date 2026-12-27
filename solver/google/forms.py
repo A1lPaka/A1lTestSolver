@@ -10,6 +10,7 @@ from ..text import _norm, clean
 _NUMBER_RE = re.compile(r"(?:вариант\w*\s*)?№?\s*(\d{1,2})(?![.,]?\d)\s*(?:(?:[).:]+|\s[—–-]\s)\s*(.*))?", re.I)
 _LIST_MARK_RE = re.compile(r"^\d{1,2}\)\s*")
 _DECIMAL_RE = re.compile(r"[-+−–]?\d+(?:[.,]\d+)?")
+_SITE_HINT_RE = re.compile(r"(?:Внимание!\s*)?Кнопка\s*[\"«].*|Тип (?:ответа|вопроса)\s*:.*|<\s*Предыдущий.*", re.S)   # подсказки сайта возле поля
 _MAX_TEXT = 200   # длиннее — это уже рассуждение, а не ответ
 
 
@@ -104,7 +105,7 @@ class TextForm(AnswerForm):
     def parts(self, question: Question) -> list[str]:
         if len(question.fields) == 1:
             field = question.fields[0]
-            has_place = field.after and not field.is_slider or field.label and field.label not in question.text
+            has_place = _SITE_HINT_RE.sub("", field.after).strip() and not field.is_slider or field.label and field.label not in question.text
             return [f"Поле: {self._place(field.label, field.after)}"] if has_place else []
         return numbered("Поля для ответа по порядку:",
                         [self._place(self._before(field), field.after) for field in question.fields])
@@ -112,7 +113,7 @@ class TextForm(AnswerForm):
     @staticmethod
     def _place(before: str, after: str) -> str:
         """Поле вместе с соседними словами: «Обычный год длится ___ дней»."""
-        return f"{before} ___ {after[:100]}".strip()
+        return f"{before} ___ {_SITE_HINT_RE.sub('', after)[:100]}".strip()
 
     @staticmethod
     def _before(field: InputField) -> str:

@@ -1,21 +1,137 @@
 """Ответ перетаскиванием карточек на места."""
-from ..page_js import _DRAG_FIND_JS, _IN_ZONE_JS, _ZONE_SEL
+import asyncio
+import logging
+import time
+
+from ..page_js import _DESCRIBE_JS, _DRAG_FIND_JS, _EMPTY_POOL_JS, _IN_ZONE_JS, _ZONE_SEL
 from ..questions import OptionMatcher, Question, QuestionType, is_pair, split_pair
 from ..questions.question import Card, Place
 from ..text import _norm
 from .base import AnswerError, AnswerWriter
+from .mouse import DragWay
+
+_DROP_WAIT = 1.5   # сек: сайт может сохранять ответ на сервере и перерисовать карточки не сразу
+
+
+class _CardsLost(Exception):
+    """После броска карточки на странице уже не распознать."""
 
 
 class CardDragWriter(AnswerWriter):
     """Перетаскивает карточки по одной: «карточка → место»."""
 
     types = (QuestionType.MATCH_DRAG,)
+    _best_way = DragWay.PLAYWRIGHT   # что сработало на этом сайте в прошлый раз
+    _can_put_away = True             # карточку можно убрать с места обратно
 
     async def write(self, question: Question, values: list[str]) -> None:
-        for value in values:
-            if not is_pair(value):
-                raise AnswerError("передай пары в виде 'элемент → место'.")
-            await self._place(question, *self._pair(question, *split_pair(value)))
+        if not all(map(is_pair, values)):
+            raise AnswerError("передай пары в виде 'элемент → место'.")
+        pairs = [self._pair(question, *split_pair(value)) for value in values]
+        try:
+            await self._arrange(question, {question.cards[card].text: place for card, place in pairs})
+        except _CardsLost:
+            for card, place in pairs:
+                await self._place(question, card, place)
+
+    # --- раскладываем, каждый раз глядя, где что лежит ---
+    async def _arrange(self, question: Question, wanted: dict[str, int]) -> None:
+        """wanted — карточка → номер места. Уже лежащие верно не трогает, лишние с мест убирает."""
+        self._can_put_away = True
+        was_placed: set[str] = set()
+        for _ in range(3 * len(question.cards) + 3):
+            now = await self._look(question, wanted)
+            filled = {card.place for card in now.cards if wanted.get(card.text) == card.place}
+            # в ответе две карточки на одно место, а помещается одна: вытесненную не возвращаем, иначе это бесконечно
+            wrong = [card for card in now.cards if card.place != wanted.get(card.text, -1)
+                     and not (card.text in was_placed and wanted[card.text] in filled)]
+            if not wrong:
+                return
+            taken = {card.place for card in now.cards}
+            # сначала те, чьё место свободно: тогда никого не надо двигать
+            card = next((card for card in wrong if card.text in wanted and wanted[card.text] not in taken),
+                        next((card for card in wrong if card.text in wanted), wrong[0]))
+            if card.text not in wanted:
+                if not await self._put_away(question, card, wanted):
+                    raise AnswerError(f"не удалось убрать лишнюю карточку «{card.text}».")
+                continue
+            place = wanted[card.text]
+            strangers = [other for other in now.cards if other.place == place and wanted.get(other.text) != place]
+            # на занятое место многие сайты не пускают, поэтому сначала освобождаем его
+            if strangers and self._can_put_away:
+                self._can_put_away = await self._put_away(question, strangers[0], wanted)
+                if self._can_put_away:
+                    continue
+            if await self._move(question, card, wanted, place):
+                was_placed.add(card.text)
+                continue
+            await self._describe(question, wanted, card, place)
+            raise AnswerError(f"не удалось перетащить «{card.text}» в «{question.places[place].text}».")
+        raise AnswerError("карточки встали не полностью.")
+
+    async def _look(self, question: Question, wanted: dict[str, int]) -> Question:
+        """Вопрос, каким он стал: метки прежних карточек могли пропасть вместе с ними."""
+        for _ in range(4):
+            fresh = (await self._reader.read()).find(question.key)
+            if fresh and len(fresh.places) == len(question.places) and wanted.keys() <= {card.text for card in fresh.cards}:
+                return fresh
+            await asyncio.sleep(0.15)
+        raise _CardsLost
+
+    async def _move(self, question: Question, card: Card, wanted: dict[str, int], place: int) -> bool:
+        """Пробует все способы, начиная с того, что уже сработал. True — карточка на месте place (-1 — убрана с мест)."""
+        for way in sorted(DragWay, key=lambda way: way is not self._best_way):
+            fresh = await self._look(question, wanted)
+            source = self._card(fresh, card.text)
+            if source.place == place:
+                return True
+            target = fresh.places[place].id if place >= 0 else await self._pool(fresh)
+            if not target:
+                return False   # убрать некуда
+            if not await self._mouse.drag_by(way, question.frame, source.id, target):
+                continue
+            if await self._wait_move(question, card.text, wanted, source.place) == place:
+                self._best_way = way
+                return True
+        return False
+
+    async def _wait_move(self, question: Question, text: str, wanted: dict[str, int], before: int) -> int:
+        """Где карточка оказалась после броска."""
+        deadline = time.perf_counter() + _DROP_WAIT
+        while True:
+            await asyncio.sleep(0.1)
+            place = self._card(await self._look(question, wanted), text).place
+            if place != before or time.perf_counter() > deadline:
+                return place
+
+    async def _put_away(self, question: Question, card: Card, wanted: dict[str, int]) -> bool:
+        """Убирает карточку с места к неразложенным. Некуда — на свободное место."""
+        if await self._move(question, card, wanted, -1):
+            return True
+        fresh = await self._look(question, wanted)
+        taken = {other.place for other in fresh.cards}
+        free = next((number for number in range(len(fresh.places)) if number not in taken), None)
+        return free is not None and await self._move(question, card, wanted, free)
+
+    async def _pool(self, now: Question) -> str:
+        """Где лежат неразложенные карточки. Все на местах — ищем пустую рамку. Метки живут до следующего чтения страницы."""
+        return now.pool_id or await now.frame.evaluate(
+            _EMPTY_POOL_JS, [[place.id for place in now.places], f"pool{self._reader.reading_number}"]) or ""
+
+    @staticmethod
+    def _card(question: Question, text: str) -> Card:
+        found = next((card for card in question.cards if card.text == text), None)
+        if found is None:
+            raise _CardsLost
+        return found
+
+    async def _describe(self, question: Question, wanted: dict[str, int], card: Card, place: int) -> None:
+        """По разметке карточки и места видно, чем сайт перетаскивает: без этого сбой по логу не разобрать."""
+        fresh = await self._look(question, wanted)
+        ids = [self._card(fresh, card.text).id, fresh.places[place].id]
+        logging.info("Карточка: %s. Место: %s.", *await question.frame.evaluate(_DESCRIBE_JS, ids))
+
+    # --- запасной путь: по одной карточке, ищем её по надписи ---
 
     def _pair(self, question: Question, left: str, right: str) -> tuple[int, int]:
         """(номер карточки, номер места)."""

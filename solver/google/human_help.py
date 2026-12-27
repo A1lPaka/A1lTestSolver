@@ -120,4 +120,4 @@ class HumanHelp:
         except Exception:
             entered = ""
         return (found.is_answered, tuple(option.selected for option in found.options),
-                tuple(card.text for card in found.cards), tuple(row.chosen for row in found.rows), entered)
+                tuple((card.text, card.place) for card in found.cards), tuple(row.chosen for row in found.rows), entered)

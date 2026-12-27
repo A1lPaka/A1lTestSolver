@@ -20,6 +20,9 @@ _SOLVE_PICTURE = ("Реши кратко по шагам. Если на карт
                   "опиши, что должно быть на месте пропуска, и сверь с каждым вариантом. "
                   "Самая последняя строка — без пояснений и формул")
 _SHORT_TASK = 60   # знаков
+_NOT_SEEN = "Если нужного для ответа на картинке не видно, не угадывай, а напиши: «ОТВЕТ: НЕ ВИДНО»."
+_NOT_SEEN_RE = re.compile(
+    r"(?:услови|текст\w* (?:самого )?вопрос)[^.\n]{0,40}(?:скрыт|закрыт|отсутству|не вид[еан]|неизвестно\b|обрезан)|без условия", re.I)
 _RETRY = "Прошлый ответ был не по форме или такого варианта нет. Ответь строго по форме."
 
 _HELLO = "Дальше я пришлю вопросы теста, между собой они не связаны. Сейчас ответь одним словом: «Готово»."
@@ -62,7 +65,9 @@ class GooglePrompt:
         if is_retry:
             lines.append(_RETRY)
         is_wordless = shot is not None and (question.picture.holds_question or not has_words)
-        start = _SOLVE_PICTURE if is_wordless else _SOLVE if self._needs_solution(question, shot) else _AT_ONCE
+        start = _SOLVE_PICTURE if is_wordless and question.options else _SOLVE if is_wordless or self._needs_solution(question, shot) else _AT_ONCE
+        if shot:
+            lines.append(_NOT_SEEN)
         lines.append(f"{start}: «ОТВЕТ: » и {form.instruction(question)}.")
         return self._privacy.clean("\n".join(lines))
 
@@ -98,6 +103,11 @@ class GooglePrompt:
             chosen.append(passage)
             left -= len(passage)
         return " […] ".join(chosen)
+
+
+def is_not_seen(reply: str) -> bool:
+    """Google не разглядел условие. Если он после этого всё же назвал ответ, это догадка."""
+    return verdict(reply).upper().startswith("НЕ ВИДНО") or bool(_NOT_SEEN_RE.search(reply))
 
 
 def verdict(reply: str) -> str:

@@ -494,6 +494,58 @@ _ANALYZE_JS = r"""
     }
     return null;
   };
+  // Карточки уже лежат на местах (все или часть): места узнаём по ним, иначе вопрос не виден или в нём не все карточки
+  const cursorOf = e => e ? getComputedStyle(e).cursor : '';
+  const isTile = e => (e.getAttribute('draggable') === 'true' || /(^|[\s_-])draggable([\s_-]|$)/i.test(cls(e))
+    || /grab|move/.test(cursorOf(e)) && !/grab|move/.test(cursorOf(e.parentElement))) && visible(e);
+  const FILLED_CLS = /fill|full|empty|occupied|active|over|busy|^has-|^is-/i;
+  const kindOf = e => { const c = [...e.classList].filter(x => !FILLED_CLS.test(x)).sort().join('.'), r = e.getBoundingClientRect();
+    return e.tagName + '|' + (c || Math.round(r.width / 8) + 'x' + Math.round(r.height / 8)); };
+  const filledPlaces = () => {
+    let tiles = [...document.body.querySelectorAll('*')].filter(e => isTile(e) && !e.closest(SITE_UI) && !e.closest('[data-qa-g]')
+      && textOf(e) && textOf(e).length <= 200 && !e.querySelector('a[href],input,select,textarea'));
+    tiles = tiles.filter(e => !tiles.some(o => o !== e && o.contains(e)));
+    if (tiles.length < 2) return null;
+    const holds = (z, t) => z !== t && z.contains(t), free = e => visible(e) && !tiles.some(t => t.contains(e));
+    // место — либо с говорящим именем класса, либо рамка, в которой лежит ровно одна карточка
+    const named = [...document.querySelectorAll(ZONE_SEL)].filter(free), inner = named.filter(z => !named.some(o => o !== z && z.contains(o)));
+    const holders = tiles.map(t => t.parentElement).filter(p => p !== document.body && textOf(p) === tiles.filter(t => holds(p, t)).map(textOf).join(' '));
+    for (const [found, isNamed] of [[inner, true], [holders, false]]) {
+      const first = found.find(z => tiles.some(t => holds(z, t)) && (isNamed || tiles.filter(t => holds(z, t)).length === 1));
+      if (!first) continue;
+      const same = [...document.querySelectorAll(first.tagName)].filter(e => free(e) && kindOf(e) === kindOf(first)
+        && (isNamed || textOf(e) === tiles.filter(t => holds(e, t)).map(textOf).join(' ')));
+      let root = first.parentElement;
+      while (root && root !== document.body && same.filter(z => root.contains(z)).length < 2) root = root.parentElement;
+      let zones = root ? same.filter(z => root.contains(z)) : [];
+      if (zones.length < 2) continue;
+      const loose = a => tiles.filter(t => a.contains(t) && !zones.some(z => z.contains(t)));
+      let area = root;
+      for (let a = root, i = 0; a && i < 6; a = a.parentElement, i++) {
+        const more = same.filter(z => a.contains(z));
+        // все места заняты, а выше начинаются другие, пустые: это уже соседнее задание
+        if (more.length > zones.length && zones.every(z => textOf(z)) || a !== root && a.querySelector('[data-qa-g]')) break;
+        zones = more; area = a;
+        if (loose(a).length || a === document.body) break;
+      }
+      let near = '';
+      for (let a = area, i = 0; a && i < 6 && near.length < 1500; a = a.parentElement, i++) near = textOf(a);
+      if (!isNamed && (!MATCH_TASK_RE.test(near) || ORDER_TASK_RE.test(near))) continue;
+      const labels = rowCodes(loose(area), zones);
+      const items = tiles.filter(t => zones.some(z => holds(z, t)) || loose(area).includes(t) && !(labels || []).includes(t));
+      const rest = loose(area).filter(t => !(labels || []).includes(t));
+      if (items.length < 2 || !zones.some(z => tiles.some(t => holds(z, t)))) continue;
+      return {items, zones, labels, box: rest.length ? rest[0].parentElement : zones[0], hasPool: rest.length > 0};
+    }
+    return null;
+  };
+  for (let i = 0; i < 5; i++) {
+    const g = filledPlaces();
+    if (!g) break;
+    for (const d of dlists) if ([...g.zones, ...g.items].some(e => d.box.contains(e) || e.contains(d.box))) { d.skip = true; taken.delete(d.box); }
+    addGroup({kind: 'match_drag', box: g.box, items: g.items, zones: g.zones, hasPool: g.hasPool,
+      zlabels: g.labels ? g.labels.map(textOf) : null, els: [...g.items, ...g.zones]});
+  }
   for (const d of dlists) {
     if (d.skip) continue;
     let zones = [];
@@ -826,7 +878,8 @@ _ANALYZE_JS = r"""
         const up = arrow(k, UP_RE), down = arrow(k, DOWN_RE);
         const t = textExcept(k, [up, down, numbered ? posEl[i] : null].filter(Boolean))
           .replace(/^[✥☰≡⋮⠿↕⇅\s]+|[✥☰≡⋮⠿↕⇅\s]+$/g, '') || textOf(k);   // значок-ручка — не текст
-        return {id: tag(k), text: t, up: up ? tag(up) : '', down: down ? tag(down) : ''};
+        return {id: tag(k), text: t, up: up ? tag(up) : '', down: down ? tag(down) : '',
+                at: g.kind === 'match_drag' ? g.zones.findIndex(z => z.contains(k)) : -1};
       });
       if (g.kind === 'match_drag') {
         q.zones = g.zones.map((z, i) => {
@@ -835,6 +888,7 @@ _ANALYZE_JS = r"""
           if (!t) t = rowLabel(z, g.zones, [z]);
           return {id: tag(z), text: t};
         });
+        q.pool = g.hasPool === false ? '' : q.container;
         q.zroot = tag(lca([g.box, ...g.zones]));
         // «A ⇔ ▢», карточки «E», «F»: вместо букв — их расшифровка из списков на странице
         const code = t => (clean(t).match(/^([A-ZА-ЯЁ]|\d{1,2})(?![\p{L}\d])[^\p{L}\d]*$/u) || [])[1] || '';
@@ -1171,6 +1225,34 @@ _IN_ZONE_JS = r"""
   if (it && z.contains(it)) return true;
   return (z.innerText || '').replace(/\s+/g, ' ').includes(itemText);
 }
+"""
+
+# Куда вернуть карточку, когда все они лежат на местах: пустая рамка рядом с местами. Возвращает метку или null
+_EMPTY_POOL_JS = r"""
+([placeIds, newId]) => {
+  const get = id => document.querySelector('[data-qa="' + id + '"]'), places = placeIds.map(get).filter(Boolean);
+  if (!places.length) return null;
+  const size = e => e.getBoundingClientRect(), one = size(places[0]);
+  let a = places[0];
+  while (a && !places.every(p => a.contains(p))) a = a.parentElement;
+  for (let i = 0; a && i < 4; a = a.parentElement, i++) {
+    const fit = [...a.querySelectorAll('div,ul,ol,section,td,p')].filter(e => !(e.innerText || '').trim() && !e.querySelector('img,svg,input,button')
+      && !places.some(p => p.contains(e) || e.contains(p)) && size(e).width >= one.width * 0.8 && size(e).height >= 12);
+    // родная рамка карточек обычно названа по-своему, а отступы — просто пустые блоки без класса
+    fit.sort((x, y) => !!y.className - !!x.className || (x.contains(y) ? 1 : y.contains(x) ? -1 : 0));
+    if (fit.length) { fit[0].setAttribute('data-qa', newId); return newId; }
+  }
+  return null;
+}
+"""
+
+_DESCRIBE_JS = r"""
+(ids) => ids.map(id => {
+  const parts = [];
+  for (let e = document.querySelector('[data-qa="' + id + '"]'), i = 0; e && i < 3; e = e.parentElement, i++)
+    parts.push('<' + e.tagName.toLowerCase() + [...e.attributes].filter(a => !a.name.startsWith('data-qa')).map(a => ' ' + a.name + '="' + a.value.slice(0, 80) + '"').join('') + '>');
+  return parts.join(' в ');
+})
 """
 
 _HTML5_DRAG_JS = r"""

@@ -47,6 +47,10 @@ class AnswerBook:
         number = "" if snapshot.questions else snapshot.counter
         return number if number and self._site_numbers and number not in self._site_numbers else ""
 
+    def is_foreign(self, question: Question) -> bool:
+        """Сайт считает вопрос отвеченным, а программа на вопрос с таким номером не отвечала."""
+        return bool(question.site_number) and question.site_number not in self._site_numbers and question.key not in self.answers
+
     # --- удачи и неудачи ---
     def add_answer(self, question: Question, values: list[str], was_searched: bool) -> AnswerRecord:
         """Возвращает запись для отчёта: в неё потом дописывают, что было после ответа."""

@@ -10,7 +10,7 @@ from .exact_answer import ExactAnswer
 from .forms import AnswerForm
 from .forms_list import form_for
 from .google_chat import GoogleChat
-from .google_prompt import GooglePrompt, verdict
+from .google_prompt import GooglePrompt, is_not_seen, verdict
 from .question_camera import NoPicture, QuestionCamera, Shot
 from .whole_question import WholeQuestion
 
@@ -57,7 +57,8 @@ class GoogleAdviser:
             return advice
 
         async def late() -> list[str]:
-            values = form.values(question, verdict(await self._chat.late_answer()))
+            answer = await self._chat.late_answer()
+            values = None if shot and is_not_seen(answer) else form.values(question, verdict(answer))
             if not values:
                 return []
             self._answers[memory_key] = self._exact.check(question, values)
@@ -66,15 +67,28 @@ class GoogleAdviser:
 
     async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
         whole = await self._whole.read(question)
-        for is_retry in (False, True):
-            prompt = self._prompt.build(whole, form, shot, is_retry)
+        is_unseen = is_misshapen = False
+        for _ in range(2):
+            if is_unseen:   # прошлый снимок мог застать картинку, пока она появлялась: делаем новый
+                try:
+                    shot = await self._camera.shoot(question)
+                except NoPicture as error:
+                    return Advice(trouble=str(error))
+            prompt = self._prompt.build(whole, form, shot, is_misshapen)
             if not prompt:
                 return Advice(trouble="В вопросе не нашлось текста.")
             state = await self._chat.ask(browser, prompt, shot.jpeg if shot else None)
             if state.trouble:
                 return Advice(trouble=f"Google не ответил: {state.trouble}.")
+            is_unseen = shot is not None and is_not_seen(state.answer)
+            if is_unseen:
+                logging.info("🌐 Google не разглядел условие на снимке.")
+                continue
             values = form.values(question, verdict(state.answer))
             if values:
                 return Advice(self._exact.check(question, values))
             logging.info("🌐 Ответ не по форме или такого варианта нет.")
+            is_misshapen = True
+        if is_unseen:
+            return Advice(trouble="Google не видит условие на снимке вопроса.")
         return Advice(trouble="Google дважды ответил не по форме.")
