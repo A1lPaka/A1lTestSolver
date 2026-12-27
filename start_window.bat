@@ -29,7 +29,7 @@ if errorlevel 1 goto failed
 
 :install
 echo Ставлю библиотеки. Нужен интернет, это займёт несколько минут. Не закрывайте окно.
-"venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt
+"venv\Scripts\python.exe" -m pip install --disable-pip-version-check --no-deps -r requirements.txt
 if errorlevel 1 goto failed
 copy /y requirements.txt venv\installed.txt >nul
 
