@@ -5,6 +5,7 @@ import hashlib
 import io
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -175,6 +176,8 @@ _ABOUT_PICTURE_RE = re.compile(
     r"|\b(?:рисунок|картинк\w+|схема|график)\s+(?:ниже|выше)", re.I)
 _TIMEOUT = 6000          # мс
 _SHOT_TIMEOUT = 3000     # дольше обычный снимок не ждём: есть запасной
+_SETTLE_PAUSE = 0.3      # сек между двумя снимками, которые сравниваем
+_SETTLE_WAIT = 2.0       # сек: дольше не ждём, на странице может быть и вечная анимация
 _MAX_COVERED = 0.03      # какую долю картинки может закрывать прилипшая шапка
 _MAX_HEIGHT = 3000       # выше — это уже не картинка, а кусок страницы
 _ROW_WIDTH, _GAP, _LABEL = 1400, 20, 36
@@ -236,12 +239,30 @@ class QuestionCamera:
             raise NoPicture("Картинка в вопросе не загрузилась.")
         if self._privacy.is_private(found["texts"], question.option_texts):
             raise NoPicture("В снимок вопроса попали бы личные данные, поэтому он не отправлен.")
-        pictures = await self._take_together(question.frame, count)
+        pictures = await self._take_settled(question.frame, count, found["question"])
         if not pictures:
             await self._hide_floating(question.frame, first)
             pictures = [await self._take(question.frame, number) for number in range(count)]
         jpeg = await asyncio.to_thread(PictureSheet().draw, pictures[:found["question"]], pictures[found["question"]:])
         return Shot(jpeg, bool(found["options"]), hashlib.sha1(found["source"].encode()).hexdigest())
+
+    async def _take_settled(self, frame: Any, count: int, drawn: int) -> list[bytes]:
+        """Вопрос только что открылся, и картинка может ещё проявляться или быть закрыта серой заглушкой. Снимаем,
+        пока два снимка подряд не совпадут, а картинки вопроса не перестанут быть одноцветными. drawn — сколько их."""
+        pictures = await self._take_together(frame, count)
+        deadline = time.perf_counter() + _SETTLE_WAIT
+        while pictures and time.perf_counter() < deadline:
+            await asyncio.sleep(_SETTLE_PAUSE)
+            again = await self._take_together(frame, count)
+            is_same, pictures = again == pictures, again or pictures
+            if is_same and not any([await asyncio.to_thread(self._is_blank, png) for png in pictures[:drawn]]):
+                break
+        return pictures
+
+    @staticmethod
+    def _is_blank(png: bytes) -> bool:
+        low, high = Image.open(io.BytesIO(png)).convert("L").getextrema()
+        return high - low < 16
 
     async def _take_together(self, frame: Any, count: int) -> list[bytes]:
         """Снимается экран целиком, а части вырезаются уже здесь: страница не мерцает. Всё не поместилось — прокрутка

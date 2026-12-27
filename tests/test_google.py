@@ -579,6 +579,54 @@ def test_result_page_is_not_touched(tmp_path: Path) -> None:
     assert done.error is None and done.answers == [["Две"], ["Четыре"]] and len(done.prompts) == 2
 
 
+LATE_SITE = """<!DOCTYPE html><meta charset="utf-8"><main><button onclick="this.remove(); draw()">Начать</button><p id="head"></p><p id="old"></p><div id="quiz"></div></main><script>
+let n = 0, left = [];
+const old = text => { document.getElementById('old').innerText = text; };
+function draw() {
+  n++;
+  document.getElementById('head').innerText = n > 4 ? '' : 'Вопрос ' + n + ' из 4';
+  document.getElementById('quiz').innerHTML = n > 4 ? '<h2>Спасибо!</h2>' : '<div>' + QUESTION + ['Два', 'Три', 'Пять'].map(name =>
+    '<label><input type="radio" name="v' + n + '" onchange="old(\\'Отвеченный ранее вопрос. Вы можете изменить ваш ответ.\\')">' + name + '</label>').join('') + '</div><button onclick="next()">Далее</button>';
+}
+function next() { if (!document.querySelector(':checked')) document.title += ' пропущен ' + n; draw(); setTimeout(() => old(''), 900); }
+</script>"""
+
+
+def test_stale_answered_note_does_not_skip_question(tmp_path: Path) -> None:
+    """Надпись «Отвеченный ранее вопрос» исчезает позже, чем сменился вопрос: следующий всё равно не пропускаем."""
+    page = tmp_path / "late.html"
+    page.write_text(LATE_SITE.replace("QUESTION", "'<p>Сколько хвостов у зверя по имени Номер-' + n + '?</p>'"), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 1", "ОТВЕТ: 2", "ОТВЕТ: 3", "ОТВЕТ: 1")))
+    assert done.answers == [["Два"], ["Три"], ["Пять"], ["Два"]] and not any(isinstance(event, HumanNeeded) for event in done.events)
+
+
+def test_question_answered_before_is_left_alone(tmp_path: Path) -> None:
+    """Надпись не исчезает — на вопрос ответили ещё до программы, его не трогаем и на нём не застреваем."""
+    page = tmp_path / "before.html"
+    page.write_text(LATE_SITE.replace("QUESTION", "'<p>Сколько хвостов у зверя по имени Номер-' + n + '?</p>'")
+                    .replace("setTimeout(() => old(''), 900)", "if (n !== 2) old('')"), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 1", "ОТВЕТ: 3", "ОТВЕТ: 1")))
+    assert done.answers == [["Два"], ["Пять"], ["Два"]] and not any(isinstance(event, HumanNeeded) for event in done.events)
+
+
+@pytest.mark.parametrize("second", ["ОТВЕТ: 2", "Текст вопроса скрыт серым прямоугольником, чаще всего верно третье.\nОТВЕТ: 3"])
+def test_unseen_picture_is_shot_again_and_never_guessed(tmp_path: Path, second: str) -> None:
+    """Картинка сначала закрыта серой заглушкой. Google не увидел условие — новый снимок, а догадку не ставим."""
+    svg = "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22120%22><rect x=%2240%22 y=%2230%22 width=%22200%22 height=%2250%22 fill=%22blue%22/></svg>"
+    question = f"""'<p>Что изображено на рисунке ' + n + '?</p><div style="position:relative;width:300px;height:120px"><img width="300" height="120" src="{svg}"><i style="position:absolute;inset:0;background:#ccc"></i></div>'"""
+    page = tmp_path / "cover.html"
+    page.write_text(LATE_SITE.replace("QUESTION", question).replace("  n++;", "  n++; setTimeout(() => document.querySelector('i')?.remove(), 800);"), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "Не вижу.\nОТВЕТ: НЕ ВИДНО", second), stop_at_human=second != "ОТВЕТ: 2") if second != "ОТВЕТ: 2"
+                       else solve(page, FakeGoogle({}, "ОТВЕТ: НЕ ВИДНО", second, "ОТВЕТ: 1", "ОТВЕТ: 1", "ОТВЕТ: 1")))
+    first = Image.open(io.BytesIO(done.shots[0])).convert("RGB")
+    assert any(blue > 200 and red < 90 for _, (red, green, blue) in first.getcolors(1 << 20))   # заглушку переждали
+    assert "НЕ ВИДНО" in done.prompts[0]
+    if second == "ОТВЕТ: 2":
+        assert done.answers == [["Три"], ["Два"], ["Два"], ["Два"]]
+    else:
+        assert done.answers == [] and "не видит условие" in [event.text for event in done.events if isinstance(event, HumanNeeded)][0]
+
+
 def test_everything_on_picture() -> None:
     google = FakeGoogle({f"рисунке {n}": [letter] for n, letter in enumerate("БГАВ", 1)})
     done = asyncio.run(solve("10d_vsyo_na_kartinke", google))

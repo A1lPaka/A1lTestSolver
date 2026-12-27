@@ -94,7 +94,7 @@ class GoogleSolver(TestSolver):
     # --- один вопрос ---
     async def _solve(self, question: Question, snapshot: PageSnapshot) -> None:
         self._tell(QuestionShown(question.site_number or str(len(self._book.answers) + 1), question.text))
-        logging.info("❓ [%s] %s", question.type.value, short(question.text, 200))
+        logging.info("❓ %s[%s] %s", f"№{question.site_number} " if question.site_number else "", question.type.value, short(question.text, 200))
         await self._reader.watch(question)
         await self._look_inside_lists(question)
         advice = await self._adviser.advise(self._tab.browser, question)
