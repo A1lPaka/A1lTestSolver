@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 from playwright.async_api import Page, async_playwright
 
+from drag_page import KEY, LEFT, RIGHT, drag_page
 from page_player import PagePlayer
 from solver.events import AnswerGiven, Event, HelpNeeded, HumanDone, HumanNeeded, HumanPlace
 from solver.google import GoogleSolver
@@ -625,6 +626,32 @@ def test_unseen_picture_is_shot_again_and_never_guessed(tmp_path: Path, second: 
         assert done.answers == [["Три"], ["Два"], ["Два"], ["Два"]]
     else:
         assert done.answers == [] and "не видит условие" in [event.text for event in done.events if isinstance(event, HumanNeeded)][0]
+
+
+@pytest.mark.parametrize("site", [
+    {"engine": "mouse", "init": "wrong", "busy": "refuse"},     # всё лежит неверно, на занятое место не пускает
+    {"engine": "html5", "init": "right", "busy": "refuse"},     # уже всё верно: трогать нечего
+    {"engine": "pointer", "init": "part", "letters": False},
+    {"engine": "kit", "init": "empty"},                         # место выбирает по карточке и с задержкой
+    {"engine": "hold", "init": "wrong", "busy": "swap"},        # карточку нужно подержать; занятые меняются местами
+    {"engine": "pointer", "gap": 900, "slow": 700},             # места не видны вместе с карточками, сайт отвечает не сразу
+])
+def test_cards_on_different_sites(tmp_path: Path, site: dict[str, Any]) -> None:
+    google = FakeGoogle({"ног у кота": ["Четыре"]})
+    usual = google._reply
+
+    def reply(prompt: str) -> str:
+        if "Карточки:" not in prompt:
+            return usual(prompt)
+        letters = {text: letter for letter, text in re.findall(r"^([A-Z])\) (.*)$", prompt, re.M)}
+        places = {text: number for number, text in re.findall(r"^(\d)\) (.*)$", prompt, re.M)}
+        return "ОТВЕТ: " + ", ".join(f"{letters[RIGHT[card]]} → {places[LEFT[place]]}" for place, card in enumerate(KEY))
+    google._reply = reply
+    page = tmp_path / "cards.html"
+    page.write_text(drag_page(**site), encoding="utf-8")
+    done = asyncio.run(solve(page, google))
+    assert "итог " + ",".join(map(str, KEY)) in done.actions and len(done.prompts) == 2
+    assert not any(isinstance(event, HumanNeeded) for event in done.events)
 
 
 def test_everything_on_picture() -> None:

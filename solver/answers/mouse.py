@@ -1,10 +1,28 @@
 """Мышь: клик и перетаскивание на странице теста."""
 import asyncio
 from collections.abc import Awaitable, Callable
+from enum import Enum, auto
 from typing import Any
 
 from ..page import TestPage
 from ..page_js import _HTML5_DRAG_JS
+
+_HOLD = 0.25   # сек: столько держим карточку, прежде чем тащить
+_TO_CENTER_JS = "e => e.scrollIntoView({block: 'center', behavior: 'instant'})"
+_IS_ON_SCREEN_JS = """e => {
+  const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+  const top = e.getRootNode().elementFromPoint(x, y);   // поверх может лежать прилипшая шапка
+  return !!top && (e.contains(top) || top.contains(e));
+}"""
+
+
+class DragWay(Enum):
+    """Способ перетащить карточку."""
+    PLAYWRIGHT = auto()
+    HAND = auto()
+    EVENTS = auto()
+    CLICKS = auto()
 
 
 def element(frame: Any, element_id: str) -> Any:
@@ -54,39 +72,75 @@ class Mouse:
 
     async def drag(self, frame: Any, source_id: str, target_id: str, is_upward: bool,
                    is_done: Callable[[], Awaitable[bool]]) -> bool:
-        """Перетаскивает тремя способами по очереди, пока is_done не подтвердит результат."""
-        async def with_playwright() -> None:
-            await element(frame, source_id).drag_to(element(frame, target_id), timeout=3000)
-
-        async def by_hand() -> None:
-            await self._drag_by_steps(element(frame, source_id), element(frame, target_id), is_upward)
-
-        async def with_events() -> None:
-            await frame.evaluate(_HTML5_DRAG_JS, [source_id, target_id, is_upward])
-
-        for attempt in (with_playwright, by_hand, with_events):
-            try:
-                await attempt()
+        """Перетаскивает разными способами по очереди, пока is_done не подтвердит результат."""
+        for way in (DragWay.PLAYWRIGHT, DragWay.HAND, DragWay.EVENTS):
+            if await self.drag_by(way, frame, source_id, target_id, 0.25 if is_upward else 0.75):
                 await asyncio.sleep(0.4)
                 if await is_done():
                     return True
-            except Exception:
-                pass
         return False
 
-    async def _drag_by_steps(self, source: Any, target: Any, is_upward: bool) -> None:
-        """Медленно, как рукой: SortableJS и похожие не замечают мгновенного перетаскивания."""
-        await source.scroll_into_view_if_needed(timeout=2000)
-        start, end = await source.bounding_box(), await target.bounding_box()
-        if not start or not end:
-            raise RuntimeError("элемента нет на экране")
+    async def drag_by(self, way: DragWay, frame: Any, source_id: str, target_id: str, height: float = 0.5) -> bool:
+        """Один бросок одним способом. height — в какую часть цели: 0 — верхний край, 1 — нижний. False — не вышло и начать."""
+        source, target = element(frame, source_id), element(frame, target_id)
+        try:
+            if way is DragWay.PLAYWRIGHT:
+                await source.drag_to(target, timeout=3000)
+            elif way is DragWay.HAND:
+                await self._drag_by_hand(source, target, height)
+            elif way is DragWay.EVENTS:
+                await frame.evaluate(_HTML5_DRAG_JS, [source_id, target_id, height < 0.5])
+            else:   # на некоторых сайтах карточку выбирают щелчком, а вторым щелчком указывают место
+                await source.click(timeout=1500)
+                await target.click(timeout=1500)
+        except Exception:
+            return False
+        finally:
+            await self._release()
+        return True
+
+    async def _release(self) -> None:
+        """Бросок мог сорваться на полпути: не оставляем кнопку мыши нажатой."""
+        try:
+            await self._tab.page.mouse.up()
+        except Exception:
+            pass
+
+    async def _drag_by_hand(self, source: Any, target: Any, height: float) -> None:
+        """Медленно, как рукой: многие сайты не замечают мгновенного перетаскивания, а некоторые ждут, пока карточку подержат."""
+        await self._show_both(source, target)
+        start = await self._box(source)
         mouse = self._tab.page.mouse
-        start_x, start_y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
-        end_x, end_y = end["x"] + end["width"] / 2, end["y"] + end["height"] * (0.25 if is_upward else 0.75)
-        await mouse.move(start_x, start_y)
+        x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+        await mouse.move(x, y)
         await mouse.down()
-        await mouse.move(start_x + 4, start_y + 4, steps=3)
-        await mouse.move(end_x, end_y, steps=15)
+        await asyncio.sleep(_HOLD)
+        await mouse.move(x + 4, y + 4, steps=3)
+        await mouse.move(x + 12, y + 8, steps=3)
+        if not await target.evaluate(_IS_ON_SCREEN_JS, timeout=2000):   # место далеко: прокручиваем, не отпуская карточку
+            await target.evaluate(_TO_CENTER_JS, timeout=2000)
+            await asyncio.sleep(0.2)
+        end = await self._box(target)
+        x, y = end["x"] + end["width"] / 2, end["y"] + end["height"] * height
+        await mouse.move(x, y, steps=15)
         await asyncio.sleep(0.2)
-        await mouse.move(end_x, end_y + 1)
+        await mouse.move(x, y + 1)
+        await asyncio.sleep(0.05)
         await mouse.up()
+
+    @staticmethod
+    async def _show_both(source: Any, target: Any) -> None:
+        """Карточку и место — на экран вместе, если они туда помещаются."""
+        await source.scroll_into_view_if_needed(timeout=2000)
+        if not await target.evaluate(_IS_ON_SCREEN_JS, timeout=2000):
+            await target.scroll_into_view_if_needed(timeout=2000)
+            if not await source.evaluate(_IS_ON_SCREEN_JS, timeout=2000):
+                await source.evaluate(_TO_CENTER_JS, timeout=2000)
+        await asyncio.sleep(0.05)
+
+    @staticmethod
+    async def _box(item: Any) -> dict[str, float]:
+        box = await item.bounding_box(timeout=2000)
+        if not box:
+            raise RuntimeError("элемента нет на экране")
+        return box

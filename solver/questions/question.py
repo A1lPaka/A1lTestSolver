@@ -117,8 +117,11 @@ class Card(_PagePart):
     text: str
     id: str = ""
     code: str = ""            # на самой карточке только буква или номер, а text — их расшифровка
+    place: int = -1           # номер места, где карточка лежит сейчас; -1 — ещё нигде
     up: str = ""              # кнопки «вверх» и «вниз», если есть
     down: str = ""
+
+    _PAGE_NAMES = {"place": "at"}
 
 
 @dataclass
@@ -184,6 +187,7 @@ class Question:
     legend: dict[str, str] = field(default_factory=dict)   # в списке одни номера: номер → что он значит
     cards: list[Card] = field(default_factory=list)
     cards_box_id: str = ""
+    pool_id: str = ""         # где лежат неразложенные карточки; пусто — все уже на местах
     places: list[Place] = field(default_factory=list)
     places_box_id: str = ""
     has_gaps: bool = False    # карточки тащат в пропуски внутри текста
@@ -207,6 +211,7 @@ class Question:
             fields=[InputField.from_page(item) for item in data.get("fields") or []],
             rows=[Row.from_page(item) for item in data.get("rows") or []], legend=data.get("legend") or {},
             cards=[Card.from_page(item) for item in data.get("items") or []], cards_box_id=data.get("container") or "",
+            pool_id=data.get("pool") or "",
             places=[Place.from_page(item) for item in data.get("zones") or []], places_box_id=data.get("zroot") or "",
             has_gaps=bool(data.get("gaps")),
             pairs=PairColumns(data.get("left") or [], data.get("right") or [], data.get("box") or "", data.get("tag") or ""),
