@@ -243,8 +243,13 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Win98Window` | окно без системной рамки, основа экранов | `window.py` |
 | `HeightAnimation` | анимация: новое окно вырастает из прежнего, по крестику окно сплющивается | `height_animation.py` |
 | `StartWindow` | начальное окно «Запустить браузер», сообщает о нажатии | `start_window.py` |
-| `SettingsWindow` | окно настроек: тест, конспекты, Google или модель, образ, «Старт» | `settings_window.py` |
+| `SettingsWindow` | окно настроек: тест, конспекты, Google или модель, образ, аватар, «Старт» | `settings_window.py` |
 | `RunWindow` | ход теста: этап, номер вопроса, последний ответ или просьба о помощи, «Стоп» | `run_window.py` |
+| `AvatarWindow` | то же с аватаром, если стоит галочка «Аватар»: ответ в облачке, под ним аватар | `avatar_window.py` |
+| `AvatarView` | аватар в окошке: выезжает, просыпается, потом покой по кругу | `avatar/avatar_view.py` |
+| `AvatarFolder`, `Avatar`, `AvatarSettings`, `Step` | аватары из папки `avatars`: кадры, ленты и настройки каждого | `avatar/avatar_files.py` |
+| `EditorWindow` | отдельная программа с настройками аватара: кого показывать, ленты кадров, размер, фон | `avatar_editor/editor_window.py` |
+| `FilmStrip` | лента кадров в ней: выбрать, перетащить | `avatar_editor/film_strip.py` |
 | `ReportWindow` | длинный текст после теста: список ответов или ошибка | `report_window.py` |
 | `TabRow`, `SolverChoice`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |
@@ -262,7 +267,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Background` | мелкие дела вне потока окна: сохранить настройки, открыть Chrome | `background.py` |
 | `Watcher` | в своём потоке смотрит, что изменилось, и сообщает окну | `watcher.py` |
 | `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно; вывести вкладку вперёд | `browser_tabs.py` |
-| `ChoiceFile`, `SavedChoice` | кто отвечает, модель и образ, которые помнятся между запусками | `saved_choice.py` |
+| `ChoiceFile`, `SavedChoice` | кто отвечает, модель, образ и аватар, которые помнятся между запусками | `saved_choice.py` |
 | `start_window_log()` | ошибки окна в `logs/window.log` | `window_log.py` |
 
 В `solver/` для окна добавлены `ChromeLauncher` (`sources/chrome_launcher.py`) и `installed_models()` (`model/installed_models.py`).

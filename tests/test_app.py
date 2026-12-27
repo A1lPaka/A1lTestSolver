@@ -22,10 +22,11 @@ from solver.events import (
 from solver.model.installed_models import installed_models
 from solver.sources import Chrome, ChromeLauncher
 from qt_wait import wait_for
+from ui.avatar_window import AvatarWindow
 from ui.choices import Persona, PersonaMode, SolverChoice, TabRow
 from ui.settings_window import SettingsWindow
 from ui.theme import Win98Theme
-from ui.widgets import CheckList, ListBox, Win98Button
+from ui.widgets import CheckBox, CheckList, ListBox, Win98Button
 
 LEFT = Qt.MouseButton.LeftButton
 PIXEL = 2
@@ -179,7 +180,7 @@ def test_window_stays_without_focus(program, elsewhere):
 def test_choice_file(tmp_path):
     file = ChoiceFile(tmp_path / "choice.json", MODEL)
     assert file.load() == SavedChoice(MODEL)
-    choice = SavedChoice("другая:4b", Persona(PersonaMode.ON, "кот"), SolverChoice.GOOGLE)
+    choice = SavedChoice("другая:4b", Persona(PersonaMode.ON, "кот"), SolverChoice.GOOGLE, has_avatar=True)
     file.save(choice)
     assert file.load() == choice
 
@@ -330,6 +331,32 @@ def test_start_shows_progress(running):
     assert screens.progress._question._text == "Вопрос 7" and screens.progress._answer.text == "Рим"
     running.show_tabs(None)    # Chrome закрыли посреди теста: об этом сообщит сам агент
     assert screens.progress.isVisible() and not running._start.isVisible()
+
+
+def test_avatar_replaces_answers(program):
+    """Галочка стоит: вместо окна с ответами аватар, он просыпается и переходит в покой. «Стоп» и просьба на месте."""
+    program._settings.set_models([MODEL])
+    program.show_tabs(TABS)
+    click_row(lists(program._settings)[0], 0)
+    QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+    assert wait_for(lambda: program._choice_file.load().has_avatar)
+    QTest.mouseClick(start_button(program._settings), LEFT)
+    window = program._screens.progress
+    avatar = window._avatar
+    assert isinstance(window, AvatarWindow) and window.isVisible() and avatar.isVisible()
+    assert not avatar.is_awake
+    assert wait_for(lambda: avatar.is_awake, seconds=8)
+    for event in (StageStarted(Stage.SOLVING), QuestionShown("7", "Столица?"), AnswerGiven("Столица?", ["Рим"])):
+        FakeRun.last.happened.emit(event)
+    assert window._answer.text == "Рим" and not window._stage.isVisible()
+    FakeRun.last.happened.emit(HumanNeeded("Пройдите проверку", HumanPlace.GOOGLE, "g"))
+    assert window._answer.text == "Пройдите проверку"
+    FakeRun.last.happened.emit(HumanDone())
+    assert window._answer.text == "Рим"
+    QTest.mouseClick(start_button(window), LEFT)
+    assert FakeRun.last.is_stopped
+    window.close()
+    assert not avatar.isVisible() and not avatar._timer.isActive()
 
 
 def test_done_goes_to_tray_and_notice_opens_answers(running):

@@ -16,6 +16,8 @@
 - `design/` — прикидки окон.
 - `app/` — программа целиком: `python -m app`. Связывает окно с агентом.
 - `solver/` — сам агент.
+- `avatars/` — аватары. Как добавить своего: `avatars/README.md`.
+- `avatar_editor/` — отдельная программа с настройками аватара: `start_avatar_editor.bat`.
 - `ui/` — окно в стиле Windows 98. Витрина всех деталей: `python -m ui.showcase`.
 
 Деление начато с версии agent.py от 2026-12-22, SHA-256 `ddd61938efa119a08f3e88e56a115e82b4f29c3cf8b0fc36b57862da738892a5`.

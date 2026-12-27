@@ -53,6 +53,8 @@ class Win98Sizes:
     check_row_height: int = 13       # строка списка с галочками
     text_field_height: int = 15
     label_gap: int = 1               # от надписи до её списка
+    avatar_height: int = 174         # окошко с аватаром вместе с рамкой
+    bubble_tail_x: int = 22          # от левого края до хвостика облачка
     progress_height: int = 13
     progress_block: int = 5          # ширина одного кубика полосы хода
     progress_gap: int = 1

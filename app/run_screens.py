@@ -4,6 +4,8 @@ from PySide6.QtCore import QObject, Signal
 from solver.events import (
     AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, StageStarted,
 )
+from ui.avatar import Avatar
+from ui.avatar_window import AvatarWindow
 from ui.report_window import ReportWindow
 from ui.run_window import RunWindow
 from ui.theme import Win98Theme
@@ -14,11 +16,16 @@ REMINDER = "Проверьте и сами нажмите «Сдать тест�
 
 class RunScreens(QObject):
     """Переводит события агента в то, что видит человек, и решает, какое из этих окон сейчас нужно."""
+    stop_clicked = Signal()
     left = Signal()    # отчёт посмотрели, можно вернуться к настройкам
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__()
-        self.progress = RunWindow(theme)
+        self._plain = RunWindow(theme)
+        self._with_avatar = AvatarWindow(theme)
+        for window in (self._plain, self._with_avatar):
+            window.stop_clicked.connect(self.stop_clicked)
+        self.progress: RunWindow = self._plain    # какое из двух показываем, решает галочка «Аватар»
         self.answers = ReportWindow(theme, REMINDER)
         self.error = ReportWindow(theme, "Тест прерван ошибкой")
         for report in (self.answers, self.error):
@@ -31,8 +38,12 @@ class RunScreens(QObject):
         """Окно, которое сейчас нужно. None — теста нет, и показывать здесь нечего."""
         return self._current
 
-    def begin(self) -> None:
+    def begin(self, avatar: Avatar | None) -> None:
+        """None — без аватара, обычное окно хода."""
         self._forget()
+        self.progress = self._with_avatar if avatar else self._plain
+        if avatar:
+            self._with_avatar.show_avatar(avatar)
         self.progress.show_start()
         self._current = self.progress
 

@@ -5,7 +5,7 @@ from ui.area import Area
 from ui.choices import Persona, PersonaMode, SolverChoice, StartChoice, TabRow
 from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
-from ui.widgets import CheckList, Label, ListBox, TextField, Win98Button
+from ui.widgets import CheckBox, CheckList, Label, ListBox, TextField, Win98Button
 from ui.widgets.list_box import NOTHING_SELECTED
 from ui.window import Win98Window
 
@@ -17,10 +17,10 @@ MODES = list(PersonaMode)
 class SettingsWindow(Win98Window):
     """Показывает списки, которые ему дали, и помнит выбор. Откуда вкладки и модели, не знает."""
     start_clicked = Signal(StartChoice)
-    remembered_changed = Signal()    # сменили решателя, модель или образ: их программа запоминает до следующего раза
+    remembered_changed = Signal()    # сменили решателя, модель, образ или аватара: их программа запоминает до следующего раза
 
     def __init__(self, theme: Win98Theme, model: str, persona: Persona,
-                 solver: SolverChoice = SolverChoice.MODEL) -> None:
+                 solver: SolverChoice = SolverChoice.MODEL, has_avatar: bool = False) -> None:
         super().__init__(theme, "A1lTestSolver")
         self._tabs: list[TabRow] = []
         self._test_id = ""
@@ -33,6 +33,8 @@ class SettingsWindow(Win98Window):
         self._create_persona(persona)
         self._start = Win98Button(self, "Старт")
         self._start.clicked.connect(lambda: self.start_clicked.emit(self.choice))
+        self._avatar = CheckBox(self, "Аватар", is_checked=has_avatar)
+        self._avatar.toggled.connect(self.remembered_changed)
         self._refresh_buttons()
         self.fit_to_content()
 
@@ -71,6 +73,11 @@ class SettingsWindow(Win98Window):
     @property
     def persona(self) -> Persona:
         return Persona(MODES[self._persona_list.current], self._character.text)
+
+    @property
+    def has_avatar(self) -> bool:
+        """Показывать во время теста аватара вместо окна с ответами."""
+        return self._avatar.is_checked
 
     @property
     def choice(self) -> StartChoice:
@@ -161,7 +168,7 @@ class SettingsWindow(Win98Window):
                 (self._notes_label, near), (self._notes_list, gap),
                 (self._model_label, near), (self._model_list, gap),
                 (self._persona_label, near), (self._persona_list, near), (self._character, gap),
-                (self._start, 0)]
+                (self._avatar, gap), (self._start, 0)]
 
     def content_height(self) -> int:
         return sum(part.preferred_size().height + gap for part, gap in self._rows())

@@ -32,6 +32,10 @@ class ListBox(PixelWidget):
         """Номер выбранной строки с нуля, -1 — ничего не выбрано."""
         return self._current
 
+    @property
+    def items(self) -> list[str]:
+        return list(self._items)
+
     def set_items(self, items: list[str], current: int | None = None) -> None:
         """Заменяет строки. Выбор остаётся на той же надписи, если она никуда не делась.
 

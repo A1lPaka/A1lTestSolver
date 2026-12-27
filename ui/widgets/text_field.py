@@ -30,6 +30,10 @@ class TextField(PixelWidget):
     def text(self) -> str:
         return self._edit.text()
 
+    def set_text(self, text: str) -> None:
+        """Сигнала edited не будет: он только о том, что печатает человек."""
+        self._edit.setText(text)
+
     def preferred_size(self) -> Size:
         return Size(100, self.theme.sizes.text_field_height)
 

@@ -1,0 +1,170 @@
+"""Аватары на диске: у каждого своя папка с кадрами и файлом настроек. Как их добавлять, написано в avatars/README.md."""
+import json
+import logging
+import random
+import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from PySide6.QtGui import QColor, QImage
+
+AVATARS_DIR = Path(__file__).parents[2] / "avatars"
+SETTINGS_FILE = "settings.json"
+CHOSEN_FILE = "chosen.txt"    # имя аватара, которого показывать; личный выбор, в git не попадает
+USUAL_MS = 83                 # 12 кадров в секунду, как в Pixelorama
+
+LIMITS = {"size": (0.25, 6.0), "cut": (0, 200)}    # наименьшее и наибольшее значение
+MS_LIMITS = (10, 60_000)
+
+
+@dataclass(frozen=True)
+class Step:
+    """Одно место на ленте: какой кадр и сколько миллисекунд он виден. Один кадр может стоять в нескольких местах."""
+    frame: int
+    ms: int = USUAL_MS
+    ms_to: int = 0    # больше ms — каждый раз случайно, от ms до ms_to
+
+    @property
+    def is_random(self) -> bool:
+        return self.ms_to > self.ms
+
+    def duration(self) -> int:
+        return random.randint(self.ms, self.ms_to) if self.is_random else self.ms
+
+
+Steps = tuple[Step, ...]
+
+
+@dataclass(frozen=True)
+class AvatarSettings:
+    """Как показывать аватара. Чего нет в файле, берётся отсюда."""
+    size: float = 1.5                   # сколько пикселей экрана занимает точка рисунка при масштабе Windows 100 %
+    background: str = "#707070"
+    has_dots: bool = True               # сеточка из точек, как в Windows 98
+    cut: int = 0                        # сколько точек окна спрятать снизу
+    wake: Steps = ()                    # пробуждение: один раз в начале
+    idle: Steps = ()                    # покой: по кругу
+
+
+@dataclass(frozen=True)
+class Avatar:
+    name: str
+    settings: AvatarSettings
+    frames: dict[int, QImage] = field(repr=False)    # номер из имени файла — рисунок
+
+
+class AvatarFolder:
+    """Папка avatars: что в ней есть, прочитать, сохранить настройки."""
+
+    def __init__(self, path: Path = AVATARS_DIR) -> None:
+        self._path = path
+
+    def names(self) -> list[str]:
+        """Аватаром считается папка, где лежит хотя бы один PNG."""
+        return sorted({file.parent.name for file in self._path.glob("*/*.png")})
+
+    def chosen(self) -> str:
+        """Пусто — ещё не выбирали."""
+        try:
+            return (self._path / CHOSEN_FILE).read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            return ""
+
+    def choose(self, name: str) -> None:
+        (self._path / CHOSEN_FILE).write_text(name, encoding="utf-8")
+
+    def load_chosen(self) -> Avatar | None:
+        return self.load(self.chosen())
+
+    def load(self, name: str) -> Avatar | None:
+        """Нет такого аватара — берётся первый. None — аватаров нет совсем."""
+        names = self.names()
+        if not names:
+            return None
+        name = name if name in names else names[0]
+        files = find_frames(self._path / name)
+        with ThreadPoolExecutor() as threads:    # PNG распаковываются одновременно
+            frames = dict(zip(files, threads.map(_read_picture, files.values())))
+        return Avatar(name, self._read_settings(self._path / name / SETTINGS_FILE, list(frames)), frames)
+
+    def save(self, name: str, settings: AvatarSettings) -> None:
+        saved = asdict(settings)
+        for animation in ("wake", "idle"):
+            saved[animation] = [[step.frame, step.ms, step.ms_to] if step.is_random else [step.frame, step.ms]
+                                for step in getattr(settings, animation)]
+        text = json.dumps(saved, ensure_ascii=False, indent=2)
+        text = re.sub(r"\[[^\[\]]*\]", lambda found: re.sub(r"\s+", " ", found[0]), text)    # один кадр — одна строка
+        (self._path / name / SETTINGS_FILE).write_text(text + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _read_settings(file: Path, frames: list[int]) -> AvatarSettings:
+        saved = {}
+        try:
+            saved = json.loads(file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass    # новый аватар
+        except (OSError, ValueError):
+            logging.exception("Не прочитались настройки аватара: %s", file)
+        return _checked(saved if isinstance(saved, dict) else {}, frames)
+
+
+def find_frames(folder: Path) -> dict[int, Path]:
+    """Кадры по порядку. Номер — цифры в конце имени, как их ставит Pixelorama: «Кот_0001.png», «Кот_0002.png».
+
+    Номера не у всех или повторяются у разных рисунков («встал_1», «сел_1») — тогда просто по порядку имён.
+    """
+    newest: dict[tuple[str, int], Path] = {}
+    for file in folder.glob("*.png"):
+        found = re.fullmatch(r"(.*?)(\d+)", file.stem)
+        key = (found[1], int(found[2])) if found else (file.stem, -1)
+        # «Кот_1» и «Кот_0001» — один и тот же кадр, сохранённый дважды. Нужен новый.
+        if key not in newest or file.stat().st_mtime > newest[key].stat().st_mtime:
+            newest[key] = file
+    keys = sorted(newest)
+    numbers = [number for _, number in keys]
+    if -1 in numbers or len(set(numbers)) < len(numbers):
+        return {place: newest[key] for place, key in enumerate(keys, start=1)}
+    return {key[1]: newest[key] for key in sorted(keys, key=lambda key: key[1])}
+
+
+def is_color(text: str) -> bool:
+    return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", text)) and QColor(text).isValid()
+
+
+def _checked(saved: dict, frames: list[int]) -> AvatarSettings:
+    """Файл могли править руками: неподходящее значение ничего не ломает, вместо него берётся обычное."""
+    good = {}
+    for one in fields(AvatarSettings):
+        value = saved.get(one.name)
+        if one.name in LIMITS:
+            low, high = LIMITS[one.name]
+            if type(value) in (int, float) and low <= value <= high:
+                good[one.name] = type(one.default)(value)
+        elif one.name in ("wake", "idle"):
+            good[one.name] = _checked_steps(value, frames)
+        elif one.name == "background":
+            if isinstance(value, str) and is_color(value):
+                good[one.name] = value
+        elif isinstance(value, bool):
+            good[one.name] = value
+    if not good["wake"] and not good["idle"]:    # новый аватар: пусть сразу шевелится
+        good["idle"] = tuple(Step(frame) for frame in frames)
+    return AvatarSettings(**good)
+
+
+def _checked_steps(value: object, frames: list[int]) -> Steps:
+    """Пропускает места, где время неправильное или такого кадра в папке больше нет."""
+    low, high = MS_LIMITS
+    return tuple(Step(*step) for step in (value if isinstance(value, list) else [])
+                 if isinstance(step, list) and len(step) in (2, 3) and all(type(number) is int for number in step)
+                 and step[0] in frames and all(low <= ms <= high for ms in step[1:]))
+
+
+def _read_picture(file: Path) -> QImage:
+    image = QImage(str(file))
+    if image.isNull():
+        logging.error("Не открылся кадр аватара: %s", file)
+        image = QImage(1, 1, QImage.Format.Format_RGBA8888)
+        image.fill(0)
+    return image

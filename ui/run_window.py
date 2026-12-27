@@ -22,8 +22,12 @@ class RunWindow(Win98Window):
         self._answer = TextBox(self, rows=ANSWER_ROWS)
         self._stop = Win98Button(self, STOP)
         self._stop.clicked.connect(self.stop_clicked)
+        self.create_extra()
         self.show_start()
         self.fit_to_content()
+
+    def create_extra(self) -> None:
+        """Наследник создаёт здесь свои детали: до того, как окно посчитает размер."""
 
     # --- что происходит ---
 

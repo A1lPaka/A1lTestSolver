@@ -3,10 +3,12 @@ rem Запускает программу с окном. Консоль закр
 rem При первом запуске сам создаёт папку venv и ставит туда библиотеки из requirements.txt.
 chcp 65001 >nul
 cd /d "%~dp0"
+rem Какую программу запустить. start_avatar_editor.bat просит другую
+if not defined A1L_PROGRAM set "A1L_PROGRAM=app"
 
 rem Папка venv рядом с проектом: так у автора, её не трогаем
 if exist "..\venv\Scripts\pythonw.exe" (
-    start "" "..\venv\Scripts\pythonw.exe" -m app
+    start "" "..\venv\Scripts\pythonw.exe" -m %A1L_PROGRAM%
     exit /b 0
 )
 
@@ -34,7 +36,7 @@ if errorlevel 1 goto failed
 copy /y requirements.txt venv\installed.txt >nul
 
 :run
-start "" "venv\Scripts\pythonw.exe" -m app
+start "" "venv\Scripts\pythonw.exe" -m %A1L_PROGRAM%
 exit /b 0
 
 :no_python

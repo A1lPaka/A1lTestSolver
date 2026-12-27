@@ -1,0 +1,289 @@
+"""Аватар: папка с кадрами и настройками, движение и программа, где собирают ленту кадров."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
+
+import shutil
+
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLineEdit
+
+from app.background import Background
+from avatar_editor.editor_window import EditorWindow
+from qt_wait import wait_for
+from ui.avatar import AvatarFolder, AvatarSettings, Step
+from ui.avatar.avatar_files import AVATARS_DIR
+from ui.avatar.dots import with_dots
+from ui.avatar_window import AvatarWindow
+from ui.theme import Win98Theme
+
+LEFT = Qt.MouseButton.LeftButton
+MINE = "Agent_Avatar"
+
+
+@pytest.fixture(scope="module")
+def application():
+    yield QApplication.instance() or QApplication([])
+
+
+def draw_frames(folder, *names):
+    """Кадры разной ширины: 1, 2, 3... Так видно, какой из них какой."""
+    folder.mkdir(exist_ok=True)
+    for width, name in enumerate(names, start=1):
+        image = QImage(width, 5, QImage.Format.Format_ARGB32)
+        image.fill(QColor("red"))
+        image.save(str(folder / f"{name}.png"))
+
+
+@pytest.fixture
+def folder(application, tmp_path):
+    """Копия настоящего аватара и чужой: четыре кадра прямо из Pixelorama, без настроек."""
+    shutil.copytree(AVATARS_DIR / MINE, tmp_path / MINE)
+    draw_frames(tmp_path / "Кот", "Кот_0001", "Кот_0002", "Кот_0003", "Кот_0004")
+    (tmp_path / "Не аватар").mkdir()
+    return AvatarFolder(tmp_path)
+
+
+def view_of(avatar):
+    window = AvatarWindow(Win98Theme())
+    window.show_avatar(avatar)
+    return window, window._avatar
+
+
+def life(view, steps):
+    seen = []
+    for _ in range(steps):
+        seen.append((view._frame, view._timer.interval()))
+        view._next_frame()
+    return seen
+
+
+def frames_of(steps):
+    return [step.frame for step in steps]
+
+
+# --- папка ---
+
+def test_new_avatar_plays_all_frames(folder):
+    """Положили папку с кадрами и больше ничего не делали: все кадры идут по кругу."""
+    assert folder.names() == [MINE, "Кот"]
+    assert folder.load("нет такого").name == MINE
+    cat = folder.load("Кот")
+    assert cat.settings == AvatarSettings(idle=(Step(1), Step(2), Step(3), Step(4)))
+    _, view = view_of(cat)
+    assert life(view, 6) == [(1, 83), (2, 83), (3, 83), (4, 83), (1, 83), (2, 83)]
+
+
+def test_no_avatars_is_not_an_error(application, tmp_path):
+    folder = AvatarFolder(tmp_path / "нет папки")
+    assert folder.names() == [] and folder.load("") is None
+    window, _ = view_of(None)
+    window.show()
+    window.grab()
+    window.close()
+    EditorWindow(Win98Theme(), folder, Background()).grab()
+
+
+def test_settings_are_saved(folder):
+    settings = AvatarSettings(size=2.0, background="#102030", has_dots=False, wake=(Step(3, 40),),
+                              idle=(Step(1, 100, 200), Step(1, 50)))
+    folder.save("Кот", settings)
+    assert folder.load("Кот").settings == settings
+
+
+@pytest.mark.parametrize("text", ["", "[]", '{"size": "много", "wake": [[1, 0], [99, 50], 5], "idle": 3, "cut": true}'])
+def test_broken_settings_are_ignored(folder, text):
+    (folder._path / "Кот" / "settings.json").write_text(text, encoding="utf-8")
+    assert folder.load("Кот").settings == AvatarSettings(idle=(Step(1), Step(2), Step(3), Step(4)))
+
+
+@pytest.mark.parametrize("names, widths", [
+    (["к10", "к2", "к1"], {1: 3, 2: 2, 10: 1}),                       # 2 раньше 10, даже без нулей впереди
+    (["стоит_1", "встал_2", "встал_1"], {1: 3, 2: 2, 3: 1}),          # два рисунка с одинаковыми номерами
+    (["б", "а"], {1: 2, 2: 1}),                                       # номеров нет
+])
+def test_frame_order(folder, names, widths):
+    draw_frames(folder._path / "Новый", *names)
+    assert {number: image.width() for number, image in folder.load("Новый").frames.items()} == widths
+
+
+def test_frame_saved_twice(folder):
+    """Имя с нулями и без — один кадр, берётся более новый файл."""
+    draw_frames(folder._path / "Новый", "к_1", "к_0001")
+    os.utime(folder._path / "Новый" / "к_0001.png", (1, 1))
+    assert {number: image.width() for number, image in folder.load("Новый").frames.items()} == {1: 1}
+
+
+def test_nothing_above_hair(folder):
+    """Кисти, которые уходят за низ холста, не должны вылезать наверху: над волосами пусто."""
+    for image in folder.load(MINE).frames.values():
+        assert not any(image.pixelColor(x, y).alpha() for y in range(15) for x in range(image.width()))
+
+
+def test_dots_keep_shape(folder):
+    clean = folder.load(MINE).frames[23]
+    dotted = with_dots(clean)
+    alpha = QImage.Format.Format_Alpha8
+    assert dotted.convertToFormat(alpha) == clean.convertToFormat(alpha)
+    assert dotted != clean.convertToFormat(dotted.format())
+
+
+# --- движение ---
+
+def test_mine_wakes_then_glances(folder):
+    """Пробуждение со своими скоростями, потом влево (32), вправо (50), влево-вправо; между ними моргает (33)."""
+    avatar = folder.load(MINE)
+    _, view = view_of(avatar)
+    wake = [(step.frame, step.ms) for step in avatar.settings.wake]
+    assert not view.is_awake and life(view, 22) == wake and view.is_awake
+    seen = life(view, 100)
+    calm = [ms for frame, ms in seen if frame == 23 and ms > 1000]
+    assert min(calm) >= 2000 and max(calm) <= 4000 and len(set(calm)) > 1
+    assert [frame for frame, _ in seen if frame != 23][:7] == [32, 33, 50, 33, 32, 50, 33]
+
+
+def test_without_idle_stays_as_woke(folder):
+    folder.save("Кот", AvatarSettings(wake=(Step(1), Step(3))))
+    _, view = view_of(folder.load("Кот"))
+    assert [frame for frame, _ in life(view, 5)] == [1, 3, 3, 3, 3]
+
+
+def test_rises_from_below(folder):
+    window, view = view_of(folder.load(MINE))
+    window.bring_to_front()
+    assert view._hidden_part > 0 and not view._timer.isActive()    # ещё выезжает
+    assert wait_for(lambda: view._hidden_part == 0 and view._timer.isActive())
+    window.close()
+    assert not view._timer.isActive()
+
+
+# --- программа с лентой ---
+
+@pytest.fixture
+def editor(folder):
+    """Открыт кот, его лента покоя: 1, 2, 3, 4."""
+    folder.choose("Кот")
+    background = Background()
+    window = EditorWindow(Win98Theme(), folder, background)
+    window.show()
+    window._animations.select(1)
+    yield window
+    window.close()
+    background.stop()
+
+
+def type_text(field, text):
+    edit = field.findChild(QLineEdit)
+    edit.selectAll()
+    QTest.keyClicks(edit, text)
+
+
+def click(button):
+    QTest.mouseClick(button, LEFT)
+
+
+def drag(strip, start, end, is_after=False):
+    """Тащит кадр мышью: на левую половину другого — перед ним, на правую — после него."""
+    zoom = strip.theme.zoom
+    first, second = strip._cell(start), strip._cell(end)
+    side = second.width * 3 // 4 if is_after else second.width // 4
+    QTest.mousePress(strip, LEFT, pos=QPoint((first.x + 20) * zoom, (first.y + 10) * zoom))
+    QTest.mouseMove(strip, QPoint((second.x + side) * zoom, (second.y + 10) * zoom))
+    strip.grab()
+    QTest.mouseRelease(strip, LEFT, pos=QPoint((second.x + side) * zoom, (second.y + 10) * zoom))
+
+
+@pytest.mark.parametrize("start, end, is_after, result, current", [
+    (0, 2, False, [2, 1, 3, 4], 1), (0, 3, True, [2, 3, 4, 1], 3), (3, 0, False, [4, 1, 2, 3], 0),
+    (1, 1, True, [1, 2, 3, 4], 1)])
+def test_drag(editor, start, end, is_after, result, current):
+    drag(editor._strip, start, end, is_after)
+    assert frames_of(editor.avatar.settings.idle) == result and editor._strip.current == current
+
+
+def test_copy_delete_undo(editor):
+    assert not editor._copy.isEnabled() and not editor._undo.isEnabled()
+    editor._strip.select(1)
+    assert editor._view._frame == 2 and not editor._view._timer.isActive()    # замер на выбранном кадре
+    click(editor._copy)
+    assert frames_of(editor.avatar.settings.idle) == [1, 2, 2, 3, 4] and editor._strip.current == 2
+    editor._strip.select(0)
+    QTest.keyClick(editor._strip, Qt.Key.Key_Delete)
+    assert frames_of(editor.avatar.settings.idle) == [2, 2, 3, 4]
+    click(editor._undo)
+    QTest.keyClick(editor._strip, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert frames_of(editor.avatar.settings.idle) == [1, 2, 3, 4] and not editor._undo.isEnabled()
+
+
+def test_delete_everything(editor):
+    editor._strip.select(3)
+    for _ in range(4):
+        click(editor._delete)
+    assert editor.avatar.settings.idle == () and not editor._delete.isEnabled()
+    editor._play_animation()
+    editor.grab()
+
+
+def test_time_of_one_place(editor):
+    """У копии своё время: меняется место на ленте, а не кадр."""
+    editor._strip.select(0)
+    click(editor._copy)
+    type_text(editor._ms, "200")
+    type_text(editor._ms_to, "400")
+    assert editor.avatar.settings.idle[:2] == (Step(1), Step(1, 200, 400))
+    type_text(editor._ms, "5")    # слишком мало: остаётся последнее подходящее
+    assert editor.avatar.settings.idle[1].ms == 200
+
+
+def test_fill_from_range(editor):
+    editor._animations.select(0)
+    type_text(editor._last, "2")
+    click(editor._fill)
+    editor._animations.select(1)
+    type_text(editor._first, "4")
+    click(editor._fill)
+    settings = editor.avatar.settings
+    assert frames_of(settings.wake) == [1, 2] and frames_of(settings.idle) == [4, 3, 2]
+
+
+def test_look_changes_at_once(editor):
+    old = editor._view._picture().width()
+    type_text(editor._size, "3")
+    assert editor._view._picture().width() > old
+    type_text(editor._back, "#1020")
+    assert editor.avatar.settings.background == "#707070"
+    type_text(editor._back, "#102030")
+    assert editor._view.grab().toImage().pixelColor(8, 8) == QColor("#102030")
+
+
+def test_saves_every_changed_avatar(editor, folder):
+    editor._strip.select(0)
+    click(editor._delete)
+    editor._names.select(0)
+    assert frames_of(editor.avatar.settings.idle)[0] == 23
+    type_text(editor._size, "3")
+    click(editor._save)
+    assert wait_for(lambda: folder.chosen() == MINE)
+    assert frames_of(folder.load("Кот").settings.idle) == [2, 3, 4] and folder.load(MINE).settings.size == 3
+    assert not editor._save.isEnabled()
+
+
+def test_looking_changes_nothing(editor):
+    """Просто посмотрели: кнопка серая."""
+    for index in (0, 1):
+        editor._names.select(index)
+        editor._animations.select(0)
+        editor._animations.select(1)
+        editor._strip.select(2)
+    assert not editor._changed and not editor._save.isEnabled()
+
+
+def test_warns_before_losing_changes(editor):
+    editor._dots.set_checked(False)
+    click(editor._close)
+    assert editor.isVisible() and not editor._is_collapsing
+    click(editor._close)
+    assert wait_for(lambda: not editor.isVisible())
