@@ -18,7 +18,7 @@ from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
 from solver.events import (
     AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
-    SearchDone, SearchStarted, Stage, StageStarted,
+    SearchDone, SearchStarted, Stage, StageStarted, ThinkingDone, ThinkingStarted,
 )
 from solver.model.installed_models import installed_models
 from solver.sources import Chrome, ChromeLauncher
@@ -368,6 +368,14 @@ def test_avatar_shows_search(running, monkeypatch):
                   HumanNeeded("Ответьте", HumanPlace.TEST, "t"), HumanDone()):
         FakeRun.last.happened.emit(event)
     assert seen == [True, False, True, False, False, False]
+
+
+def test_avatar_shows_thinking(running, monkeypatch):
+    seen = []
+    monkeypatch.setattr(running._screens.progress, "show_thinking", seen.append)
+    for event in (SearchStarted(), ThinkingStarted(), ThinkingDone(), SearchDone()):
+        FakeRun.last.happened.emit(event)
+    assert seen == [True, False]
 
 
 @pytest.mark.parametrize("has_avatar", [False, True])

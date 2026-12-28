@@ -46,7 +46,7 @@ class GoogleSolver(TestSolver):
         self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, self._book)
         self._human = HumanHelp(self._tab, self._reader, settings, tell)
         self._missed = MissedQuestion(self._tab)
-        self._chat = GoogleChat(settings, self._human)
+        self._chat = GoogleChat(settings, self._human, tell)
         self._saw_result = False         # слова о результате были на странице уже при прошлом вопросе
         self._warned: set[str] = set()   # о каких незамеченных вопросах уже предупредили
         self._adviser: GoogleAdviser | None = None   # появится, когда будут готовы тема и конспекты
@@ -60,7 +60,7 @@ class GoogleSolver(TestSolver):
         await self._tab.attach(ws_url, test_tab.id)
 
     async def run(self) -> None:
-        """Ответы здесь только из интернета, поэтому поиск идёт всё решение."""
+        """Ответы здесь только из интернета, поэтому поиск идёт всё решение. Когда Google думает, сообщает GoogleChat."""
         with searching(self._tell):
             await self._solve_all()
 

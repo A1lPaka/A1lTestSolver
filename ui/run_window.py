@@ -63,6 +63,9 @@ class RunWindow(Win98Window):
     def show_search(self, is_on: bool) -> None:
         """Идёт ли поиск в интернете. В обычном окне этого не видно, показывает аватар."""
 
+    def show_thinking(self, is_on: bool) -> None:
+        """Думает ли ИИ над ответом. Тоже видно только по аватару."""
+
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")

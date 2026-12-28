@@ -1,12 +1,13 @@
-"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу, а когда программа ищет в интернете — поиск."""
+"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет или ИИ думает — это видно по нему."""
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import partial
 
 from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QHideEvent, QPainter, QPaintEvent, QPixmap, QShowEvent
 
 from ui.area import Size
-from ui.avatar.avatar_files import Avatar, AvatarSettings
+from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings
 from ui.avatar.dots import with_dots
 from ui.avatar.scaling import scaled
 from ui.canvas import Canvas
@@ -15,7 +16,7 @@ from ui.theme import Win98Theme
 
 RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
-SEARCH_END_MS = 2000    # поиск кончился: сколько ещё ждать нового, прежде чем убирать лупу
+ACTION_END_MS = 2000    # поиск или раздумья кончились: сколько ещё ждать новых, иначе аватар дёргался бы на каждом вопросе
 READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
 USUAL_ZOOM = 2     # точка окна при масштабе Windows 100 %: для него указан размер в настройках аватара
 
@@ -31,11 +32,12 @@ class AvatarView(PixelWidget):
         self._ready: dict[int, QPixmap] = {}    # кадры нужного размера: каждый готовится, когда понадобился впервые
         self._frame = 0                         # номер кадра, который сейчас виден
         self.is_awake = False
-        self._is_calm = False         # сейчас покой, его можно прервать поиском
-        self._is_searching = False
-        self._search_place = 0        # докуда дошла лента поиска: следующий поиск продолжит с этого места
-        self._search_end = QTimer(self, singleShot=True, interval=SEARCH_END_MS)
-        self._search_end.timeout.connect(self._end_search)
+        self._is_calm = False         # сейчас покой, его можно прервать
+        self._actions: set[str] = set()              # чем сейчас занят, из ACTIONS
+        self._places = dict.fromkeys(ACTIONS, 0)     # докуда дошла лента: в следующий раз продолжит с этого места
+        self._ends = {action: QTimer(self, singleShot=True, interval=ACTION_END_MS) for action in ACTIONS}
+        for action, timer in self._ends.items():
+            timer.timeout.connect(partial(self._actions.discard, action))
         self._timer = QTimer(self, timerType=Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._next_frame)
         self._hidden_part = 0.0    # какая доля роста ещё не выехала
@@ -50,7 +52,7 @@ class AvatarView(PixelWidget):
     def show_avatar(self, avatar: Avatar | None) -> None:
         self._avatar = avatar
         self._ready = {}
-        self._forget_search()
+        self._forget_actions()
         self.wake_up()
 
     def change_settings(self, settings: AvatarSettings) -> None:
@@ -90,20 +92,20 @@ class AvatarView(PixelWidget):
     def play(self) -> None:
         """Показать всё с самого начала: выезжает снизу и просыпается."""
         self._timer.stop()
-        self._forget_search()
+        self._forget_actions()
         self.wake_up()
         self._show_risen(1.0)
         self._rise.start()
 
     def play_idle(self) -> None:
         """Сразу покой, без пробуждения."""
-        self._forget_search()
+        self._forget_actions()
         self._play_awake()
 
-    def play_search(self) -> None:
-        """Сразу поиск: начало, а потом по кругу."""
-        self._forget_search()
-        self._is_searching = True
+    def play_action(self, action: str) -> None:
+        """Сразу поиск или раздумья: начало, а потом по кругу."""
+        self._forget_actions()
+        self._actions.add(action)
         self._play_awake()
 
     def _play_awake(self) -> None:
@@ -112,27 +114,27 @@ class AvatarView(PixelWidget):
         self.wake_up(is_awake=True)
         self._timer.start()
 
-    def show_search(self, is_on: bool) -> None:
-        """Поиск начался или кончился. Ещё не проснулся — сначала проснётся. Конец не сразу: вдруг тут же новый поиск."""
+    def show_action(self, action: str, is_on: bool) -> None:
+        """Занятие началось или кончилось. Ещё не проснулся — сначала проснётся. Конец не сразу: вдруг тут же снова."""
         if not is_on:
-            self._search_end.start()
+            self._ends[action].start()
             return
-        self._search_end.stop()
-        self._is_searching = True
-        if self._is_calm and self._has_search:
+        self._ends[action].stop()
+        self._actions.add(action)
+        if self._is_calm and self._action:
             self._next_frame()    # не ждёт, пока кончится долгий кадр покоя
 
-    def _end_search(self) -> None:
-        self._is_searching = False
-
-    def _forget_search(self) -> None:
-        self._search_end.stop()
-        self._is_searching = False
-        self._search_place = 0
+    def _forget_actions(self) -> None:
+        for timer in self._ends.values():
+            timer.stop()
+        self._actions.clear()
+        self._places = dict.fromkeys(ACTIONS, 0)
 
     @property
-    def _has_search(self) -> bool:
-        return bool(self._avatar and (self._avatar.settings.search or self._avatar.settings.search_start))
+    def _action(self) -> str:
+        """Что показывать. Раздумий не нарисовали, а идёт поиск — покажет поиск. Пусто — покой."""
+        return next((action for action in ACTIONS if action in self._actions
+                     and self._avatar and self._avatar.settings.loop_of(action)), "")
 
     def stop_on(self, frame: int) -> None:
         """Замереть на кадре, чтобы его рассмотреть."""
@@ -142,7 +144,7 @@ class AvatarView(PixelWidget):
         self._show_risen(0.0)
 
     def _live(self) -> Iterator[tuple[int, int]]:
-        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой, который прерывает поиск.
+        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой, который прерывают поиск и раздумья.
 
         Ленту в редакторе меняют на ходу, поэтому она каждый раз берётся из настроек заново.
         """
@@ -155,8 +157,8 @@ class AvatarView(PixelWidget):
         self.is_awake = True
         place = 0
         while self._avatar:
-            if self._is_searching and self._has_search:
-                yield from self._search()
+            if self._action:
+                yield from self._act(self._action)
                 continue
             self._is_calm = True
             idle = self._avatar.settings.idle
@@ -169,18 +171,16 @@ class AvatarView(PixelWidget):
         while True:
             yield 0, WAIT_MS    # аватаров нет
 
-    def _search(self) -> Iterator[tuple[int, int]]:
-        """Достал лупу, читает, пока идёт поиск, и убрал её."""
+    def _act(self, action: str) -> Iterator[tuple[int, int]]:
+        """Достал лупу или задумался, занят, пока это не кончится, и вернулся обратно."""
         self._is_calm = False
-        start = self._avatar.settings.search_start
+        start = self._avatar.settings.start_of(action)
         for step in start:
             yield step.frame, step.duration()
-        while self._is_searching and self._has_search:
-            steps = self._avatar.settings.search or start[-1:]    # по кругу нечего: стоит на последнем кадре начала
-            if not steps:
-                break
-            step = steps[self._search_place % len(steps)]
-            self._search_place += 1
+        while self._action == action:
+            steps = self._avatar.settings.loop_of(action)
+            step = steps[self._places[action] % len(steps)]
+            self._places[action] += 1
             yield step.frame, step.duration()
         for step in reversed(start):
             yield step.frame, step.duration()

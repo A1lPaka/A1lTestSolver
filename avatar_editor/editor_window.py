@@ -19,9 +19,11 @@ from ui.window import Win98Window
 WINDOW_WIDTH = 420     # шире окон основной программы: рядом с аватаром стоят настройки, под ним лента
 VIEW_WIDTH = 197       # окошко аватара такое же, как в основной программе: что обрежется здесь, обрежется и там
 AVATAR_ROWS = 2
+ANIMATION_ROWS = 4     # остальные анимации — прокруткой
 MS_STEP = 10
 SIZE_STEP = 0.25
-ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу", "Начало поиска, один раз", "Поиск, по кругу"]    # как в ANIMATIONS
+ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу", "Начало поиска, один раз", "Поиск, по кругу",
+                   "Начало раздумий, один раз", "Раздумья, по кругу"]    # как в ANIMATIONS
 
 
 def _without_missing(settings: AvatarSettings, frames: dict) -> AvatarSettings:
@@ -75,7 +77,7 @@ class EditorWindow(Win98Window):
 
     def _create_strip(self) -> None:
         self._animations_label = Label(self, "Анимация")
-        self._animations = ListBox(self, ANIMATION_NAMES, rows=len(ANIMATION_NAMES))
+        self._animations = ListBox(self, ANIMATION_NAMES, rows=ANIMATION_ROWS)
         self._animations.set_items(ANIMATION_NAMES, 0)
         self._animations.selected.connect(lambda _: self._open_animation())
         self._animations.pressed_again.connect(self._play_animation)
@@ -272,7 +274,7 @@ class EditorWindow(Win98Window):
         elif self._kind == "idle":
             self._view.play_idle()
         else:
-            self._view.play_search()
+            self._view.play_action(self._kind.removesuffix("_start"))
 
     def _choose_step(self, index: int) -> None:
         """Аватар замирает на этом кадре."""

@@ -3,7 +3,7 @@ from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
     AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, SearchDone,
-    SearchStarted, StageStarted,
+    SearchStarted, StageStarted, ThinkingDone, ThinkingStarted,
 )
 from ui.avatar import Avatar
 from ui.avatar_window import AvatarWindow
@@ -66,6 +66,8 @@ class RunScreens(QObject):
             case SearchStarted() | SearchDone():
                 self._is_searching = isinstance(event, SearchStarted)
                 self.progress.show_search(self._is_searching)
+            case ThinkingStarted() | ThinkingDone():
+                self.progress.show_thinking(isinstance(event, ThinkingStarted))
             case HumanNeeded(text):
                 self.progress.show_request(text)
                 self.progress.show_search(False)    # пока ждём человека, поиск стоит

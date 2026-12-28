@@ -18,7 +18,8 @@ USUAL_MS = 83                 # 12 кадров в секунду, как в Pix
 LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200)}
 MS_LIMITS = (10, 60_000)
 
-ANIMATIONS = ("wake", "idle", "search_start", "search")    # ленты кадров в настройках
+ACTIONS = ("think", "search")    # чем аватар бывает занят: если сразу и тем и другим, показывается первое
+ANIMATIONS = ("wake", "idle", "search_start", "search", "think_start", "think")    # ленты кадров в настройках
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,16 @@ class AvatarSettings:
     idle: Steps = ()                    # покой: по кругу
     search_start: Steps = ()            # начинает искать в интернете: один раз, а в конце то же самое задом наперёд
     search: Steps = ()                  # ищет: по кругу
+    think_start: Steps = ()             # задумывается: тоже один раз, а в конце задом наперёд
+    think: Steps = ()                   # думает: по кругу
+
+    def start_of(self, action: str) -> Steps:
+        """action — одно из ACTIONS."""
+        return getattr(self, f"{action}_start")
+
+    def loop_of(self, action: str) -> Steps:
+        """По кругу нечего — стоит на последнем кадре начала. Пусто — этого действия у аватара нет."""
+        return getattr(self, action) or self.start_of(action)[-1:]
 
 
 @dataclass(frozen=True)
