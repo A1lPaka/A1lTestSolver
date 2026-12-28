@@ -7,7 +7,6 @@ from browser_use import ActionResult, Browser, Tools
 from ..questions import QuestionType
 from ..run.settings import Settings
 from ..session import TestSession
-from ..sources import SearchResult
 from ..text import _is_nav_text, _norm, short
 from .action_params import AnswerAction, DragAction, VerifiedClickAction, WebSearchAction
 from .click_guard import ClickGuard
@@ -143,31 +142,26 @@ class AgentActions:
             return ActionResult(error="Лимит поиска на этот тест исчерпан — отвечай сам.")
         if session.search.was_used:
             return ActionResult(error="По этому вопросу ты уже искал — теперь выбери ответ.")
-        session.search.count(params.query)
-        evidence = session.hints.evidence(session.shown, params.query) if session.ready else None
+        query = session.search.clean(params.query)
+        if not query:
+            return ActionResult(error="Пустой запрос: напиши суть вопроса и варианты.")
+        session.search.count(query)
         try:
-            found = await session.search.find(browser_session.cdp_url, params.query, evidence)
+            found = await session.research(browser_session.cdp_url, query)
         except Exception as error:
             return ActionResult(error=f"Поиск не удался ({error}). Отвечай сам.")
-        if not found.text:
+        if not found:
             return ActionResult(error="Поиск ничего не дал. Отвечай сам.")
         return ActionResult(
-            extracted_content=self._search_report(params.query, found),
-            long_term_memory=f"Искал в интернете: {params.query}",
+            extracted_content=found + self._notes_advice(),
+            long_term_memory=f"Искал в интернете: {query}",
             include_extracted_content_only_once=True)   # не таскать выдачу в следующие шаги
 
-    def _search_report(self, query: str, found: SearchResult) -> str:
-        """Выдача, подсказка скрипта и что с ними делать."""
+    def _notes_advice(self) -> str:
         session = self._session
-        hint = session.hints.read(session.shown, found.text) if session.ready else ""
-        if hint:
-            logging.info("%s", hint)
-        is_literary = bool(session.ready and session.subject.literary)
-        return (f"Результаты поиска ({found.engine}) по «{query}»:\n{found.text}" + (f"\n{hint}" if hint else "")
-                + "\nСверь ответ с найденным: если найденное противоречит тому, что ты думал, — выбирай ПО НАЙДЕННОМУ. "
-                  "В memory напиши, что именно нашёл."
-                + (" Но если у вопроса есть отрывок из конспекта с прямым ответом — конспект главнее интернета."
-                   if not session.library.is_empty and not is_literary else ""))
+        if session.library.is_empty or (session.ready and session.subject.literary):
+            return ""
+        return " Но если у вопроса есть отрывок из конспекта с прямым ответом — конспект главнее интернета."
 
     # --- конец ---
     async def finish_test(self) -> ActionResult:

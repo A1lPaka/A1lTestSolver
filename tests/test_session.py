@@ -18,7 +18,7 @@ from solver.session.numbering import find_by_number
 from solver.session.search_hints import SearchHints
 from solver.session.search_planner import SearchPlanner
 from solver.session.subject import TestSubject
-from solver.sources import ReferenceLibrary, WebSearch
+from solver.sources import ReferenceLibrary, Source, SourceKind, VoteCounter, WebSearch
 
 
 def choice(text: str, *options: str) -> Question:
@@ -88,13 +88,20 @@ class TestSearchPlanner:
         assert self.planner(is_opinion=True).required_query(choice("Любимый цвет?", "красный", "синий")) is None
         assert self.planner().required_query(choice("Сколько будет 12 + 30?", "42", "43")) is None
 
+    def test_order_is_searched_by_its_cards(self) -> None:
+        order = Question.from_page({"type": "order", "text": "Расставьте правителей по времени правления",
+                                    "items": [{"text": "Ветров", "id": "1"}, {"text": "Лесной", "id": "2"}]})
+        assert "Ветров Лесной" in self.planner().required_query(order)
+        assert self.planner(has_whole_notes=True).required_query(order) is None
+
     def test_stress_has_own_query(self) -> None:
         assert self.planner().required_query(choice("Где верно ударение?", "квАртал", "квартАл")) == "ударение в слове квартал"
 
 
 def test_search_confirms_stress() -> None:
     hints, question = SearchHints(QuestionRules()), choice("Где верно ударение?", "квАртал", "квартАл")
-    assert "«квартАл»" in hints.read([question], "Правильно: кварта́л, ударение на второй слог")
+    source = Source("slovar.test", SourceKind.SITE, "", "Правильно: кварта́л, ударение на второй слог")
+    hints.remember_verdict(question, VoteCounter(hints.evidence([question], "ударение")).count([source]))
     assert hints.confirmed_stress(question) == "квартАл"
 
 

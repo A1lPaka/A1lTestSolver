@@ -7,13 +7,13 @@ from fake_chrome import FakeChrome, FakePage, install
 from solver.run.event_printer import EventPrinter
 from solver.run.settings import Settings
 from solver.page import PassagePicker
-from solver.questions import Question, QuestionRules, SearchEvidence
+from solver.questions import Question, QuestionRules
 from solver.sources import (
     BookFinder, Chrome, ChromeTab, ImageSearch, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle, WebSearch,
 )
 from solver.sources.page_scripts import (
-    BOOK_CHAPTERS_JS, BOOK_LINKS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS, RESULT_LINKS_JS,
-    RESULTS_TEXT_JS, WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
+    BOOK_CHAPTERS_JS, BOOK_LINKS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS,
+    WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
 )
 
 ENGINES = [address.split("{q}")[0] for _, address, _ in Settings().search_engines]
@@ -158,36 +158,6 @@ class TestNotes:
 
 
 class TestWebSearch:
-    GOOD = "Фонарь на мельнице зажигал Тихон, это знали все. " * 10
-    EMPTY = "Фонарь и мельница: купить недорого, доставка по городу. " * 10
-
-    @staticmethod
-    def results(text: str, *links: str) -> FakePage:
-        return FakePage(scripts={RESULTS_TEXT_JS: text, RESULT_LINKS_JS: list(links)})
-
-    @staticmethod
-    def find(monkeypatch: pytest.MonkeyPatch, sites: dict[str, FakePage]) -> tuple:
-        chrome = install(monkeypatch, FakeChrome(sites))
-        return asyncio.run(WebSearch(Settings()).find("ws://chrome", QUESTION.text, SearchEvidence(QUESTION))), chrome
-
-    def test_captcha_moves_to_next_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        found, chrome = self.find(monkeypatch, {ENGINES[0]: self.results("Подтвердите, что вы не робот. " + self.GOOD),
-                                                ENGINES[1]: self.results(self.GOOD)})
-        assert found.engine == Settings().search_engines[1][0] and "Тихон" in found.text
-        assert len(chrome.opened) == 2 and not chrome.pages
-
-    def test_no_answer_in_results_opens_sites(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        site = FakePage(scripts={"() => document.body ? document.body.innerText : ''": self.GOOD})
-        found, chrome = self.find(monkeypatch, {
-            ENGINES[0]: self.results(self.EMPTY, "https://youtube.com/1", "https://mill.test/a"),
-            ENGINES[1]: self.results(self.EMPTY), "https://mill.test": site})
-        assert found.engine.endswith(" + страницы") and "[Страница mill.test]" in found.text
-        assert "https://youtube.com/1" not in chrome.opened and not chrome.pages
-
-    def test_nothing_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        found, chrome = self.find(monkeypatch, {})
-        assert not found.text and len(chrome.opened) == len(ENGINES)
-
     def test_limits(self) -> None:
         search = WebSearch(Settings())
         for _ in range(Settings().max_searches):

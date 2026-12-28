@@ -56,6 +56,6 @@ class AiMode:
             logging.info("🤖 Режим ИИ ответил за %.1f с: %s", seconds, state.answer)
             return
         self._fails += 1
-        logging.info("🤖 Режим ИИ не ответил за %.1f с (%s) — дальше обычный поиск.", seconds, state.trouble)
+        logging.info("🤖 Режим ИИ не ответил за %.1f с (%s).", seconds, state.trouble)
         if self._fails >= _MAX_FAILS:
             logging.info("🤖 Две неудачи подряд — до конца теста режим ИИ не спрашиваю.")

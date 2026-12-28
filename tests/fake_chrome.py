@@ -35,6 +35,9 @@ class FakePage:
     async def get(self, url: str, timeout: float) -> FakeResponse:
         return FakeResponse(self._file)
 
+    def is_closed(self) -> bool:
+        return self.context is not None and self not in self.context.pages
+
     async def title(self) -> str:
         return self._title
 

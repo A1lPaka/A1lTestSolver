@@ -21,7 +21,7 @@ from solver.model.thinking_log import is_looping
 from solver.questions import Question
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
-from solver.sources import ReferenceLibrary, SearchResult
+from solver.sources import Agreement, ReferenceLibrary, Verdict
 
 
 def choice(text: str, *options: str, type_: str = "single") -> Question:
@@ -63,6 +63,13 @@ class TestThinking:
         question = choice("Какие металлы проводят ток?", "медь", "сера", type_="multi")
         assert not self.mode(make_session(question))
         assert self.mode(make_session(question), "Результаты поиска (Яндекс): медь")
+
+    def test_thinks_if_sources_dispute(self) -> None:
+        session, found = make_session(TEMPLE), "Результаты поиска по «храм»"
+        session.hints.remember_verdict(TEMPLE, Verdict(Agreement.AGREE))
+        assert not self.mode(session, found)
+        session.hints.remember_verdict(TEMPLE, Verdict(Agreement.DISPUTE))
+        assert self.mode(session, found)
 
     def test_answers_language_gap_at_once(self) -> None:
         question = choice("Вставьте артикль. … football match was great yesterday.", "a", "the")
@@ -286,10 +293,10 @@ class TestActions:
     def test_one_search_per_question(self) -> None:
         session = make_session(TEMPLE)
 
-        async def find(*_: Any) -> SearchResult:
-            return SearchResult("Яндекс", "Храм Аполлона стоит на холме")
+        async def research(*_: Any) -> str:
+            return "Храм Аполлона стоит на холме"
 
-        session.search.find = find
+        session.research = research
         assert "Храм Аполлона" in self.run(session, "web_search", query="чей храм")[0].extracted_content
         assert "уже искал" in self.run(session, "web_search", query="чей храм")[0].error
 

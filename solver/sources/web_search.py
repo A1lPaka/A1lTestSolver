@@ -1,41 +1,29 @@
-"""Поиск в интернете в фоновых вкладках Chrome."""
+"""Поиск в интернете: три поисковика сразу, при нужде — сами сайты."""
 import asyncio
 import logging
-import re
-from dataclasses import dataclass, field
-from urllib.parse import quote_plus, urlparse
+import time
+from dataclasses import dataclass, field, replace
 
-from playwright.async_api import Page
-
+from ..privacy import PrivacyFilter
 from ..questions import SearchEvidence
 from ..run.settings import Settings
-from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .chrome import connected_browser
-from .page_scripts import RESULT_LINKS_JS, RESULTS_TEXT_JS
+from .search_engine import SearchEngine
+from .search_results import EngineAnswer, Source, SourceMerger
+from .site_reader import SiteReader
+from .source_votes import Agreement, Verdict, VoteCounter
 
-# Ссылки, которые при глубоком поиске НЕ открываем: сами поисковики, видео, соцсети и сайты с тестами
-# (там чужие ответы — часто неверные, это не источник)
-_SKIPPED_SITES_RE = re.compile(
-    r"google\.|yandex\.|(?:^|\.)ya\.ru|bing\.|microsoft\.|youtube\.|youtu\.be|rutube|vk\.com|ok\.ru|t\.me|"
-    r"dzen\.ru|pinterest|instagram|facebook|twitter|x\.com|tiktok|"
-    r"onlinetestpad|testograd|moretestov|webask|kahoot|quizizz|myquiz|udoba|uchitelya|infourok|"
-    r"(?:^|[.-])tests?[.-]|quiz|vikto", re.I)
-_MAX_SITES = 2   # столько сайтов из выдачи читаем при глубоком поиске
-
-
-@dataclass(frozen=True)
-class SearchResult:
-    """Что нашлось и где. Ничего не нашлось — обе строки пустые."""
-    engine: str = ""
-    text: str = ""
+_ENOUGH_ANSWERS = 2   # столько поисковиков ответило — последнего ждём совсем недолго
 
 
 @dataclass
-class _Findings:
-    """Собранное за один поиск: выдачи поисковиков и ссылки из них."""
-    results: list[SearchResult] = field(default_factory=list)
-    links: list[str] = field(default_factory=list)
+class SearchFindings:
+    """Всё, что дал один поиск."""
+    query: str
+    answers: list[EngineAnswer] = field(default_factory=list)
+    sources: list[Source] = field(default_factory=list)
+    verdict: Verdict = Verdict(Agreement.NOTHING)
 
 
 class WebSearch:
@@ -43,6 +31,9 @@ class WebSearch:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._engines = [SearchEngine(*engine, settings.search_wait) for engine in settings.search_engines]
+        self._privacy = PrivacyFilter([settings.registration_name, settings.registration_school])
+        self._sites = SiteReader()
         self._total = 0
         self.was_used = False   # после последнего ответа уже искали
 
@@ -62,110 +53,46 @@ class WebSearch:
         self.was_used = False
 
     # --- поиск ---
-    async def find(self, ws_url: str, query: str, evidence: SearchEvidence | None = None) -> SearchResult:
-        """Читает выдачу. evidence знает вопрос: ответа в выдаче не видно — добавляется следующий поисковик,
-        а если его нет и там — абзацы с сайтов из выдачи (глубокий поиск)."""
+    def clean(self, query: str) -> str:
+        """Запрос без личных данных."""
+        return " ".join(self._privacy.clean(query).split())
+
+    async def find(self, ws_url: str, query: str, evidence: SearchEvidence | None = None) -> SearchFindings:
+        """evidence знает вопрос: ответа не видно или источники спорят — читаются ещё и сами сайты."""
+        findings, counter = SearchFindings(query), VoteCounter(evidence)
         async with connected_browser(ws_url) as browser:
             tabs = await BackgroundTabs.create(browser)
-            findings = await self._ask_engines(tabs, query, evidence)
-            if not findings.results:
-                return SearchResult()
-            result = self._join(findings.results)
-            is_answered = evidence is None or any(evidence.has_answer(found.text) for found in findings.results)
-            if is_answered or not findings.links:
-                return result
-            return await self._add_sites(tabs, result, findings.links[:_MAX_SITES], evidence)
-
-    async def _ask_engines(self, tabs: BackgroundTabs, query: str, evidence: SearchEvidence | None) -> _Findings:
-        findings = _Findings()
-        for engine, address, selector in self._settings.search_engines:
-            tab_id, page = await self._open(tabs, address.format(q=quote_plus(query)), selector, 6)
-            try:
-                text = await self._read_results(page, engine, query, selector) if page else ""
-                if not text:
-                    continue
-                if evidence is not None:
-                    findings.links += await self._new_links(page, selector, findings.links)
-                findings.results.append(SearchResult(engine, text))
-                if evidence is None or evidence.has_answer(text) or len(findings.results) >= 2:
-                    break
-                # в выдаче нет ни одного варианта рядом со словами вопроса — смотрим ещё один поисковик
-                logging.info("В выдаче %s ответа не видно — добавляю выдачу следующего поисковика.", engine)
-            finally:
-                await tabs.close(tab_id)
+            findings.answers = await self._ask_engines(tabs, query)
+            findings.sources = SourceMerger().merge(findings.answers)
+            findings.verdict = counter.count(findings.sources)
+            if evidence is not None and not findings.verdict.is_clear:
+                await self._sites.read(tabs, findings.sources, findings.verdict, evidence)
+                findings.verdict = counter.count(findings.sources)
         return findings
 
-    @staticmethod
-    async def _open(tabs: BackgroundTabs, url: str, selector: str, wait: float) -> tuple[str, Page | None]:
-        tab_id = await tabs.open(url)
-        page = await tabs.page(tab_id)
-        if page is not None:
-            try:
-                await page.wait_for_selector(selector, timeout=int(wait * 1000))
-            except Exception:
-                pass
-        return tab_id, page
-
-    # --- выдача ---
-    async def _read_results(self, page: Page, engine: str, query: str, selector: str) -> str:
-        """Текст выдачи или '', если она не годится."""
-        text = " ".join((await page.evaluate(RESULTS_TEXT_JS, selector) or "").split())
-        is_unavailable = page.url.startswith("chrome-error://")
-        if (is_unavailable or len(text) < 300 or _CAPTCHA_RE.search(text[:3000])
-                or not self._is_relevant(query, text)):   # выдача «для ботов» не по теме
-            logging.info("Поисковик %s не дал выдачу (капча/пусто) — пробую следующий.", engine)
-            return ""
-        return text
-
-    @staticmethod
-    def _is_relevant(query: str, text: str) -> bool:
-        """Хотя бы одно значимое слово запроса (по основе из 5 букв) есть в выдаче."""
-        text = text.lower()
-        stems = {word[:5] for word in re.findall(r"\w{5,}", query.lower())}
-        return not stems or any(stem in text for stem in stems)
-
-    @staticmethod
-    async def _new_links(page: Page, selector: str, known: list[str]) -> list[str]:
+    async def _ask_engines(self, tabs: BackgroundTabs, query: str) -> list[EngineAnswer]:
+        engines = [engine for engine in self._engines if engine.is_available]
+        started = time.perf_counter()
+        tasks = [asyncio.create_task(engine.ask(tabs, query)) for engine in engines]
         try:
-            return [link for link in await page.evaluate(RESULT_LINKS_JS, selector)
-                    if not _SKIPPED_SITES_RE.search(urlparse(link).netloc) and link not in known]
-        except Exception:
-            return []
+            await self._wait_enough(tasks)
+        finally:   # опоздавших не ждём, а при «Стоп» бросаем всех; каждый сам закроет свою вкладку
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        late = EngineAnswer("", trouble="не успел", seconds=time.perf_counter() - started)
+        answers = [replace(late, engine=engine.name) if task.cancelled() else task.result()
+                   for engine, task in zip(engines, tasks)]
+        for answer in answers:
+            logging.info("🔎 %s: %s за %.1f с", answer.engine, answer.trouble or f"сайтов {len(answer.hits)}", answer.seconds)
+        return answers
 
-    def _join(self, results: list[SearchResult]) -> SearchResult:
-        limit = self._settings.search_result_chars
-        if len(results) == 1:
-            return SearchResult(results[0].engine, results[0].text[:limit])
-        share = limit * 3 // 5
-        return SearchResult(" + ".join(result.engine for result in results),
-                            "\n".join(f"[{result.engine}] {result.text[:share]}" for result in results))
-
-    # --- глубокий поиск ---
-    async def _add_sites(self, tabs: BackgroundTabs, result: SearchResult, links: list[str],
-                         evidence: SearchEvidence) -> SearchResult:
-        """Ответа нет ни в одной выдаче — читаем сами сайты."""
-        parts = [part for link in links if (part := await self._read_site(tabs, link, evidence))]
-        hosts = ", ".join(urlparse(link).netloc for link in links)
-        if not parts:
-            logging.info("🔍 Глубокий поиск: открыл %s — абзацев по вопросу нет.", hosts)
-            return result
-        logging.info("🔍 Глубокий поиск: в выдачах ответа нет — прочитал страницы (%s), нашёл абзацы по вопросу.", hosts)
-        return SearchResult(result.engine + " + страницы",
-                            result.text[:self._settings.search_result_chars // 2] + "\n" + "\n".join(parts))
-
-    async def _read_site(self, tabs: BackgroundTabs, link: str, evidence: SearchEvidence) -> str:
-        """Абзацы сайта про этот вопрос."""
-        tab_id = None   # если сайт не открылся за 8 секунд, вкладка остаётся: см. «Найденные ошибки» в PROGRESS.md
-        try:
-            tab_id, page = await asyncio.wait_for(self._open(tabs, link, "body", 4), 8)
-            if page is None:
-                return ""
-            await asyncio.sleep(0.8)
-            text = await asyncio.wait_for(page.evaluate("() => document.body ? document.body.innerText : ''"), 4)
-            paragraphs = evidence.paragraphs(text or "")
-            return f"[Страница {urlparse(link).netloc}] {paragraphs}" if paragraphs else ""
-        except Exception:
-            return ""
-        finally:
-            if tab_id:
-                await tabs.close(tab_id)
+    async def _wait_enough(self, tasks: list[asyncio.Task[EngineAnswer]]) -> None:
+        """Ждёт всех, но когда двое уже что-то нашли, третьему даёт немного времени."""
+        waiting, deadline = set(tasks), float("inf")
+        while waiting and time.perf_counter() < deadline:
+            left = None if deadline == float("inf") else deadline - time.perf_counter()
+            _, waiting = await asyncio.wait(waiting, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            answered = sum(task.done() and bool(task.result().hits) for task in tasks)
+            if answered >= _ENOUGH_ANSWERS and deadline == float("inf"):
+                deadline = time.perf_counter() + self._settings.search_late_wait

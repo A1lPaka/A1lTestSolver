@@ -19,8 +19,10 @@ from .finish_guard import FinishGuard
 from .navigator import Navigator
 from .numbering import find_by_number
 from .page_look import PageLook
+from .researcher import Researcher
 from .search_hints import SearchHints
 from .search_planner import SearchPlanner
+from .search_report import SearchReport
 from .subject import TestSubject
 
 
@@ -45,7 +47,8 @@ class TestSession:
         self.book = AnswerBook()
         self.hints = SearchHints(self.rules)
         self.planner = SearchPlanner(self.subject, self.rules, self.library, settings)
-        self._adviser = AiAdviser(self.planner, AiMode(settings), settings)
+        self._researcher = Researcher(self.search, AiAdviser(self.planner, AiMode(settings), settings), self.hints,
+                                      SearchReport(settings.search_result_chars))
         self.result = ResultReader(self.tab)
         self._reader = QuestionReader(self.tab)
         self._waiter = QuestionWaiter(self.tab, self._reader, self.book.is_answered, settings)
@@ -98,6 +101,11 @@ class TestSession:
             logging.info("Номер В%d → В%d (модель указала номер вопроса с сайта).", number, found)
         return await self._answerer.answer(found, self.shown[found - 1], values)
 
+    async def research(self, ws_url: str, query: str) -> str:
+        """Ищет в интернете. Возвращает короткий текст для модели или '', если ничего не нашлось."""
+        shown = self.shown if self.ready else []   # страница не читается — вопросы на экране неизвестны
+        return await self._researcher.find(ws_url, self.tab.browser, shown, query)
+
     async def finish_refusal(self) -> str | None:
         """Почему тест ещё нельзя закончить; None — можно."""
         return await self._finish.refusal() if self.ready else None
@@ -149,7 +157,6 @@ class TestSession:
         for question in self.shown:
             if question.has_lists and not question.rows[0].choices:
                 await self._dropdowns.look_inside(question)
-        await self._adviser.advise(self.tab.browser, self.shown)
         return self._describer.describe(PageView(
             snapshot=snapshot, unanswered=unanswered, shown=self.shown, stuck_keys=self.book.stuck,
             has_answers=has_answers, is_literary=bool(self.subject.literary)))

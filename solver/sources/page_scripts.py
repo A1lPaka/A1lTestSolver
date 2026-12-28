@@ -22,19 +22,36 @@ DESCRIPTION_JS = """() => {
   return (m && m.content || '') + ' ' + ((document.querySelector('h1') || {}).innerText || '');
 }"""
 
-# Текст выдачи поисковика.
-RESULTS_TEXT_JS = """(sel) => { const el = document.querySelector(sel) || document.body; return el ? el.innerText : ''; }"""
-
-# Ссылки из заголовков выдачи, по одной с каждого сайта.
-RESULT_LINKS_JS = """(sel) => {
-  const box = document.querySelector(sel) || document.body, out = [], seen = new Set();
-  for (const a of box.querySelectorAll('a[href^="http"]')) {
-    if (!a.querySelector('h2,h3') && !a.closest('h2,h3')) continue;   // только заголовки результатов
-    let u; try { u = new URL(a.href); } catch (e) { continue; }
-    if (seen.has(u.host)) continue; seen.add(u.host); out.push(a.href);
-    if (out.length >= 8) break;
+# Выдача поисковика: сайты по порядку, блок с ответом ИИ и начало страницы (по нему видна капча).
+# Классы у поисковиков часто меняются, поэтому строка выдачи — это заголовок со ссылкой и всё вокруг него
+# до следующего такого заголовка. Проверено на Google и Bing 2026-12-28.
+RESULTS_JS = r"""(sel) => {
+  const box = document.querySelector(sel), hits = [];
+  const linkOf = h => h.closest('a[href]') || h.querySelector('a[href]');
+  const heads = box ? [...box.querySelectorAll('h2, h3')].filter(linkOf) : [];
+  for (const head of heads.slice(0, 12)) {
+    let block = head;
+    while (block.parentElement && block.parentElement !== box
+           && heads.filter(h => block.parentElement.contains(h)).length === 1) block = block.parentElement;
+    const link = linkOf(head), lines = (block.innerText || block.textContent || '').split('\n').map(s => s.trim());
+    if (lines.some(s => /^(Реклама|Промо|Ad|Sponsored)$/i.test(s))) continue;
+    const own = new Set((link.innerText || '').split('\n').map(s => s.trim()));   // заголовок и адрес
+    const isAddress = s => /^https?:\/\/|^[\w.-]+\.[a-zа-яё]{2,}( ›.*)?$/i.test(s);
+    const isService = s => /^(Результаты поиска|Web results|PDF|· Файл PDF|Подробнее)$|^Не найдено:/i.test(s);
+    hits.push({title: head.innerText || head.textContent || '', link: link.href, address: lines.find(s => /^https?:/.test(s)) || '',
+               text: lines.filter(s => s && !own.has(s) && !isAddress(s) && !isService(s)).join(' ').replace(/Подробнее$/, '').slice(0, 600)});
   }
-  return out;
+  let ai = document.querySelector('.cht_ans_root');   // Bing
+  if (!ai) {   // Google и Яндекс: блок узнаём по подписи
+    const label = [...document.querySelectorAll('h1, h2, h3, strong, span, div')].find(e => !e.children.length
+      && /^(Обзор от ИИ|AI Overview|Ответ Алисы|Ответ Нейро|Алиса AI)$/i.test(e.textContent.trim()));
+    ai = label;
+    while (ai && ai !== document.body && (ai.innerText || '').length < 150) ai = ai.parentElement;
+    if (ai === document.body || (ai && heads.some(h => ai.contains(h)))) ai = null;
+  }
+  const aiText = ai ? (ai.innerText || '').split('\n').map(s => s.trim())
+    .filter(s => s && !/^\+\d+$|^(Обзор от ИИ|AI Overview|Нравится|Не нравится|Показать больше)$/i.test(s)).join(' ') : '';
+  return {hits, ai: aiText.slice(0, 600), page: (document.body ? document.body.innerText : '').slice(0, 3000)};
 }"""
 
 # Страница «поиск по картинке»: весь текст и заголовки сайтов, где есть такая картинка.
