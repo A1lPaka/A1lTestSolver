@@ -1,4 +1,8 @@
 """Фоновые вкладки: открыть сайт в Chrome пользователя, не трогая вкладку с тестом."""
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
 from playwright.async_api import Browser, CDPSession, Page
 
 from .chrome import wait_page
@@ -14,6 +18,17 @@ class BackgroundTabs:
     @classmethod
     async def create(cls, browser: Browser) -> "BackgroundTabs":
         return cls(browser, await browser.new_browser_cdp_session())
+
+    @asynccontextmanager
+    async def opened(self, url: str) -> AsyncIterator[str]:
+        """Вкладка на время блока: with даёт её id. Закроется после ошибки, по истечении времени и по «Стоп»,
+        даже если прервали раньше, чем Chrome успел сообщить id."""
+        opening = asyncio.create_task(self.open(url))
+        try:
+            yield await asyncio.shield(opening)
+        finally:
+            with suppress(Exception):   # не открылась — закрывать нечего
+                await self.close(await asyncio.wait_for(opening, 3))
 
     async def open(self, url: str) -> str:
         """Открывает вкладку и возвращает её id."""

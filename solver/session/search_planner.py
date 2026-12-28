@@ -13,7 +13,7 @@ _SITE_PHRASES_RE = re.compile(
     r"\s*(?:Выберите\s+(?:один|несколько)\s+из\s+\d+\s+вариант\w*\s+ответ\w*|"
     r"Можно\s+выбрать\s+несколько\s+вариантов|Варианты\s+ответов|Запишите\s+ответ|Введите\s+ответ)\s*:?\s*", re.I)
 _NAME_INSIDE_RE = re.compile(r"(?<=[а-яёa-z,]\s)[А-ЯЁA-Z][а-яёa-z]{2,}")   # имя собственное в середине вопроса
-_NOT_CHECKED = (QuestionType.GRID, QuestionType.ORDER, QuestionType.MATCH_DRAG)   # для них запрос не составить
+_SHORT_TITLED = (QuestionType.ORDER, QuestionType.MATCH_DRAG)   # «Расставьте этапы»: по заголовку тему не узнать
 
 
 class SearchPlanner:
@@ -62,8 +62,6 @@ class SearchPlanner:
 
     def required_query(self, question: Question) -> str | None:
         """Запрос для обязательной проверки или None, если она не нужна."""
-        if question.ai_answer:
-            return None   # уже ответил режим ИИ
         if question.picture.holds_question:
             return None   # искать нечего: слов вопроса скрипт не знает, их видит только модель на снимке
         stress = StressQuestion(question)
@@ -80,7 +78,7 @@ class SearchPlanner:
             return False   # опрос и форма регистрации — искать нечего
         if self._is_about_meaning(question):
             return True    # «тема», «почему ушёл», «что символизирует» — в тексте прямо не сказано
-        if self.is_in_notes(question):
+        if self.is_in_notes(question) or (self._subject.has_whole_notes and question.type in _SHORT_TITLED):
             return False   # весь конспект уже у модели; если темы там нет, она вызовет поиск сама
         if question.passages and question.passages_have_answer:
             return False   # деталь сюжета — ответ в отрывках из текста
@@ -94,8 +92,7 @@ class SearchPlanner:
     def _is_risky(self, question: Question) -> bool:
         """Вопросы, где модель уверенно ошибается."""
         # любой вопрос на знание (кроме расчётов) сверяем с интернетом
-        if (self._settings.verify_all_knowledge and question.type not in _NOT_CHECKED
-                and not self._rules.is_calculation(question)):
+        if self._settings.verify_all_knowledge and not self._rules.is_calculation(question):
             return True
         # варианты-картинки: модель выбирает по памяти и легко путает (Хрущёв ↔ Брежнев)
         if question.options_are_pictures or self._rules.asks_date(question):
@@ -133,7 +130,12 @@ class SearchPlanner:
     def _option_words(question: Question) -> list[str]:
         if question.options_are_pictures:
             return []   # варианты «Картинка N» в запросе бесполезны — только суть вопроса
-        return question.pairs.left if question.type is QuestionType.PAIRS else question.option_texts
+        return {
+            QuestionType.PAIRS: question.pairs.left,
+            QuestionType.GRID: list(question.table.rows),
+            QuestionType.ORDER: [card.text for card in question.cards],
+            QuestionType.MATCH_DRAG: [card.text for card in question.cards],
+        }.get(question.type, question.option_texts)
 
     def _context(self, text: str) -> str:
         """Произведение или тема, если без них запрос ищет что попало («Какой из них амфотерный?»)."""

@@ -155,18 +155,22 @@ class TestSearch:
     question = choice("Как называется столица Австралии?", "Сидней", "Канберра")
     page = "Столица Австралии — Канберра. Канберра стала столицей Австралии. В Австралии столица — город Канберра."
 
-    def test_hint_names_confirmed_option(self) -> None:
-        assert "«Канберра»" in SearchEvidence(self.question).hint(self.page)
+    def test_supported_option(self) -> None:
+        evidence = SearchEvidence(self.question)
+        assert evidence.is_countable and evidence.supported_option(self.page) == "Канберра"
+        assert evidence.supported_option("Столица Австралии — не Сидней, а Канберра.") == ""
+        assert evidence.supported_option("Канберра: погода и билеты.") == ""
 
-    def test_weak_advantage_does_not_argue_with_model(self) -> None:
-        assert SearchEvidence(self.question).hint(self.page.split(". ", 2)[0] + ". " + self.page.split(". ")[1], "Сидней") == ""
+    def test_votes_are_not_counted_for_errors_and_numbers(self) -> None:
+        assert not SearchEvidence(choice("Какое слово лишнее?", "дом", "кот")).is_countable
+        assert not SearchEvidence(choice("Сколько лун у планеты?", "2", "5")).is_countable
 
     def test_has_answer(self) -> None:
         assert SearchEvidence(self.question).has_answer(self.page)
         assert not SearchEvidence(self.question).has_answer("Погода в Австралии жаркая.")
 
     def test_one_option_does_not_break(self) -> None:
-        assert "«Канберра»" in SearchEvidence(choice("Как называется столица Австралии?", "Канберра")).hint(self.page)
+        assert SearchEvidence(choice("Как называется столица Австралии?", "Канберра")).supported_option(self.page) == "Канберра"
 
     def test_stress(self) -> None:
         stress = StressQuestion(choice("Где верно?", "квАртал", "квартАл"))

@@ -9,6 +9,8 @@ from browser_use.llm.messages import UserMessage
 from playwright.async_api import async_playwright
 
 from solver.events import SearchDone, SearchStarted
+from solver.model import AgentActions
+from solver.model.action_params import WebSearchAction
 from solver.model.thinking import ThinkingPolicy
 from solver.page import QuestionDescriber
 from solver.questions import Question, QuestionRules
@@ -17,7 +19,7 @@ from solver.session import TestSession, TestSubject
 from solver.session.ai_adviser import AiAdviser
 from solver.session.ai_prompt import AiPrompt
 from solver.session.search_planner import SearchPlanner
-from solver.sources import AiMode, ReferenceLibrary
+from solver.sources import AiMode, ReferenceLibrary, Source
 from solver.sources.ai_mode_page import AI_MODE_STATE_JS, AiModePage, AiPageState
 
 SAVED_PAGE = Path(__file__).parent / "pages_google" / "ai_mode.html"
@@ -159,63 +161,53 @@ class FakeAi:
         return self._answer
 
 
-def advised(question: Question, answer: str) -> Question:
-    asyncio.run(AiAdviser(planner(), FakeAi(answer), Settings()).advise(object(), [question]))
-    return question
+def advised(question: Question, answer: str) -> Source | None:
+    return asyncio.run(AiAdviser(planner(), FakeAi(answer), Settings()).ask(object(), question))
 
 
 @pytest.mark.parametrize("options, answer, expected", [
-    (("Аполлона", "Зевса"), "ОТВЕТ: Зевса.\nНе Аполлона.", ["Зевса"]),
-    (("Аполлона", "Зевса"), "ОТВЕТ: Аполлона или Зевса", []),
-    (("Аполлона", "Зевса"), "Скорее всего, Зевса", []),
-    (("квАртал", "квартАл"), "ОТВЕТ: кварта́л", ["квартАл"]),
-    (("a", "the", "–"), "ОТВЕТ: –", ["–"]),
+    (("Аполлона", "Зевса"), "ОТВЕТ: Зевса.\nНе Аполлона.", "Зевса"),
+    (("Аполлона", "Зевса"), "ОТВЕТ: Аполлона или Зевса", ""),
+    (("Аполлона", "Зевса"), "Скорее всего, Зевса", ""),
+    (("квАртал", "квартАл"), "ОТВЕТ: кварта́л", "квартАл"),
+    (("a", "the", "–"), "ОТВЕТ: –", "–"),
 ])
-def test_option_is_taken_only_if_clear(options: tuple, answer: str, expected: list) -> None:
-    assert advised(choice("Что здесь верно указано?", *options), answer).ai_options == expected
+def test_option_is_taken_only_if_clear(options: tuple, answer: str, expected: str) -> None:
+    assert advised(choice("Что здесь верно указано?", *options), answer).option == expected
 
 
 def test_empty_verdict_is_not_an_answer() -> None:
-    assert advised(choice("Чей храм стоит на холме?", "Аполлона", "Зевса"), "ОТВЕТ: .\nМогу рассказать подробнее.").ai_answer == ""
+    assert advised(choice("Чей храм стоит на холме?", "Аполлона", "Зевса"), "ОТВЕТ: .\nМогу рассказать подробнее.") is None
 
 
 def test_several_options() -> None:
-    def options(answer: str) -> list[str]:
-        return advised(choice("Что проводит ток?", "медь", "графит", "сера", type_="multi"), answer).ai_options
-    assert options("ОТВЕТ: медь | графит") == ["медь", "графит"] and options("ОТВЕТ: медь | вода") == []
+    def option(answer: str) -> str:
+        return advised(choice("Что проводит ток?", "медь", "графит", "сера", type_="multi"), answer).option
+    assert option("ОТВЕТ: медь | графит") == "медь | графит" and option("ОТВЕТ: медь | вода") == ""
 
 
-@pytest.mark.parametrize("answer", ["ОТВЕТ: Зевса", ""])
-def test_question_is_asked_once(answer: str) -> None:
-    ai = FakeAi(answer)
-    adviser = AiAdviser(planner(), ai, Settings())
-    for _ in range(3):   # на каждом шаге вопрос со страницы читается заново
-        asyncio.run(adviser.advise(object(), [choice("Чей храм стоит на холме?", "Аполлона", "Зевса")]))
-    assert ai.asked == 1
-
-
-def test_model_gets_advice_and_does_not_search() -> None:
+def test_ai_is_not_asked_before_search() -> None:
     session = TestSession(Settings(), TestSubject(), ReferenceLibrary(Settings()), lambda event: None)
     session.tab.page = SimpleNamespace(is_closed=lambda: False)
-    question = advised(choice("Чей храм стоит на холме?", "Аполлона", "Зевса"), "ОТВЕТ: Зевса")
+    question = choice("Чей храм стоит на холме?", "Аполлона", "Зевса")
     session.shown = [question]
     thinking = ThinkingPolicy(Settings(), session).decide([UserMessage(content="шаг")])
-    assert not thinking.mode and "ИИ" in thinking.reason
-    assert session.planner.required_query(question) is None
-    assert "в вариантах это «Зевса»" in QuestionDescriber(QuestionRules()).describe(1, question, False, False)
-    failed = advised(choice("Чей храм стоит на холме?", "Аполлона", "Зевса"), "")
-    assert session.planner.required_query(failed)   # не ответил — обычный поиск
+    assert not thinking.mode and "сначала поиск" in thinking.reason
+    assert session.planner.required_query(question) and "ИИ" not in QuestionDescriber(QuestionRules()).describe(1, question, False, False)
 
 
-def test_search_is_reported():
-    """Окно узнаёт, когда программа ищет. Сломался поиск — конец всё равно придёт, иначе аватар искал бы вечно."""
-    events = []
+@pytest.mark.parametrize("trouble", [None, RuntimeError("Chrome закрыт")], ids=["нашёл", "поиск сломался"])
+def test_search_is_reported(trouble: Exception | None) -> None:
+    """Окно узнаёт, когда модель ищет. Сломался поиск — конец всё равно придёт, иначе аватар искал бы вечно."""
+    events: list[Any] = []
+    session = TestSession(Settings(), TestSubject(), ReferenceLibrary(Settings()), events.append)
 
-    class BrokenAi(FakeAi):
-        async def ask(self, browser, prompt):
-            events.append("запрос")
-            raise RuntimeError("Chrome закрыт")
-    with pytest.raises(RuntimeError):
-        asyncio.run(AiAdviser(planner(), BrokenAi(""), Settings(), events.append).advise(
-            object(), [choice("Чей храм стоит на холме?", "Аполлона", "Зевса")]))
+    async def research(ws_url: str, query: str) -> str:
+        events.append("запрос")
+        if trouble:
+            raise trouble
+        return "Результаты поиска"
+
+    session.research = research
+    asyncio.run(AgentActions(Settings(), session).web_search(WebSearchAction(query="чей храм"), SimpleNamespace(cdp_url="")))
     assert events == [SearchStarted(), "запрос", SearchDone()]

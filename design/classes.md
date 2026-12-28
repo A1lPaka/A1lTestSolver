@@ -17,7 +17,9 @@ flowchart TD
     Run --> Report[Report, RunHistory: отчёт и журнал]
     Model --> Actions[AgentActions: что модель может сделать]
     Actions --> Session[TestSession: бригадир]
-    Actions --> Search[WebSearch: поиск в интернете]
+    Session --> Research[Researcher: поиск по вопросу целиком]
+    Research --> Search[WebSearch: три поисковика сразу и сами сайты]
+    Research --> Ai[AiAdviser: режим ИИ Google, запасной]
     Session --> Reader[QuestionReader: находит вопросы]
     Session --> Describer[QuestionDescriber: объясняет вопрос модели]
     Session --> Writers[AnswerWriter: ставит ответ]
@@ -43,7 +45,7 @@ flowchart TD
 | `QuestionRules` | о чём вопрос: опрос, расчёт, дата, правописание, смысл текста | `rules.py` |
 | `QuestionDifficulty` | почему вопрос сложный и модели нужно подумать | `difficulty.py` |
 | `OptionMatcher` | находит вариант по тексту модели, даже с опечаткой | `matching.py` |
-| `SearchEvidence` | что выдача поиска говорит о каждом варианте | `evidence.py` |
+| `SearchEvidence` | за какой вариант один найденный текст | `evidence.py` |
 | `StressQuestion` | вопрос на ударение: что искать и какой вариант подтвердился | `stress.py` |
 
 ### Расчёты: `solver/solvers/` (этап 5.2, готово)
@@ -80,9 +82,11 @@ flowchart TD
 | `Navigator` | кнопки «Далее», «Ответить», «Продолжить»; финальную не нажимает | `navigator.py` |
 | `FinishGuard` | проверяет, что неотвеченных вопросов не осталось | `finish_guard.py` |
 | `SearchPlanner` | нужен ли поиск по вопросу и какой запрос | `search_planner.py` |
-| `AiAdviser` | спрашивает режим ИИ один раз на вопрос и находит названный вариант | `ai_adviser.py` |
+| `Researcher` | поиск по вопросу целиком: хватает ли найденного, звать ли режим ИИ | `researcher.py` |
+| `SearchReport` | короткий текст о найденном для модели | `search_report.py` |
+| `AiAdviser` | запасной источник: спрашивает режим ИИ и находит названный вариант | `ai_adviser.py` |
 | `AiPrompt` | текст запроса: вопрос и варианты, без личных данных | `ai_prompt.py` |
-| `SearchHints` | какой вариант подтверждает выдача поиска | `search_hints.py` |
+| `SearchHints` | помнит итоги поиска и объясняет их модели: сходятся источники, спорят или ответа нет | `search_hints.py` |
 
 `SearchPlanner`, `SearchHints`, `AnswerBook`, `Answerer` и `TestSubject` добавлены к первому плану: без них `TestSession` остался бы слишком большим.
 
@@ -117,13 +121,17 @@ flowchart TD
 | `TestTitle` | что понятно из заголовка: тема, произведение, опрос | `test_title.py` |
 | `LiteraryWork` | произведение: название, автор и тот ли текст скачан | `test_title.py` |
 | `BookFinder`, `BookText` | ищет полный текст произведения | `book_finder.py` |
-| `WebSearch`, `SearchResult` | поиск в интернете, считает лимит | `web_search.py` |
+| `WebSearch`, `SearchFindings` | спрашивает все поисковики сразу, при нужде зовёт чтение сайтов, считает лимит | `web_search.py` |
+| `SearchEngine` | один поисковик: открыть выдачу, прочитать, запомнить неудачи | `search_engine.py` |
+| `SourceMerger`, `Source`, `SearchHit`, `EngineAnswer`, `SourceKind` | общий список сайтов без повторов | `search_results.py` |
+| `VoteCounter`, `Verdict`, `Agreement` | сколько независимых источников за каждый вариант и сходятся ли они | `source_votes.py` |
+| `SiteReader` | глубокий поиск: абзацы с самих сайтов | `site_reader.py` |
 | `AiMode` | спрашивает режим ИИ Google, ждёт ответ, после двух неудач подряд выключается | `ai_mode.py` |
 | `AiModePage`, `AiPageState` | **всё, что зависит от страницы Google**: адрес, где ответ, дописан ли он, капча | `ai_mode_page.py` |
 | `IncognitoPage` | одно свёрнутое окно инкогнито на весь тест | `incognito.py` |
 | `ImageSearch`, `ImageLabel` | поиск по картинке | `image_search.py` |
 
-К первому плану добавлены `BackgroundTabs` (фоновые вкладки нужны трём видам поиска) и `LiteraryWork` (вместо общей переменной `REF_WORK`). `ChromeTab`, `Notes`, `Passage`, `BookText`, `SearchResult`, `ImageLabel` — просто данные, без своей работы.
+К первому плану добавлены `BackgroundTabs` (фоновые вкладки нужны трём видам поиска) и `LiteraryWork` (вместо общей переменной `REF_WORK`). `ChromeTab`, `Notes`, `Passage`, `BookText`, `SearchFindings`, `Source`, `ImageLabel` — просто данные, без своей работы.
 
 JavaScript для этих страниц лежит рядом, в `page_scripts.py`. Подключение к Chrome и поиск вкладки по id — функции в `chrome.py`: памяти у них нет.
 

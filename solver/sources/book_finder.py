@@ -1,5 +1,6 @@
 """Полный текст произведения: Викитека, а если там нет — поисковики."""
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote_plus, unquote
@@ -9,13 +10,19 @@ from ..run.settings import Settings
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .chrome import connected_browser
-from .page_scripts import BOOK_CHAPTERS_JS, BOOK_LINKS_JS, MAIN_TEXT_JS, WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS
+from .page_scripts import BOOK_CHAPTERS_JS, MAIN_TEXT_JS, WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS
+from .search_engine import SearchEngine
+from .search_results import EngineAnswer
 from .test_title import LiteraryWork
 
 _MIN_TEXT = 2000        # короче — это не произведение, а его описание
 _ENOUGH_TEXT = 40_000   # столько текста хватает, вторую страницу не ищем
+_MAX_LINKS = 6          # столько ссылок берём из одной выдачи
 _TOO_SHORT = "мало текста"
 _WIKISOURCE_SEARCH = "https://ru.wikisource.org/w/index.php?ns0=1&search="
+
+# Видео, соцсети и сами поисковики: текста книги там нет
+_NOT_BOOKS_RE = re.compile(r"^(?:youtube\.com|youtu\.be|rutube\.ru|vk\.com|vk\.ru|ok\.ru|dzen\.ru|ya\.ru|(?:google|yandex|bing)\.[a-z.]+)$", re.I)
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,8 @@ class BookFinder:
         self._tell = tell
         self._tabs: BackgroundTabs | None = None
         self._found: list[BookText] = []
+        self._engines = [SearchEngine(*engine, settings.search_wait) for engine in settings.search_engines]
+        self._addresses: dict[str, str] = {}   # ссылка → где на самом деле оказались: Google ведёт через свою страницу
 
     async def find(self) -> list[BookText]:
         async with connected_browser(self._ws_url) as browser:
@@ -55,19 +64,26 @@ class BookFinder:
     async def _search_engines(self, seen: set[str]) -> None:
         """Поисковики по очереди, пока текст не найдётся. seen — ссылки, которые уже читали."""
         for query in (self._work.query, f"{self._work.name} текст онлайн"):
-            for engine, address, selector in self._settings.search_engines:
+            for engine in self._engines:
                 if self._found:
                     return
-                try:
-                    links = await self._run(address.format(q=quote_plus(query)), BOOK_LINKS_JS, wait_for=selector) or []
-                except Exception:
-                    links = []
-                links = [link for link in links if link not in seen]
+                answer = await engine.ask(self._tabs, query)
+                links = self._book_links(answer, seen)
                 seen.update(links)
-                self._tell(Note(f"🔎 {engine}: «{query}» — ссылок: {len(links)}"))
+                self._tell(Note(f"🔎 {engine.name}: «{query}» — {answer.trouble or f'ссылок: {len(links)}'}"))
                 await self._read_links(links)
 
+    @staticmethod
+    def _book_links(answer: EngineAnswer, seen: set[str]) -> list[str]:
+        """Новые ссылки, где может быть текст, без повторов."""
+        links = [hit.link for hit in answer.hits if hit.link and not hit.is_ai and not _NOT_BOOKS_RE.search(hit.site)]
+        return [link for link in dict.fromkeys(links) if link not in seen][:_MAX_LINKS]
+
     # --- чтение страниц ---
+    def _address(self, link: str) -> str:
+        """Настоящий адрес уже открытой страницы."""
+        return self._addresses.get(link, link)
+
     async def _read_links(self, links: list[str]) -> None:
         queue = links[:4]
         done = 0
@@ -81,20 +97,20 @@ class BookFinder:
                 try:
                     text = await self._main_text(url)
                 except Exception as error:
-                    self._tell(Note(f"📖 {url[:80]}: не открылась ({type(error).__name__})"))
+                    self._tell(Note(f"📖 {self._address(url)[:80]}: не открылась ({type(error).__name__})"))
                     continue
             problem = self._problem(text)
-            author_page = await self._author_page(url) if problem == _TOO_SHORT else None
+            author_page = await self._author_page(self._address(url)) if problem == _TOO_SHORT else None
             if author_page and author_page not in queue:
                 self._tell(Note(f"📖 Викитека: страница-развилка — перехожу на «{unquote(author_page.rsplit('/wiki/', 1)[-1])[:60]}»"))
                 queue.insert(queue.index(url) + 1, author_page)
                 continue
             if problem:
-                self._tell(Note(f"📖 {url[:80]}: {problem} — пропускаю"))
+                self._tell(Note(f"📖 {self._address(url)[:80]}: {problem} — пропускаю"))
                 continue
             if book.get("pages", 0) > 1:
                 self._tell(Note(f"📚 собрал по главам: {book['pages']} стр., {len(text)} символов за {book['seconds']} с"))
-            self._found.append(BookText(url, text))
+            self._found.append(BookText(self._address(url), text))
             if sum(len(found.text) for found in self._found) > _ENOUGH_TEXT or len(self._found) >= 2:
                 return
 
@@ -152,6 +168,7 @@ class BookFinder:
                 await asyncio.sleep(1.0)
             else:
                 await self._wait_for(page, wait_for)
+            self._addresses[url] = page.url
             return await asyncio.wait_for(page.evaluate(js, argument), limit)
         finally:
             await self._tabs.close(tab_id)
