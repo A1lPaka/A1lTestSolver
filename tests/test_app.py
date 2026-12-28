@@ -17,7 +17,8 @@ from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
 from solver.events import (
-    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown, Stage, StageStarted,
+    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
+    SearchDone, SearchStarted, Stage, StageStarted,
 )
 from solver.model.installed_models import installed_models
 from solver.sources import Chrome, ChromeLauncher
@@ -357,6 +358,16 @@ def test_avatar_replaces_answers(program):
     assert FakeRun.last.is_stopped
     window.close()
     assert not avatar.isVisible() and not avatar._timer.isActive()
+
+
+def test_avatar_shows_search(running, monkeypatch):
+    """Лупа, пока ищет. Ждём человека — убирает, помог — достаёт снова."""
+    seen = []
+    monkeypatch.setattr(running._screens.progress, "show_search", seen.append)
+    for event in (SearchStarted(), HumanNeeded("Проверка", HumanPlace.GOOGLE, "g"), HumanDone(), SearchDone(),
+                  HumanNeeded("Ответьте", HumanPlace.TEST, "t"), HumanDone()):
+        FakeRun.last.happened.emit(event)
+    assert seen == [True, False, True, False, False, False]
 
 
 def test_done_goes_to_tray_and_notice_opens_answers(running):

@@ -2,7 +2,8 @@
 from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
-    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, StageStarted,
+    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, SearchDone,
+    SearchStarted, StageStarted,
 )
 from ui.avatar import Avatar
 from ui.avatar_window import AvatarWindow
@@ -61,9 +62,14 @@ class RunScreens(QObject):
             case AnswerGiven(question, values):
                 self._answer = self._numbers.get(question, ""), "\n".join(values)
                 self.progress.show_answer(*self._answer)
+            case SearchStarted() | SearchDone():
+                self._is_searching = isinstance(event, SearchStarted)
+                self.progress.show_search(self._is_searching)
             case HumanNeeded(text):
                 self.progress.show_request(text)
+                self.progress.show_search(False)    # пока ждём человека, поиск стоит
             case HumanDone():
+                self.progress.show_search(self._is_searching)
                 self.progress.show_stage(self._stage)
                 self.progress.show_answer(*self._answer)
             case HelpNeeded(text):
@@ -77,6 +83,7 @@ class RunScreens(QObject):
         """Новый тест: от прошлого ничего не остаётся."""
         self._numbers: dict[str, str] = {}    # номер вопроса по его тексту: в событии с ответом номера нет
         self._stage = ""
+        self._is_searching = False
         self._answer = "", ""               # номер вопроса и последний ответ: вернуть их после просьбы о помощи
         self._warnings: list[str] = []
         self._errors: list[str] = []

@@ -146,7 +146,8 @@ class AgentActions:
         session.search.count(params.query)
         evidence = session.hints.evidence(session.shown, params.query) if session.ready else None
         try:
-            found = await session.search.find(browser_session.cdp_url, params.query, evidence)
+            with session.searching():
+                found = await session.search.find(browser_session.cdp_url, params.query, evidence)
         except Exception as error:
             return ActionResult(error=f"Поиск не удался ({error}). Отвечай сам.")
         if not found.text:

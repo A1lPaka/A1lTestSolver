@@ -8,6 +8,7 @@ import pytest
 from browser_use.llm.messages import UserMessage
 from playwright.async_api import async_playwright
 
+from solver.events import SearchDone, SearchStarted
 from solver.model.thinking import ThinkingPolicy
 from solver.page import QuestionDescriber
 from solver.questions import Question, QuestionRules
@@ -204,3 +205,17 @@ def test_model_gets_advice_and_does_not_search() -> None:
     assert "в вариантах это «Зевса»" in QuestionDescriber(QuestionRules()).describe(1, question, False, False)
     failed = advised(choice("Чей храм стоит на холме?", "Аполлона", "Зевса"), "")
     assert session.planner.required_query(failed)   # не ответил — обычный поиск
+
+
+def test_search_is_reported():
+    """Окно узнаёт, когда программа ищет. Сломался поиск — конец всё равно придёт, иначе аватар искал бы вечно."""
+    events = []
+
+    class BrokenAi(FakeAi):
+        async def ask(self, browser, prompt):
+            events.append("запрос")
+            raise RuntimeError("Chrome закрыт")
+    with pytest.raises(RuntimeError):
+        asyncio.run(AiAdviser(planner(), BrokenAi(""), Settings(), events.append).advise(
+            object(), [choice("Чей храм стоит на холме?", "Аполлона", "Зевса")]))
+    assert events == [SearchStarted(), "запрос", SearchDone()]

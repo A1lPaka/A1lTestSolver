@@ -1,4 +1,4 @@
-"""Окошко с аватаром: он выезжает снизу, просыпается, а потом покой по кругу."""
+"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу, а когда программа ищет в интернете — поиск."""
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -15,6 +15,8 @@ from ui.theme import Win98Theme
 
 RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
+SEARCH_END_MS = 2000    # поиск кончился: сколько ещё ждать нового, прежде чем убирать лупу
+READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
 USUAL_ZOOM = 2     # точка окна при масштабе Windows 100 %: для него указан размер в настройках аватара
 
 
@@ -29,6 +31,11 @@ class AvatarView(PixelWidget):
         self._ready: dict[int, QPixmap] = {}    # кадры нужного размера: каждый готовится, когда понадобился впервые
         self._frame = 0                         # номер кадра, который сейчас виден
         self.is_awake = False
+        self._is_calm = False         # сейчас покой, его можно прервать поиском
+        self._is_searching = False
+        self._search_place = 0        # докуда дошла лента поиска: следующий поиск продолжит с этого места
+        self._search_end = QTimer(self, singleShot=True, interval=SEARCH_END_MS)
+        self._search_end.timeout.connect(self._end_search)
         self._timer = QTimer(self, timerType=Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._next_frame)
         self._hidden_part = 0.0    # какая доля роста ещё не выехала
@@ -43,6 +50,7 @@ class AvatarView(PixelWidget):
     def show_avatar(self, avatar: Avatar | None) -> None:
         self._avatar = avatar
         self._ready = {}
+        self._forget_search()
         self.wake_up()
 
     def change_settings(self, settings: AvatarSettings) -> None:
@@ -64,6 +72,8 @@ class AvatarView(PixelWidget):
 
     def _picture(self) -> QPixmap:
         if self._frame not in self._ready:
+            if len(self._ready) >= READY_LIMIT:
+                del self._ready[next(iter(self._ready))]    # самый старый
             image, settings = self._avatar.frames[self._frame], self._avatar.settings
             self._ready[self._frame] = scaled(with_dots(image) if settings.has_dots else image,
                                               settings.size * self.theme.zoom / USUAL_ZOOM)
@@ -80,16 +90,49 @@ class AvatarView(PixelWidget):
     def play(self) -> None:
         """Показать всё с самого начала: выезжает снизу и просыпается."""
         self._timer.stop()
+        self._forget_search()
         self.wake_up()
         self._show_risen(1.0)
         self._rise.start()
 
     def play_idle(self) -> None:
         """Сразу покой, без пробуждения."""
+        self._forget_search()
+        self._play_awake()
+
+    def play_search(self) -> None:
+        """Сразу поиск: начало, а потом по кругу."""
+        self._forget_search()
+        self._is_searching = True
+        self._play_awake()
+
+    def _play_awake(self) -> None:
         self._rise.stop()
         self._show_risen(0.0)
         self.wake_up(is_awake=True)
         self._timer.start()
+
+    def show_search(self, is_on: bool) -> None:
+        """Поиск начался или кончился. Ещё не проснулся — сначала проснётся. Конец не сразу: вдруг тут же новый поиск."""
+        if not is_on:
+            self._search_end.start()
+            return
+        self._search_end.stop()
+        self._is_searching = True
+        if self._is_calm and self._has_search:
+            self._next_frame()    # не ждёт, пока кончится долгий кадр покоя
+
+    def _end_search(self) -> None:
+        self._is_searching = False
+
+    def _forget_search(self) -> None:
+        self._search_end.stop()
+        self._is_searching = False
+        self._search_place = 0
+
+    @property
+    def _has_search(self) -> bool:
+        return bool(self._avatar and (self._avatar.settings.search or self._avatar.settings.search_start))
 
     def stop_on(self, frame: int) -> None:
         """Замереть на кадре, чтобы его рассмотреть."""
@@ -99,10 +142,11 @@ class AvatarView(PixelWidget):
         self._show_risen(0.0)
 
     def _live(self) -> Iterator[tuple[int, int]]:
-        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой без конца.
+        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой, который прерывает поиск.
 
         Ленту в редакторе меняют на ходу, поэтому она каждый раз берётся из настроек заново.
         """
+        self._is_calm = False
         place = 0
         while self._avatar and not self.is_awake and place < len(self._avatar.settings.wake):
             step = self._avatar.settings.wake[place]
@@ -111,6 +155,10 @@ class AvatarView(PixelWidget):
         self.is_awake = True
         place = 0
         while self._avatar:
+            if self._is_searching and self._has_search:
+                yield from self._search()
+                continue
+            self._is_calm = True
             idle = self._avatar.settings.idle
             if idle:
                 step = idle[place % len(idle)]
@@ -120,6 +168,22 @@ class AvatarView(PixelWidget):
                 yield self._frame if self._frame in self._avatar.frames else next(iter(self._avatar.frames)), WAIT_MS
         while True:
             yield 0, WAIT_MS    # аватаров нет
+
+    def _search(self) -> Iterator[tuple[int, int]]:
+        """Достал лупу, читает, пока идёт поиск, и убрал её."""
+        self._is_calm = False
+        start = self._avatar.settings.search_start
+        for step in start:
+            yield step.frame, step.duration()
+        while self._is_searching and self._has_search:
+            steps = self._avatar.settings.search or start[-1:]    # по кругу нечего: стоит на последнем кадре начала
+            if not steps:
+                break
+            step = steps[self._search_place % len(steps)]
+            self._search_place += 1
+            yield step.frame, step.duration()
+        for step in reversed(start):
+            yield step.frame, step.duration()
 
     def _next_frame(self) -> None:
         self._frame, duration = next(self._frames)

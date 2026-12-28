@@ -18,6 +18,8 @@ USUAL_MS = 83                 # 12 кадров в секунду, как в Pix
 LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200)}
 MS_LIMITS = (10, 60_000)
 
+ANIMATIONS = ("wake", "idle", "search_start", "search")    # ленты кадров в настройках
+
 
 @dataclass(frozen=True)
 class Step:
@@ -47,6 +49,8 @@ class AvatarSettings:
     shift_y: int = 0                    # то же вниз; меньше нуля — вверх
     wake: Steps = ()                    # пробуждение: один раз в начале
     idle: Steps = ()                    # покой: по кругу
+    search_start: Steps = ()            # начинает искать в интернете: один раз, а в конце то же самое задом наперёд
+    search: Steps = ()                  # ищет: по кругу
 
 
 @dataclass(frozen=True)
@@ -96,7 +100,7 @@ class AvatarFolder:
 
     def save(self, name: str, settings: AvatarSettings) -> None:
         saved = asdict(settings)
-        for animation in ("wake", "idle"):
+        for animation in ANIMATIONS:
             saved[animation] = [[step.frame, step.ms, step.ms_to] if step.is_random else [step.frame, step.ms]
                                 for step in getattr(settings, animation)]
         text = json.dumps(saved, ensure_ascii=False, indent=2)
@@ -147,7 +151,7 @@ def _checked(saved: dict, frames: list[int]) -> AvatarSettings:
             low, high = LIMITS[one.name]
             if type(value) in (int, float) and low <= value <= high:
                 good[one.name] = type(one.default)(value)
-        elif one.name in ("wake", "idle"):
+        elif one.name in ANIMATIONS:
             good[one.name] = _checked_steps(value, frames)
         elif one.name == "background":
             if isinstance(value, str) and is_color(value):

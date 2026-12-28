@@ -56,6 +56,9 @@ class RunWindow(Win98Window):
         self._answer_label.set_text("Нужна ваша помощь")
         self._answer.set_text(text)
 
+    def show_search(self, is_on: bool) -> None:
+        """Идёт ли поиск в интернете. В обычном окне этого не видно, показывает аватар."""
+
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")

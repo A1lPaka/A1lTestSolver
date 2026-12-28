@@ -16,6 +16,7 @@ from avatar_editor.editor_window import EditorWindow
 from qt_wait import wait_for
 from ui.avatar import AvatarFolder, AvatarSettings, Step
 from ui.avatar.avatar_files import AVATARS_DIR
+from ui.avatar.avatar_view import READY_LIMIT
 from ui.avatar.dots import with_dots
 from ui.avatar_window import AvatarWindow
 from ui.theme import Win98Theme
@@ -149,6 +150,40 @@ def test_without_idle_stays_as_woke(folder):
     folder.save("Кот", AvatarSettings(wake=(Step(1), Step(3))))
     _, view = view_of(folder.load("Кот"))
     assert [frame for frame, _ in life(view, 5)] == [1, 3, 3, 3, 3]
+
+
+def test_search_interrupts_calm(folder):
+    """Лупа: начало, по кругу, а в конце начало задом наперёд. Следующий поиск читает дальше с того же места."""
+    folder.save("Кот", AvatarSettings(wake=(Step(1),), idle=(Step(1, 5000),), search_start=(Step(2), Step(3)),
+                                      search=(Step(4), Step(1), Step(3))))
+    _, view = view_of(folder.load("Кот"))
+    view.show_search(True)    # ещё просыпается: сначала досыпает
+    assert [frame for frame, _ in life(view, 5)] == [1, 2, 3, 4, 1]
+    view.show_search(False)
+    view.show_search(True)    # тут же новый поиск: лупу не убирает
+    assert not view._search_end.isActive() and [frame for frame, _ in life(view, 2)] == [3, 4]
+    view._end_search()
+    assert [frame for frame, _ in life(view, 4)] == [1, 3, 2, 1] and view._timer.interval() == 5000
+    view.show_search(True)
+    assert [frame for frame, _ in life(view, 3)] == [2, 3, 3]
+
+
+def test_no_search_frames_stays_calm(folder):
+    _, view = view_of(folder.load("Кот"))
+    view.show_search(True)
+    assert [frame for frame, _ in life(view, 5)] == [1, 2, 3, 4, 1]
+
+
+def test_mine_reads_whole_line(folder):
+    """Строка в лупе бежит до конца и начинается снова, а готовых кадров в памяти немного."""
+    _, view = view_of(folder.load(MINE))
+    view.play_search()
+    seen = []
+    for _ in range(171):
+        seen.append(view._frame)
+        view._picture()
+        view._next_frame()
+    assert seen == [56, 57, 58, 59, *range(60, 222), *range(60, 65)] and len(view._ready) == READY_LIMIT
 
 
 def test_rises_from_below(folder):

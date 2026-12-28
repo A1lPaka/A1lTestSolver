@@ -10,7 +10,7 @@ from avatar_editor.film_strip import FilmStrip
 from avatar_editor.move_pad import MovePad
 from ui.area import Area
 from ui.avatar import Avatar, AvatarFolder, AvatarSettings, AvatarView, Step
-from ui.avatar.avatar_files import LIMITS, MS_LIMITS, Steps, is_color
+from ui.avatar.avatar_files import ANIMATIONS, LIMITS, MS_LIMITS, Steps, is_color
 from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, NumberField, Row, TextField, Win98Button
@@ -18,17 +18,16 @@ from ui.window import Win98Window
 
 WINDOW_WIDTH = 420     # шире окон основной программы: рядом с аватаром стоят настройки, под ним лента
 VIEW_WIDTH = 197       # окошко аватара такое же, как в основной программе: что обрежется здесь, обрежется и там
-AVATAR_ROWS = 4
+AVATAR_ROWS = 2
 MS_STEP = 10
 SIZE_STEP = 0.25
-ANIMATIONS = ("wake", "idle")
-ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу"]
+ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу", "Начало поиска, один раз", "Поиск, по кругу"]    # как в ANIMATIONS
 
 
 def _without_missing(settings: AvatarSettings, frames: dict) -> AvatarSettings:
     """Кадр могли удалить из папки, пока он стоял на ленте."""
-    return replace(settings, wake=tuple(step for step in settings.wake if step.frame in frames),
-                   idle=tuple(step for step in settings.idle if step.frame in frames))
+    return replace(settings, **{animation: tuple(step for step in getattr(settings, animation) if step.frame in frames)
+                                for animation in ANIMATIONS})
 
 
 class EditorWindow(Win98Window):
@@ -270,8 +269,10 @@ class EditorWindow(Win98Window):
     def _play_animation(self) -> None:
         if self._kind == "wake":
             self._view.play()
-        else:
+        elif self._kind == "idle":
             self._view.play_idle()
+        else:
+            self._view.play_search()
 
     def _choose_step(self, index: int) -> None:
         """Аватар замирает на этом кадре."""

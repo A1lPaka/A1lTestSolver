@@ -2,7 +2,7 @@
 import logging
 
 from ..answers import WRITER_CLASSES, AnswerError, Mouse
-from ..events import AnswerGiven, HelpNeeded, Listener, QuestionShown
+from ..events import AnswerGiven, HelpNeeded, Listener, QuestionShown, searching
 from ..page import PageSnapshot, QuestionWaiter, ResultReader, TestPage
 from ..privacy import PrivacyFilter
 from ..questions import Question, QuestionRules
@@ -60,6 +60,11 @@ class GoogleSolver(TestSolver):
         await self._tab.attach(ws_url, test_tab.id)
 
     async def run(self) -> None:
+        """Ответы здесь только из интернета, поэтому поиск идёт всё решение."""
+        with searching(self._tell):
+            await self._solve_all()
+
+    async def _solve_all(self) -> None:
         for _ in range(self._settings.max_steps):
             if self._tab.is_closed:
                 raise RuntimeError("закрыта вкладка с тестом или сам Chrome")

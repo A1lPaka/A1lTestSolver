@@ -71,6 +71,9 @@ class AvatarWindow(RunWindow):
         super().show_start()
         self._avatar.wake_up()
 
+    def show_search(self, is_on: bool) -> None:
+        self._avatar.show_search(is_on)
+
     def _rows(self) -> list[tuple[PixelWidget, int]]:
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
         return [(self._answer_label, near), (self._answer, gap), (self._avatar, gap), (self._stop, 0)]

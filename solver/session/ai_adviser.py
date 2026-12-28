@@ -4,6 +4,7 @@ import re
 
 from playwright.async_api import Browser
 
+from ..events import Listener, searching
 from ..questions import OptionMatcher, Question, QuestionType, StressQuestion
 from ..run.settings import Settings
 from ..sources import AiMode
@@ -17,9 +18,11 @@ _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.+)$", re.I | re.M)
 class AiAdviser:
     """Спрашивает режим ИИ о вопросе один раз и помнит ответ, пока вопрос на экране."""
 
-    def __init__(self, planner: SearchPlanner, ai_mode: AiMode, settings: Settings) -> None:
+    def __init__(self, planner: SearchPlanner, ai_mode: AiMode, settings: Settings,
+                 tell: Listener = lambda event: None) -> None:
         self._planner = planner
         self._ai_mode = ai_mode
+        self._tell = tell
         self._prompt = AiPrompt(settings.ai_question_chars, [settings.registration_name, settings.registration_school])
         self._answers: dict[str, str] = {}   # ключ вопроса → ответ; пусто — спрашивали, но не ответил
 
@@ -38,7 +41,8 @@ class AiAdviser:
         prompt = self._prompt.build(question)
         if not prompt:
             return False
-        answer = await self._ai_mode.ask(browser, prompt)
+        with searching(self._tell):
+            answer = await self._ai_mode.ask(browser, prompt)
         if _EMPTY_VERDICT_RE.search(answer):
             logging.info("🤖 Самого ответа в тексте нет — дальше обычный поиск.")
             answer = ""
