@@ -156,11 +156,12 @@ class Program(QObject):
         if self._is_quitting:
             self.quit_asked.emit()
         elif outcome is Outcome.FAILED:
-            self._window.open_instead_of(progress)    # об ошибке надо узнать, даже если окно было спрятано
+            progress.bring_to_front()    # об ошибке надо узнать, даже если окно было спрятано
+            self._tray.notify(*self._screens.notice)
         elif outcome is Outcome.STOPPED:
             self._replace(progress)
         else:    # окно остаётся как было: открытое на экране, спрятанное в трее
-            self._tray.notify("Тест завершён", "Проверьте ответы и сами нажмите «Сдать тест».")
+            self._tray.notify(*self._screens.notice)
 
     def _leave_report(self) -> None:
         old = self._window

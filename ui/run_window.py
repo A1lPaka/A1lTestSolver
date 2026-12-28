@@ -61,12 +61,12 @@ class RunWindow(Win98Window):
         self._stop.set_text("Останавливаю...")
         self._stop.setEnabled(False)
 
-    def show_finished(self) -> None:
-        """Тест завершён сам, без ошибок. Ответы смотрят на странице или в логе."""
+    def show_finished(self, heading: str, text: str) -> None:
+        """Тест закончился сам или прервался. text — чем кончилось и что теперь делать человеку. Ответы есть в логе."""
         self._is_finished = True
-        self.show_stage("готово")
-        self._answer_label.set_text("Готово")
-        self._answer.set_text("Тест завершён")
+        self.show_stage(heading.lower())
+        self._answer_label.set_text(heading)
+        self._answer.set_text(text)
         self._stop.set_text(BACK)
         self._stop.setEnabled(True)    # «Стоп» могли нажать в последний момент
 
