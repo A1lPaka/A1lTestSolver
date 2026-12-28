@@ -1,4 +1,4 @@
-"""Окна одного теста: ход, ответы остановленного теста, ошибка."""
+"""Окна одного теста: ход, итог и ответы остановленного теста."""
 from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
@@ -13,6 +13,7 @@ from ui.theme import Win98Theme
 from ui.window import Win98Window
 
 REMINDER = "Проверьте и сами нажмите «Сдать тест»"
+UNKNOWN_ERROR = "Неизвестная ошибка, подробности в папке logs."
 
 
 class RunScreens(QObject):
@@ -29,9 +30,8 @@ class RunScreens(QObject):
             window.back_clicked.connect(self.left)
         self.progress: RunWindow = self._plain    # какое из двух показываем, решает галочка «Аватар»
         self.answers = ReportWindow(theme, REMINDER)
-        self.error = ReportWindow(theme, "Тест прерван ошибкой")
-        for report in (self.answers, self.error):
-            report.back_clicked.connect(self.left)
+        self.answers.back_clicked.connect(self.left)
+        self.notice = "", ""    # чем кончился тест: заголовок и текст, одинаковые в окне и в уведомлении Windows
         self._current: Win98Window | None = None
         self._forget()
 
@@ -91,16 +91,19 @@ class RunScreens(QObject):
 
     def _show_report(self, event: Finished) -> None:
         if event.outcome is Outcome.FAILED:
-            errors = self._errors or ["Неизвестная ошибка, подробности в папке logs."]
-            self.error.show_text("\n\n".join(errors + self._answer_parts(event)))
-            self._current = self.error
+            self._show_end("Ошибка", "Тест прерван ошибкой", self._errors or [UNKNOWN_ERROR])
         elif event.outcome is Outcome.DONE:
-            self.progress.show_finished()    # окно остаётся, ответы есть в логе
+            self._show_end("Готово", "Тест завершён", [*self._warnings, f"{REMINDER}."])
         elif event.summary:
             self.answers.show_text("\n\n".join(self._answer_parts(event)))
             self._current = self.answers
         else:
             self._current = None    # остановили до первого вопроса: ответов нет, сразу к настройкам
+
+    def _show_end(self, heading: str, title: str, lines: list[str]) -> None:
+        """Окно хода остаётся на месте и говорит, чем всё кончилось."""
+        self.notice = title, "\n".join(lines)
+        self.progress.show_finished(heading, "\n".join([f"{title}.", *lines]))
 
     def _answer_parts(self, event: Finished) -> list[str]:
         if not event.summary:

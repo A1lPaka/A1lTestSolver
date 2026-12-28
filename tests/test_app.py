@@ -17,7 +17,7 @@ from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
 from solver.events import (
-    AnswerGiven, ErrorHappened, Finished, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
+    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
     SearchDone, SearchStarted, Stage, StageStarted,
 )
 from solver.model.installed_models import installed_models
@@ -259,7 +259,7 @@ def program(application, launcher, tmp_path):
     yield program
     program.stop()
     screens = program._screens
-    for window in (program._start, program._settings, screens.progress, screens.answers, screens.error):
+    for window in (program._start, program._settings, screens.progress, screens.answers):
         window.close()
 
 
@@ -384,7 +384,7 @@ def test_done_stays_on_screen(program, monkeypatch, has_avatar):
     window = program._screens.progress
     FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим", "8 из 10"))
     assert isinstance(window, AvatarWindow) == has_avatar and len(notices) == 1
-    assert window.isVisible() and window._answer.text == "Тест завершён" and not program._screens.answers.isVisible()
+    assert window.isVisible() and window._answer.text.startswith("Тест завершён.") and not program._screens.answers.isVisible()
     program.show_tabs(None)    # Chrome закрыли: надпись всё равно на месте
     assert window.isVisible() and not program._start.isVisible()
     program.show_tabs(TABS)
@@ -402,7 +402,7 @@ def test_done_in_tray_stays_in_tray(running):
     FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
     assert len(running.notices) == 1 and not window.isVisible()
     running._tray.messageClicked.emit()
-    assert window.isVisible() and window._answer.text == "Тест завершён"
+    assert window.isVisible() and window._answer.text.startswith("Тест завершён.")
 
 
 def test_human_is_called(running):
@@ -425,16 +425,26 @@ def test_human_is_called(running):
 
 
 def test_error_stays_on_screen(running, elsewhere):
-    error = running._screens.error
-    running._screens.progress.close()    # окно было спрятано, но об ошибке надо узнать
+    """Ошибка видна в том же окне и в уведомлении."""
+    window = running._screens.progress
+    window.close()    # окно было спрятано, но об ошибке надо узнать
     FakeRun.last.happened.emit(ErrorHappened("Ollama не отвечает"))
     FakeRun.last.happened.emit(Finished(Outcome.FAILED))
-    assert error.isVisible() and error._text.text == "Ollama не отвечает"
+    assert window.isVisible() and window._answer.text == "Тест прерван ошибкой.\nOllama не отвечает"
+    assert running.notices == [("Тест прерван ошибкой", "Ollama не отвечает")]
     go_to(elsewhere)
-    assert error.isVisible() and not running.notices
+    assert window.isVisible()
     running.show_tabs(None)
-    QTest.mouseClick(start_button(error), LEFT)
-    assert running._start.isVisible() and not error.isVisible()
+    QTest.mouseClick(start_button(window), LEFT)
+    assert running._start.isVisible() and not window.isVisible()
+
+
+def test_window_says_the_same_as_notice(running):
+    """Что человеку проверить самому, написано и в окне, и в уведомлении."""
+    FakeRun.last.happened.emit(HelpNeeded("Проверьте вопрос 2."))
+    FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
+    title, text = running.notices[0]
+    assert running._screens.progress._answer.text == f"{title}.\n{text}" and text.startswith("Проверьте вопрос 2.")
 
 
 @pytest.mark.parametrize("summary", ["", "1. Рим"])
