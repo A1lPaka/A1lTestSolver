@@ -12,7 +12,7 @@ from solver.sources import (
     BookFinder, Chrome, ChromeTab, ImageSearch, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle, WebSearch,
 )
 from solver.sources.page_scripts import (
-    BOOK_CHAPTERS_JS, BOOK_LINKS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS,
+    BOOK_CHAPTERS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS, RESULTS_JS,
     WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
 )
 
@@ -196,6 +196,22 @@ class TestBookFinder:
     def book(text: str, **scripts: object) -> FakePage:
         return FakePage(scripts={BOOK_CHAPTERS_JS: {"text": text, "pages": 1, "seconds": 0}, MAIN_TEXT_JS: text, **scripts})
 
+    @staticmethod
+    def results(*links: str, address: str = "") -> FakePage:
+        hits = [{"title": "Старая мельница", "link": link, "address": address, "text": "читать онлайн"} for link in links]
+        return FakePage(scripts={RESULTS_JS: {"hits": hits, "ai": "", "page": ""}})
+
+    def test_hidden_google_link_is_opened(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        link, page = "https://www.google.com/goto?url=CAES1", self.book(self.TEXT)
+        page.url = "https://b.test/right"   # сюда Google переводит на самом деле
+        found, chrome = self.find(monkeypatch, {link: page, ENGINES[0]: self.results(link, address="https://b.test › right")})
+        assert found == ["https://b.test/right"] and not chrome.pages
+
+    def test_video_and_engines_are_not_books(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        links = ["https://www.youtube.com/1", "https://ya.ru/images", "https://book.ru/right"]
+        found, chrome = self.find(monkeypatch, {ENGINES[0]: self.results(*links), links[2]: self.book(self.TEXT)})
+        assert found == [links[2]] and not {*links[:2]} & {*chrome.opened}
+
     def test_wikisource_comes_first(self, monkeypatch: pytest.MonkeyPatch) -> None:
         url = "https://ru.wikisource.org/wiki/mill"
         found, chrome = self.find(monkeypatch, {self.WIKISOURCE: FakePage(scripts={WIKISOURCE_RESULT_JS: [url]}),
@@ -211,7 +227,7 @@ class TestBookFinder:
 
     def test_other_book_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         links = ["https://a.test/other", "https://b.test/right"]
-        found, _ = self.find(monkeypatch, {ENGINES[0]: FakePage(scripts={BOOK_LINKS_JS: links}),
+        found, _ = self.find(monkeypatch, {ENGINES[0]: self.results(*links),
                                            links[0]: self.book("Ветров. Старая плотина и мельница. " + FILLER * 5),
                                            links[1]: self.book(self.TEXT)})
         assert found == [links[1]]
@@ -221,7 +237,7 @@ class TestBookFinder:
         other = self.book("", **{BOOK_CHAPTERS_JS: {"text": FILLER * 5, "pages": 7, "seconds": 3}})
         broken = self.book(self.TEXT, **{BOOK_CHAPTERS_JS: RuntimeError("не успела")})
         for first in ([links[1]], links):   # сбой на первой же странице и после удачной сборки другой
-            found, _ = self.find(monkeypatch, {ENGINES[0]: FakePage(scripts={BOOK_LINKS_JS: first}),
+            found, _ = self.find(monkeypatch, {ENGINES[0]: self.results(*first),
                                                links[0]: other, links[1]: broken})
             assert found == [links[1]]
         assert "собрал по главам" not in capsys.readouterr().out

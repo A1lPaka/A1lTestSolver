@@ -62,21 +62,6 @@ IMAGE_RESULTS_JS = r"""() => {
     return {text: document.body ? document.body.innerText : '', titles: [...new Set(titles)].slice(0, 8)};
 }"""
 
-# Ссылки из выдачи, где может быть текст произведения.
-BOOK_LINKS_JS = r"""
-() => {
-  const out = [];
-  for (const a of document.querySelectorAll('#search a[href^="http"], #search-result a[href^="http"], #b_results a[href^="http"]')) {
-    const h = a.href;
-    if (/google\.|yandex\.|ya\.ru|bing\.|youtube|youtu\.be|vk\.com|ok\.ru|rutube|dzen\.ru|webcache|translate/.test(h)) continue;
-    if (!(a.innerText || '').trim()) continue;
-    if (!out.includes(h)) out.push(h);
-    if (out.length >= 6) break;
-  }
-  return out;
-}
-"""
-
 # Главный текст страницы без меню и списков ссылок.
 MAIN_TEXT_JS = r"""
 () => {
