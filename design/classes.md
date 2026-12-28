@@ -212,7 +212,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `QuestionShown` | модель получила новый вопрос: номер и текст |
 | `AnswerGiven` | ответ поставлен |
 | `HelpNeeded` | вопрос стоит проверить самому: пропущен, отвечен догадкой или не распознан |
-| `ThinkingStarted`, `ThinkingDone` | ИИ думает над ответом; больше не думает. Пока сообщает только `GoogleChat` |
+| `ThinkingStarted`, `ThinkingDone` | ИИ думает над ответом; больше не думает. Сообщают `GoogleChat` и `QuizModel` |
 | `SearchStarted`, `SearchDone` | программа ищет в интернете; поиск кончился. Google ищет всё решение, модель — только когда ей нужно |
 | `HumanNeeded`, `HumanDone` | работа стоит и ждёт человека (где — `HumanPlace`); человек справился |
 | `ErrorHappened` | работа прервана ошибкой |

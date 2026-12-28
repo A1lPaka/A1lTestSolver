@@ -11,6 +11,7 @@ from browser_use import ActionResult, ChatOllama
 from browser_use.agent.views import AgentOutput
 from browser_use.llm.messages import UserMessage
 
+from solver.events import ThinkingDone, ThinkingStarted
 from solver.model import AgentActions, QuizModel
 from solver.model.elements import ElementDragger
 from solver.model.model_check import check_model
@@ -185,6 +186,17 @@ class TestQuizModel:
         session.book.last_action_failed = True
         _, client = self.step(monkeypatch, session, RuntimeError("model does not support thinking"), reply("", answer("42")))
         assert [call["think"] for call in client.calls] == [True, False]
+
+    def test_thinking_is_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Аватар узнаёт, что модель думает. Повтор шага — то же раздумье, а после сбоя конец всё равно придёт."""
+        session, events = make_session(SUM), []
+        session._tell = events.append
+        session.book.last_action_failed = True
+        self.step(monkeypatch, session, RuntimeError("сбой"), reply("", answer("42")))
+        assert events == [ThinkingStarted(), ThinkingDone()]
+        with pytest.raises(Exception, match="сбой"):
+            self.step(monkeypatch, session, RuntimeError("сбой"), RuntimeError("сбой"))
+        assert events == [ThinkingStarted(), ThinkingDone()] * 2
 
     def test_repeats_without_picture(self, monkeypatch: pytest.MonkeyPatch) -> None:
         session = make_session(SUM)

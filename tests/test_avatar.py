@@ -188,6 +188,29 @@ def test_thinking_replaces_search(folder):
     assert [frame for frame, _ in life(view, 3)] == [4, 2, 3]
 
 
+def test_search_after_thinking_starts_at_once(folder):
+    """Подумал и пошёл искать: руку опускает сразу и достаёт лупу. Нашёл и снова думает — так же."""
+    folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),), think_start=(Step(2),), think=(Step(4),)))
+    _, view = view_of(folder.load("Кот"))
+    view.show_action("think", True)
+    assert [frame for frame, _ in life(view, 3)] == [2, 4, 4]
+    view.show_action("think", False)
+    view.show_action("search", True)
+    assert not view._ends["think"].isActive() and [frame for frame, _ in life(view, 4)] == [4, 2, 3, 3]
+    view.show_action("search", False)
+    view.show_action("think", True)
+    assert not view._ends["search"].isActive() and [frame for frame, _ in life(view, 3)] == [3, 2, 4]
+
+
+def test_mine_scratches_temple(folder):
+    """Поднимает руку, чешет висок, пока думает, и опускает её теми же кадрами."""
+    _, view = view_of(folder.load(MINE))
+    view.play_action("think")
+    assert [frame for frame, _ in life(view, 9)] == [222, 223, 224, 225, 226, 227, 228, 227, 228]
+    view._ends["think"].timeout.emit()
+    assert [frame for frame, _ in life(view, 6)] == [227, 226, 225, 224, 223, 222]
+
+
 def test_undrawn_thinking_stays_search(folder):
     """Раздумья ещё не нарисованы: остаётся лупа, как раньше."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),)))

@@ -121,6 +121,10 @@ class AvatarView(PixelWidget):
             return
         self._ends[action].stop()
         self._actions.add(action)
+        for other, timer in self._ends.items():
+            if timer.isActive():    # подумал и пошёл искать: прежнее занятие кончилось, ждать его больше незачем
+                timer.stop()
+                self._actions.discard(other)
         if self._is_calm and self._action:
             self._next_frame()    # не ждёт, пока кончится долгий кадр покоя
 
