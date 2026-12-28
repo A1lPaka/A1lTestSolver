@@ -1,4 +1,4 @@
-"""Окна одного теста: ход, ответы, ошибка."""
+"""Окна одного теста: ход, ответы остановленного теста, ошибка."""
 from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
@@ -18,7 +18,7 @@ REMINDER = "Проверьте и сами нажмите «Сдать тест�
 class RunScreens(QObject):
     """Переводит события агента в то, что видит человек, и решает, какое из этих окон сейчас нужно."""
     stop_clicked = Signal()
-    left = Signal()    # отчёт посмотрели, можно вернуться к настройкам
+    left = Signal()    # итог посмотрели, можно вернуться к настройкам
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__()
@@ -26,6 +26,7 @@ class RunScreens(QObject):
         self._with_avatar = AvatarWindow(theme)
         for window in (self._plain, self._with_avatar):
             window.stop_clicked.connect(self.stop_clicked)
+            window.back_clicked.connect(self.left)
         self.progress: RunWindow = self._plain    # какое из двух показываем, решает галочка «Аватар»
         self.answers = ReportWindow(theme, REMINDER)
         self.error = ReportWindow(theme, "Тест прерван ошибкой")
@@ -93,6 +94,8 @@ class RunScreens(QObject):
             errors = self._errors or ["Неизвестная ошибка, подробности в папке logs."]
             self.error.show_text("\n\n".join(errors + self._answer_parts(event)))
             self._current = self.error
+        elif event.outcome is Outcome.DONE:
+            self.progress.show_finished()    # окно остаётся, ответы есть в логе
         elif event.summary:
             self.answers.show_text("\n\n".join(self._answer_parts(event)))
             self._current = self.answers

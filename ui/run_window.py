@@ -1,4 +1,4 @@
-"""Окно хода теста: этап, номер вопроса, последний ответ и «Стоп»."""
+"""Окно хода теста: этап, номер вопроса, последний ответ и «Стоп». После теста остаётся, пока его не закроют."""
 from PySide6.QtCore import Signal
 
 from ui.area import Area
@@ -8,11 +8,13 @@ from ui.window import Win98Window
 
 ANSWER_ROWS = 4
 STOP = "Стоп"
+BACK = "На главную"
 
 
 class RunWindow(Win98Window):
     """Показывает, что ему сказали. Сам тест не останавливает, а сообщает, что кнопку нажали."""
     stop_clicked = Signal()
+    back_clicked = Signal()    # тест завершён, и на той же кнопке написано «На главную»
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__(theme, "A1lTestSolver")
@@ -21,7 +23,8 @@ class RunWindow(Win98Window):
         self._answer_label = Label(self)
         self._answer = TextBox(self, rows=ANSWER_ROWS)
         self._stop = Win98Button(self, STOP)
-        self._stop.clicked.connect(self.stop_clicked)
+        self._stop.clicked.connect(self._press_button)
+        self._is_finished = False
         self.create_extra()
         self.show_start()
         self.fit_to_content()
@@ -36,6 +39,7 @@ class RunWindow(Win98Window):
         self.show_stage("запуск")
         self._question.set_text("Вопросов пока нет")
         self.show_answer("", "")
+        self._is_finished = False
         self._stop.set_text(STOP)
         self._stop.setEnabled(True)
 
@@ -63,6 +67,18 @@ class RunWindow(Win98Window):
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")
         self._stop.setEnabled(False)
+
+    def show_finished(self) -> None:
+        """Тест завершён сам, без ошибок. Ответы смотрят на странице или в логе."""
+        self._is_finished = True
+        self.show_stage("готово")
+        self._answer_label.set_text("Готово")
+        self._answer.set_text("Тест завершён")
+        self._stop.set_text(BACK)
+        self._stop.setEnabled(True)    # «Стоп» могли нажать в последний момент
+
+    def _press_button(self) -> None:
+        (self.back_clicked if self._is_finished else self.stop_clicked).emit()
 
     # --- расстановка ---
 

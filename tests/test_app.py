@@ -17,7 +17,7 @@ from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
 from solver.events import (
-    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
+    AnswerGiven, ErrorHappened, Finished, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
     SearchDone, SearchStarted, Stage, StageStarted,
 )
 from solver.model.installed_models import installed_models
@@ -370,17 +370,39 @@ def test_avatar_shows_search(running, monkeypatch):
     assert seen == [True, False, True, False, False, False]
 
 
-def test_done_goes_to_tray_and_notice_opens_answers(running):
-    screens = running._screens
-    FakeRun.last.happened.emit(HelpNeeded("Проверьте вопрос 2."))
+@pytest.mark.parametrize("has_avatar", [False, True])
+def test_done_stays_on_screen(program, monkeypatch, has_avatar):
+    """Тест завершён: окно не прячется и ждёт, пока вернутся к настройкам. Следующий тест начинается как обычно."""
+    notices = []
+    monkeypatch.setattr(program._tray, "notify", lambda *text: notices.append(text))
+    program._settings.set_models([MODEL])
+    program.show_tabs(TABS)
+    click_row(lists(program._settings)[0], 0)
+    if has_avatar:
+        QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+    QTest.mouseClick(start_button(program._settings), LEFT)
+    window = program._screens.progress
     FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим", "8 из 10"))
-    assert len(running.notices) == 1
-    assert not screens.progress.isVisible() and not screens.answers.isVisible()
+    assert isinstance(window, AvatarWindow) == has_avatar and len(notices) == 1
+    assert window.isVisible() and window._answer.text == "Тест завершён" and not program._screens.answers.isVisible()
+    program.show_tabs(None)    # Chrome закрыли: надпись всё равно на месте
+    assert window.isVisible() and not program._start.isVisible()
+    program.show_tabs(TABS)
+    QTest.mouseClick(start_button(window), LEFT)
+    assert program._settings.isVisible() and not window.isVisible() and not FakeRun.last.is_stopped
+    QTest.mouseClick(start_button(program._settings), LEFT)
+    QTest.mouseClick(start_button(window), LEFT)
+    assert window._answer.text == "" and FakeRun.last.is_stopped
+
+
+def test_done_in_tray_stays_in_tray(running):
+    """Окно спрятали крестиком: само не выскакивает, но по уведомлению открывается."""
+    window = running._screens.progress
+    window.close()
+    FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
+    assert len(running.notices) == 1 and not window.isVisible()
     running._tray.messageClicked.emit()
-    assert screens.answers.isVisible()
-    assert all(part in screens.answers._text.text for part in ("1. Рим", "8 из 10", "Проверьте вопрос 2."))
-    QTest.mouseClick(start_button(screens.answers), LEFT)
-    assert running._settings.isVisible() and not screens.answers.isVisible()
+    assert window.isVisible() and window._answer.text == "Тест завершён"
 
 
 def test_human_is_called(running):
