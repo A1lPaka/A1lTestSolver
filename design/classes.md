@@ -244,8 +244,8 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `HeightAnimation` | анимация: новое окно вырастает из прежнего, по крестику окно сплющивается | `height_animation.py` |
 | `StartWindow` | начальное окно «Запустить браузер», сообщает о нажатии | `start_window.py` |
 | `SettingsWindow` | окно настроек: тест, конспекты, Google или модель, образ, «Старт» | `settings_window.py` |
-| `RunWindow` | ход теста: этап, номер вопроса, последний ответ или просьба о помощи, «Стоп» | `run_window.py` |
-| `ReportWindow` | длинный текст после теста: список ответов или ошибка | `report_window.py` |
+| `RunWindow` | ход теста: этап, номер вопроса, последний ответ или просьба о помощи, «Стоп»; после теста остаётся с надписью «Тест завершён» | `run_window.py` |
+| `ReportWindow` | длинный текст: ответы остановленного теста или ошибка | `report_window.py` |
 | `TabRow`, `SolverChoice`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |
 | `Showcase`, `ShowcaseWindow` | витрина деталей | `showcase.py` |

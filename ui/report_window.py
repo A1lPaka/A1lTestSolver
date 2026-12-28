@@ -17,7 +17,7 @@ class ReportWindow(Win98Window):
         super().__init__(theme, "A1lTestSolver")
         self._heading = Label(self, heading)
         self._text = TextBox(self, rows=TEXT_ROWS)
-        self._back = Win98Button(self, "К настройкам")
+        self._back = Win98Button(self, "На главную")
         self._back.clicked.connect(self.back_clicked)
         self.fit_to_content()
 
