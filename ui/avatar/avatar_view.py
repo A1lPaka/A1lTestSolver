@@ -8,7 +8,7 @@ from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QHideEvent, QPainter, QPaintEvent, QPixmap, QShowEvent
 
 from ui.area import Size
-from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings
+from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings, Step
 from ui.avatar.dots import with_dots
 from ui.avatar.scaling import scaled
 from ui.canvas import Canvas
@@ -19,7 +19,12 @@ RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
 # Занятие кончилось: сколько ещё ждать нового такого же, иначе аватар дёргался бы на каждом вопросе. Человек помог — руку опускает сразу.
 ACTION_END_MS = {"error": 0, "done": 0, "call": 0, "think": 2000, "search": 2000}
-LONG_MS = 500      # такой долгий кадр посреди занятия не досматривает, если пора заняться другим
+LONG_MS = 500      # такой долгий кадр посреди занятия — пауза: на нём можно остановиться, если пора заняться другим
+HURRY = 2          # во сколько раз быстрее доигрывает прежнее, если ждёт новое занятие
+URGENT = ("error", "call")    # это человеку надо увидеть поскорее
+URGENT_HURRY = 4
+REST_MS = 500      # сколько спокойно стоит между двумя занятиями
+URGENT_REST_MS = 100
 READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
 USUAL_ZOOM = 2     # точка окна при масштабе Windows 100 %: для него указан размер в настройках аватара
 
@@ -36,7 +41,10 @@ class AvatarView(PixelWidget):
         self._frame = 0                         # номер кадра, который сейчас виден
         self.is_awake = False
         self._is_calm = False         # сейчас покой, его можно прервать
-        self._doing = ""              # какое занятие сейчас идёт по кругу; пусто — никакое
+        self._is_resting = False      # передышка между занятиями
+        self._doing = ""              # каким занятием занят; пусто — никаким или уже опускает руку
+        self._is_paused = False       # стоит на паузе посреди занятия
+        self._speed = 1               # во сколько раз ускорен нынешний кадр
         self._actions: set[str] = set()              # чем сейчас занят, из ACTIONS
         self._places = dict.fromkeys(ACTIONS, 0)     # докуда дошла лента: поиск в следующий раз продолжит с этого места
         self._ends = {action: QTimer(self, singleShot=True, interval=ACTION_END_MS[action]) for action in ACTIONS}
@@ -129,19 +137,27 @@ class AvatarView(PixelWidget):
             if timer.isActive():    # подумал и пошёл искать: прежнее занятие кончилось, ждать его больше незачем
                 timer.stop()
                 self._actions.discard(other)
-        if self._is_calm and self._action:
-            self._next_frame()    # не ждёт, пока кончится долгий кадр покоя
-        else:
-            self._leave_long_frame()
+        self._react()
 
     def _end_action(self, action: str) -> None:
         self._actions.discard(action)
-        self._leave_long_frame()
+        self._react()
 
-    def _leave_long_frame(self) -> None:
-        """Стоит с поднятой рукой, а человек уже помог: ждать, пока кончится пауза, незачем."""
-        if self._doing and self._doing != self._action and self._timer.interval() >= LONG_MS:
+    def _react(self) -> None:
+        """Занятия поменялись. Покой и паузу прерывает сразу, остальное доигрывает, но быстрее."""
+        is_waiting = self._action != self._doing
+        if is_waiting and (self._is_calm or self._is_paused):
             self._next_frame()
+        elif self._timer.isActive() and self._hurry > self._speed and not (self._is_resting and self._hurry == HURRY):
+            self._timer.setInterval(round(self._timer.remainingTime() * self._speed / self._hurry))
+            self._speed = self._hurry
+
+    @property
+    def _hurry(self) -> int:
+        """Во сколько раз быстрее двигаться сейчас. Своё занятие аватар всегда показывает с обычной скоростью."""
+        if self._action in ("", self._doing):
+            return 1
+        return URGENT_HURRY if self._action in URGENT else HURRY
 
     def _forget_actions(self) -> None:
         for timer in self._ends.values():
@@ -151,8 +167,12 @@ class AvatarView(PixelWidget):
 
     @property
     def _action(self) -> str:
-        """Что показывать. Раздумий не нарисовали, а идёт поиск — покажет поиск. Пусто — покой."""
+        """Что показывать. Раздумий не нарисовали, а идёт поиск — покажет поиск. Пусто — покой.
+
+        Занятие кончилось раньше, чем аватар до него дошёл, — начинать его уже незачем.
+        """
         return next((action for action in ACTIONS if action in self._actions
+                     and (action == self._doing or not self._ends[action].isActive())
                      and self._avatar and self._avatar.settings.loop_of(action)), "")
 
     def stop_on(self, frame: int) -> None:
@@ -167,12 +187,11 @@ class AvatarView(PixelWidget):
 
         Ленту в редакторе меняют на ходу, поэтому она каждый раз берётся из настроек заново.
         """
-        self._is_calm = False
+        self._is_calm = self._is_resting = self._is_paused = False
         self._doing = ""
         place = 0
         while self._avatar and not self.is_awake and place < len(self._avatar.settings.wake):
-            step = self._avatar.settings.wake[place]
-            yield step.frame, step.duration()
+            yield self._hurried(self._avatar.settings.wake[place])
             place += 1
         self.is_awake = True
         place = 0
@@ -192,29 +211,49 @@ class AvatarView(PixelWidget):
             yield 0, WAIT_MS    # аватаров нет
 
     def _act(self, action: str) -> Iterator[tuple[int, int]]:
-        """Достал лупу, задумался, поднял руку или сломался. Занят, пока это не кончится, потом возвращается обратно."""
+        """Достал лупу, задумался, поднял руку или сломался. Занят, пока это не кончится, потом возвращается обратно и отдыхает."""
         self._is_calm = False
+        self._doing = action
         start = self._avatar.settings.start_of(action)
         for step in start:
-            yield step.frame, step.duration()
+            yield self._hurried(step)
         if action != "search":    # строка в лупе бежит дальше с того же места, остальное каждый раз сначала
             self._places[action] = 0
-        self._doing = action
-        skipped: dict[int, int] = {}
-        while self._action == action:
-            steps = self._avatar.settings.loop_of(action)
-            place = self._places[action] % len(steps)
-            if place == 0:
-                skipped = self._avatar.settings.skipped_repeats(steps)
-            step = steps[place]
-            self._places[action] += 1
-            yield skipped.get(place, step.frame), step.duration()
+        yield from self._repeat(action)
         self._doing = ""
         for step in reversed(start):
-            yield step.frame, step.duration()
+            yield self._hurried(step)
+        self._is_resting = True
+        idle = self._avatar.settings.idle
+        yield idle[0].frame if idle else self._frame, URGENT_REST_MS if self._action in URGENT else REST_MS
+        self._is_resting = False
+
+    def _repeat(self, action: str) -> Iterator[tuple[int, int]]:
+        """Лента занятия по кругу. Пора заканчивать — доигрывает до ближайшей паузы. Пауз на ленте нет — бросает сразу."""
+        skipped: dict[int, int] = {}
+        can_stop = True
+        while True:
+            steps = self._avatar.settings.loop_of(action)
+            if self._action != action and (can_stop or all(step.ms < LONG_MS for step in steps)):
+                return
+            place = self._places[action] % len(steps)
+            if place == 0:
+                skipped = self._avatar.settings.skipped_repeats(action)
+            step = steps[place]
+            can_stop = step.ms >= LONG_MS or place in skipped    # лишний повтор — это тоже просто стоит
+            if self._action != action and can_stop:
+                return
+            self._places[action] += 1
+            self._is_paused = step.ms >= LONG_MS
+            yield self._hurried(replace(step, frame=skipped.get(place, step.frame)))
+            self._is_paused = False
+
+    def _hurried(self, step: Step) -> tuple[int, int]:
+        return step.frame, round(step.duration() / self._hurry)
 
     def _next_frame(self) -> None:
         self._frame, duration = next(self._frames)
+        self._speed = self._hurry
         self._timer.setInterval(duration)
         self.update()
 

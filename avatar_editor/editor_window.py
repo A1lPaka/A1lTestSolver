@@ -10,7 +10,7 @@ from avatar_editor.film_strip import FilmStrip
 from avatar_editor.move_pad import MovePad
 from ui.area import Area
 from ui.avatar import Avatar, AvatarFolder, AvatarSettings, AvatarView, Step
-from ui.avatar.avatar_files import ANIMATIONS, LIMITS, MS_LIMITS, Steps, is_color
+from ui.avatar.avatar_files import ANIMATIONS, LIMITS, MS_LIMITS, REPEAT_LIMITS, Steps, is_color
 from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, NumberField, Row, TextField, Win98Button
@@ -96,10 +96,10 @@ class EditorWindow(Win98Window):
         self._ms_to.changed.connect(lambda ms: self._change_step(ms_to=round(ms)))
         self._time_row.put(self._ms, self._ms_to)
         self._repeats_row = Row(self)
-        self._repeats_from = NumberField(self._repeats_row, "Повторов, от", LIMITS["repeats_from"])
-        self._repeats_from.changed.connect(lambda count: self._change("repeats_from", repeats_from=round(count)))
-        self._repeats_to = NumberField(self._repeats_row, "Случайно до", LIMITS["repeats_to"])
-        self._repeats_to.changed.connect(lambda count: self._change("repeats_to", repeats_to=round(count)))
+        self._repeats_from = NumberField(self._repeats_row, "Повторов, от", REPEAT_LIMITS)
+        self._repeats_from.changed.connect(lambda count: self._change_repeats(0, round(count)))
+        self._repeats_to = NumberField(self._repeats_row, "Случайно до", REPEAT_LIMITS)
+        self._repeats_to.changed.connect(lambda count: self._change_repeats(1, round(count)))
         self._repeats_row.put(self._repeats_from, self._repeats_to)
         self._fill_row = Row(self)
         numbers = Row(self._fill_row)
@@ -209,8 +209,6 @@ class EditorWindow(Win98Window):
         self._size.show_value(settings.size)
         self._back.set_text(settings.background)
         self._dots.set_checked(settings.has_dots)
-        self._repeats_from.show_value(settings.repeats_from)
-        self._repeats_to.show_value(settings.repeats_to)
 
     def _change(self, what: str, **values: object) -> None:
         """what — что меняют. Несколько правок подряд с одним what отменяются разом: удержанная стрелка, набор числа.
@@ -270,6 +268,9 @@ class EditorWindow(Win98Window):
             part.setEnabled(is_chosen)
         repeated = dict(settings.replacements)    # без таких кадров на ленте повторять нечего
         self._repeats_row.setEnabled(any(step.frame in repeated for step in self._steps))
+        for field, count in zip((self._repeats_from, self._repeats_to), settings.repeats_of(self._kind)):
+            if field.value != count:
+                field.show_value(count)
         self._undo.setEnabled(bool(self._past))
         if is_chosen:
             step = self._steps[current]
@@ -299,6 +300,16 @@ class EditorWindow(Win98Window):
         steps = list(self._steps)
         steps[index] = replace(steps[index], **values)
         self._change_steps(steps, index, f"{self._kind} {index} {list(values)}")
+
+    def _change_repeats(self, side: int, count: int) -> None:
+        """side: 0 — «от», 1 — «до». Число своё у каждой анимации."""
+        if self._avatar is None:
+            return
+        settings, kind = self._avatar.settings, self._kind
+        old = settings.repeats_of(kind)
+        new = (count, old[1]) if side == 0 else (old[0], count)
+        if new != old:    # поле могли заполнить мы сами
+            self._change(f"{kind} repeats {side}", repeats={**settings.repeats, kind: new})
 
     def _change_steps(self, steps: list[Step], current: int, what: str = "") -> None:
         """Новая лента. current — какой кадр выбрать после этого, what — см. _change."""

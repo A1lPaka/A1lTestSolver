@@ -15,8 +15,10 @@ CHOSEN_FILE = "chosen.txt"    # имя аватара, которого пока
 USUAL_MS = 83                 # 12 кадров в секунду, как в Pixelorama
 
 # Наименьшее и наибольшее значение каждого числа.
-LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200), "repeats_from": (0, 6), "repeats_to": (0, 6)}
+LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200)}
+REPEAT_LIMITS = (0, 6)
 MS_LIMITS = (10, 60_000)
+USUAL_REPEATS = (3, 5)
 
 ACTIONS = ("error", "done", "call", "think", "search")    # чем аватар бывает занят: если сразу несколькими делами, показывается первое
 # ленты кадров в настройках
@@ -60,8 +62,8 @@ class AvatarSettings:
     call: Steps = ()                    # ждёт с поднятой рукой и иногда машет: по кругу
     error: Steps = ()                   # тест прервался ошибкой: по кругу, пока окно не закроют
     done_start: Steps = ()              # тест завершён: один раз, и остаётся на последнем кадре
-    repeats_from: int = 3                # сколько повторов сыграть за круг: каждый раз случайно, от и до
-    repeats_to: int = 6
+    # Сколько повторов сыграть за круг: каждый раз случайно, от и до. У каждого занятия из ACTIONS своё.
+    repeats: dict[str, tuple[int, int]] = field(default_factory=dict)
     # Кадр, который может повторяться, например моргание, и чем его заменить. Лишний повтор показывается заменой,
     # поэтому длина круга та же и всё остальное движется без рывков.
     replacements: tuple[tuple[int, int], ...] = ()
@@ -74,11 +76,16 @@ class AvatarSettings:
         """По кругу нечего — стоит на последнем кадре начала. Пусто — этого действия у аватара нет."""
         return getattr(self, action, ()) or self.start_of(action)[-1:]
 
-    def skipped_repeats(self, steps: Steps) -> dict[int, int]:
+    def repeats_of(self, action: str) -> tuple[int, int]:
+        return self.repeats.get(action, USUAL_REPEATS)
+
+    def skipped_repeats(self, action: str) -> dict[int, int]:
         """Решает, сколько повторов будет на этом круге. Лишние: место на ленте — кадр, который показать вместо."""
         instead = dict(self.replacements)
-        repeats = [(place, instead[step.frame]) for place, step in enumerate(steps) if step.frame in instead]
-        count = random.randint(self.repeats_from, max(self.repeats_from, self.repeats_to))
+        repeats = [(place, instead[step.frame]) for place, step in enumerate(self.loop_of(action))
+                   if step.frame in instead]
+        low, high = self.repeats_of(action)
+        count = random.randint(low, max(low, high))
         return dict(repeats[count:])
 
 
@@ -182,6 +189,11 @@ def _checked(saved: dict, frames: list[int]) -> AvatarSettings:
                 good[one.name] = type(one.default)(value)
         elif one.name in ANIMATIONS:
             good[one.name] = _checked_steps(value, frames)
+        elif one.name == "repeats":
+            low, high = REPEAT_LIMITS
+            good[one.name] = {action: tuple(pair) for action, pair in (value if isinstance(value, dict) else {}).items()
+                              if action in ACTIONS and isinstance(pair, list) and len(pair) == 2
+                              and all(type(count) is int and low <= count <= high for count in pair)}
         elif one.name == "replacements":
             good[one.name] = tuple(tuple(pair) for pair in (value if isinstance(value, list) else [])
                                    if isinstance(pair, list) and len(pair) == 2 and all(frame in frames for frame in pair))

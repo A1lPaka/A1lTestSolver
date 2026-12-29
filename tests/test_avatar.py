@@ -177,40 +177,45 @@ def test_no_search_frames_stays_calm(folder):
 
 
 def test_thinking_replaces_search(folder):
-    """Google задумался посреди поиска: лупу убирает, думает, а потом достаёт её снова."""
+    """Google задумался посреди поиска: лупу убирает, отдыхает, думает, а потом достаёт её снова."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), search_start=(Step(2),), search=(Step(3),), think=(Step(4), Step(1))))
     _, view = view_of(folder.load("Кот"))
     view.show_action("search", True)
     assert [frame for frame, _ in life(view, 3)] == [2, 3, 3]
     view.show_action("think", True)
-    assert [frame for frame, _ in life(view, 4)] == [3, 2, 4, 1]
+    assert [frame for frame, _ in life(view, 4)] == [3, 2, 1, 4]
     view.show_action("think", False)
     assert view._ends["think"].isActive()    # следующий вопрос близко: пока думает
     view._ends["think"].timeout.emit()
-    assert [frame for frame, _ in life(view, 3)] == [4, 2, 3]
+    assert [frame for frame, _ in life(view, 4)] == [1, 1, 2, 3]
 
 
 def test_search_after_thinking_starts_at_once(folder):
-    """Подумал и пошёл искать: руку опускает сразу и достаёт лупу. Нашёл и снова думает — так же."""
+    """Подумал и пошёл искать: руку опускает сразу, отдыхает и достаёт лупу. Нашёл и снова думает — так же."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),), think_start=(Step(2),), think=(Step(4),)))
     _, view = view_of(folder.load("Кот"))
     view.show_action("think", True)
     assert [frame for frame, _ in life(view, 3)] == [2, 4, 4]
     view.show_action("think", False)
     view.show_action("search", True)
-    assert not view._ends["think"].isActive() and [frame for frame, _ in life(view, 4)] == [4, 2, 3, 3]
+    assert not view._ends["think"].isActive() and [frame for frame, _ in life(view, 4)] == [4, 2, 1, 3]
     view.show_action("search", False)
     view.show_action("think", True)
-    assert not view._ends["search"].isActive() and [frame for frame, _ in life(view, 3)] == [3, 2, 4]
+    assert not view._ends["search"].isActive() and [frame for frame, _ in life(view, 4)] == [3, 1, 2, 4]
 
 
 def test_mine_scratches_temple(folder):
-    """Поднимает руку, чешет висок, пока думает, и опускает её теми же кадрами."""
+    """Поднимает руку, чешет висок от 3 до 5 раз, держит палец сверху, моргает и чешет снова, пока думает. Опускает теми же кадрами."""
     _, view = view_of(folder.load(MINE))
     view.play_action("think")
-    assert [frame for frame, _ in life(view, 9)] == [222, 223, 224, 225, 226, 227, 228, 227, 228]
-    view._ends["think"].timeout.emit()
-    assert [frame for frame, _ in life(view, 6)] == [227, 226, 225, 224, 223, 222]
+    assert [frame for frame, _ in life(view, 5)] == [222, 223, 224, 225, 226]
+    rounds = [life(view, 13) for _ in range(40)]
+    assert {sum(frame == 227 for frame, _ in one) for one in rounds} == {3, 4, 5}
+    assert all(one[0][0] == 227 and [frame for frame, _ in one[-3:]] == [228, 300, 228] and one[-1][1] >= 700 for one in rounds)
+    view._ends["think"].timeout.emit()    # начал чесать: дочёсывает до паузы и только потом опускает руку
+    end = [frame for frame, _ in life(view, 17)]
+    down = end.index(226)
+    assert end[down:down + 6] == [226, 225, 224, 223, 222, 23] and end[:down].count(227) >= 3 and 300 not in end
 
 
 def test_calls_human_until_helped(folder):
@@ -221,18 +226,17 @@ def test_calls_human_until_helped(folder):
     assert [frame for frame, _ in life(view, 2)] == [3, 3]
     view.show_action("search", False)
     view.show_action("call", True)
-    assert [frame for frame, _ in life(view, 6)] == [3, 2, 4, 3, 4, 3]
-    view._next_frame()
+    assert [frame for frame, _ in life(view, 6)] == [3, 1, 2, 4, 3, 4]
     assert (view._frame, view._timer.interval()) == (3, 4000)
     view.show_action("call", False)
     wait_for(lambda: view._frame == 2)    # долгую паузу не досматривает
-    assert [frame for frame, _ in life(view, 2)] == [2, 1]
+    assert [frame for frame, _ in life(view, 3)] == [2, 1, 1]
     view.show_action("call", True)
     assert [frame for frame, _ in life(view, 3)] == [2, 4, 3]
     view._next_frame()
     view.show_action("call", False)
     view.show_action("search", True)    # помогли, и поиск идёт дальше
-    assert [frame for frame, _ in life(view, 2)] == [2, 3]
+    assert [frame for frame, _ in life(view, 3)] == [2, 1, 3]
 
 
 def test_mine_waves(folder):
@@ -246,13 +250,15 @@ def test_mine_waves(folder):
     assert min(pauses) >= 2000 and max(pauses) <= 4000 and len(set(pauses)) > 1
     view.show_action("call", False)
     view._end_action("call")
-    assert [frame for frame, _ in life(view, 6)][-5:] == [241, 240, 239, 238, 23]
+    end = [frame for frame, _ in life(view, 9)]    # домахивает и опускает руку
+    down = end.index(241)
+    assert end[down:down + 5] == [241, 240, 239, 238, 23]
 
 
 def test_error_blinks_differently(folder):
     """Моргает каждый круг случайное число раз. Лишние моргания заменяются открытыми глазами, длина круга та же."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), error=(Step(2), Step(3), Step(2), Step(3), Step(2), Step(3)),
-                                      repeats_from=1, repeats_to=2, replacements=((3, 4),)))
+                                      repeats={"error": (1, 2)}, replacements=((3, 4),)))
     _, view = view_of(folder.load("Кот"))
     view.play_action("error")
     seen = [frame for frame, _ in life(view, 6 * 50)]
@@ -260,7 +266,7 @@ def test_error_blinks_differently(folder):
 
 
 def test_mine_breaks(folder):
-    """Ошибка важнее всего, даже просьбы о помощи. Зрачки кружатся, потом он моргает от 3 до 6 раз."""
+    """Ошибка важнее всего, даже просьбы о помощи. Зрачки кружатся, потом он моргает от 3 до 5 раз."""
     avatar = folder.load(MINE)
     _, view = view_of(avatar)
     view.play_action("call")
@@ -268,11 +274,11 @@ def test_mine_breaks(folder):
     view.show_action("error", True)
     seen = [frame for frame, _ in life(view, 6 + 36 * 60)]
     start = seen.index(255)
-    assert start <= 6 and 242 not in seen[start:]
+    assert start <= 10 and 242 not in seen[start:]
     closed = dict(avatar.settings.replacements)
     rounds = [seen[place:place + 36] for place in range(start, len(seen) - 35, 36)]
     assert all(one[:3] == [255, 256, 257] for one in rounds)
-    assert {sum(frame in closed for frame in one) for one in rounds} == {3, 4, 5, 6}
+    assert {sum(frame in closed for frame in one) for one in rounds} == {3, 4, 5}
 
 
 def test_mine_freezes_when_done(folder):
@@ -283,7 +289,72 @@ def test_mine_freezes_when_done(folder):
     view.show_action("done", True)
     seen = [frame for frame, _ in life(view, 40)]
     start = seen.index(296)
-    assert start <= 7 and seen[start:start + 3] == [296, 297, 298] and set(seen[start + 3:]) == {299}
+    assert start <= 18 and seen[start:start + 3] == [296, 297, 298] and set(seen[start + 3:]) == {299}
+
+
+def busy_cat(folder):
+    """Раздумья с паузой: два движения (4, 3) и долгий кадр 2. Рука — кадр 3, покой — кадр 1."""
+    folder.save("Кот", AvatarSettings(
+        idle=(Step(1, 5000),), search_start=(Step(2, 80),), search=(Step(3, 80), Step(2, 80)),
+        think_start=(Step(3, 80),), think=(Step(4, 200), Step(3, 200), Step(2, 2000)),
+        call_start=(Step(3, 80),), call=(Step(4, 200), Step(2, 2000)), error=(Step(4, 80),)))
+    return view_of(folder.load("Кот"))[1]
+
+
+@pytest.mark.parametrize("action, hurry, rest", [("search", 2, 500), ("call", 4, 100), ("error", 4, 100)])
+def test_finishes_faster_then_rests(folder, action, hurry, rest):
+    """Ждёт новое занятие: доигрывает до паузы и опускает руку быстрее, отдыхает, а новое идёт с обычной скоростью."""
+    view = busy_cat(folder)
+    view.show_action("think", True)
+    assert life(view, 2) == [(3, 80), (4, 200)] and view._frame == 3
+    view.show_action("think", False)
+    view.show_action(action, True)
+    view._next_frame()
+    assert life(view, 2) == [(3, 80 // hurry), (1, rest)] and view._timer.interval() == 80
+
+
+def test_nothing_waits_no_hurry(folder):
+    view = busy_cat(folder)
+    view.show_action("think", True)
+    life(view, 1)
+    view._end_action("think")
+    assert life(view, 5) == [(4, 200), (3, 200), (3, 80), (1, 500), (1, 5000)]
+
+
+def test_only_last_action_is_shown(folder):
+    """Пока опускал руку, поиск успел кончиться и начались раздумья: поиск пропускает."""
+    view = busy_cat(folder)
+    view.show_action("call", True)
+    life(view, 1)
+    view.show_action("call", False)
+    view.show_action("search", True)
+    view.show_action("search", False)
+    view.show_action("think", True)
+    assert [frame for frame, _ in life(view, 5)] == [4, 3, 1, 3, 4]
+
+
+def test_missed_action_is_skipped(folder):
+    """Раздумья начались и кончились, пока он опускал руку: показывать уже нечего."""
+    view = busy_cat(folder)
+    view.show_action("call", True)
+    life(view, 1)
+    view.show_action("call", False)
+    view.show_action("think", True)
+    view.show_action("think", False)
+    assert life(view, 4)[1:] == [(3, 80), (1, 500), (1, 5000)]
+
+
+def test_frame_on_screen_hurries_too(folder):
+    """Кадр уже виден: ускоряется и он, а не только следующие. Дважды подряд не ускоряется."""
+    view = busy_cat(folder)
+    view.play_action("think")
+    life(view, 1)
+    view.show_action("think", False)
+    view.show_action("call", True)
+    assert view._timer.interval() <= 50
+    left = view._timer.interval()
+    view._react()
+    assert view._timer.interval() == left
 
 
 def test_undrawn_thinking_stays_search(folder):
@@ -424,11 +495,11 @@ def test_repeats_are_set(editor, folder):
     assert editor._repeats_row.isEnabled() and editor._view._frame == 255
     type_text(editor._repeats_from, "1")
     type_text(editor._repeats_to, "2")
-    assert (editor.avatar.settings.repeats_from, editor.avatar.settings.repeats_to) == (1, 2)
+    assert editor.avatar.settings.repeats_of("error") == (1, 2) and editor.avatar.settings.repeats_of("think") == (3, 5)
     click(editor._undo)
-    assert editor.avatar.settings.repeats_to == 6 and editor._repeats_to.value == 6
+    assert editor.avatar.settings.repeats_of("error") == (1, 5) and editor._repeats_to.value == 5
     click(editor._save)
-    assert wait_for(lambda: folder.load(MINE).settings.repeats_from == 1)
+    assert wait_for(lambda: folder.load(MINE).settings.repeats_of("error") == (1, 5))
     assert folder.load(MINE).settings == editor.avatar.settings
 
 
