@@ -7,6 +7,7 @@ from ..sources import (
     BookFinder, Chrome, ChromeTab, LiteraryWork, NotesReader, NoteTrouble, PdfReader, ReferenceLibrary, TestTitle,
 )
 from .human_question import HumanQuestion
+from .persona_notes import PersonaNotes
 from .settings import Settings
 
 
@@ -24,6 +25,7 @@ class TestPreparation:
         self.subject = TestSubject()                 # о чём тест
         self.library = ReferenceLibrary(settings)    # конспекты и текст произведения
         self.notes = ""                              # что из конспектов вклеить прямо в задание
+        self.persona_notes = ""                      # справка о персонаже, в образе которого отвечаем
 
     async def prepare(self, test_tab: ChromeTab, note_tabs: list[ChromeTab]) -> None:
         await self._read_notes(note_tabs)
@@ -32,6 +34,8 @@ class TestPreparation:
         self.subject.topic = title.topic
         self.subject.is_opinion = title.is_opinion
         self._tell_mode()
+        if self._settings.needs_persona_notes:
+            await self._read_about_persona()
         if work:
             self.subject.literary = work.name
             if self._settings.needs_book_text:
@@ -61,6 +65,12 @@ class TestPreparation:
         if self._settings.persona:
             self._tell(Note("🎭 Режим «в образе»: на вопросы о себе отвечаю " + (
                 "своей личностью (без архетипа)" if self._settings.has_own_persona else f"как {self._settings.persona}")))
+
+    async def _read_about_persona(self) -> None:
+        self._tell(Note("Спрашиваю у Google, кто этот персонаж ..."))
+        self.persona_notes = await PersonaNotes(self._settings).find(self._chrome.ws_url)
+        self._tell(Note(f"🎭 Справка о персонаже:\n{self.persona_notes}" if self.persona_notes else
+                        "Справки о персонаже нет: модель сыграет его по памяти."))
 
     async def _add_book(self, work: LiteraryWork) -> None:
         """Находит текст произведения и кладёт его к конспектам."""

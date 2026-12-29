@@ -32,17 +32,22 @@ _ANY_OPINION = """\
 правильного ответа нет: выбери любой подходящий вариант сразу, без поиска.
 """
 _PERSONA_OPINION = """\
-   • вопросы о тебе (тесты-личности, опросы, анкеты: «какой твой любимый…», «что ты выберешь…») — {who} \
-(ответы не обязаны быть одинаковыми — «Да» подряд выглядит как бот). В memory: \
+   • вопросы о тебе (тесты-личности, опросы, анкеты: «какой твой любимый…», «что ты выберешь…») — {who}. \
+Каждый вопрос решай отдельно, не оглядываясь на прошлые ответы: одинаковым должен быть характер, а не выбранный \
+вариант. Если спрашивают, насколько что-то сильно или часто, сначала реши, бывает ли это с тобой вообще, и только \
+потом — насколько. Ответ должен совпадать с твоей мыслью в memory. В memory: \
 «ВN: В ОБРАЗЕ: <короткая мысль, можно с юмором>. ОТВЕТ: '<текст>'».
 """
 _OWN_PERSONA = """\
 отвечай за СЕБЯ — своей собственной личностью, как если бы у тебя были вкусы и характер. \
-Правильного ответа нет и поиск не нужен, но выбирай НЕ наугад: подумай, что тебе на самом деле ближе, \
-и держи характер одинаковым во всех вопросах"""
+Правильного ответа нет и поиск не нужен, но выбирай НЕ наугад: подумай, что тебе на самом деле ближе"""
 _OTHER_PERSONA = """\
 ты отвечаешь В ОБРАЗЕ персонажа: {persona}. Правильного ответа нет и поиск не нужен, но выбирай \
-НЕ наугад: подумай, что ответил бы именно этот персонаж, и держи характер одинаковым во всех вопросах"""
+НЕ наугад: подумай, что ответил бы именно этот персонаж"""
+_PERSONA_NOTES = """\
+     Справка об этом персонаже. Каждый ответ выводи из неё, а не из прошлых ответов и не из догадок:
+{notes}
+"""
 _CLICKS = """\
 6. Кнопку «Начать» и всё, чего нет в блоке вопросов, — через click: передавай index И text элемента \
 из списка элементов. Если индекс не совпадёт с текстом, клик не выполнится. Если на странице \
@@ -70,19 +75,21 @@ class TaskText:
         self._settings = settings
         self._subject = subject
 
-    def build(self, title: str, notes: str) -> str:
-        """title — заголовок вкладки с тестом, notes — что из конспектов вклеить прямо в задание."""
+    def build(self, title: str, notes: str, persona_notes: str = "") -> str:
+        """title — заголовок вкладки с тестом, notes — что из конспектов вклеить прямо в задание,
+        persona_notes — справка о персонаже."""
         return (f"Ты решаешь тест на текущей вкладке «{title}». Вкладки не переключай.\n"
-                + _ANSWERS + self._opinion_rule() + self._click_rule() + self._registration_rule()
+                + _ANSWERS + self._opinion_rule(persona_notes) + self._click_rule() + self._registration_rule()
                 + _FINISH.format(final_rule=self._final_rule()) + self._notes(notes))
 
-    def _opinion_rule(self) -> str:
+    def _opinion_rule(self, persona_notes: str) -> str:
         """Как отвечать на вопросы о себе."""
         persona = self._settings.persona
         if not persona:
             return _ANY_OPINION
         who = _OWN_PERSONA if self._settings.has_own_persona else _OTHER_PERSONA.format(persona=persona)
-        return _PERSONA_OPINION.format(who=who)
+        about = "\n".join(f"     {line}" for line in persona_notes.splitlines())
+        return _PERSONA_OPINION.format(who=who) + (_PERSONA_NOTES.format(notes=about) if about else "")
 
     def _click_rule(self) -> str:
         return _CLICKS.format(screenshot="screenshot, затем " if self._settings.screenshot_on_demand else "")

@@ -16,7 +16,7 @@ _ONE_VALUE = (QuestionType.SINGLE, QuestionType.TEXT, QuestionType.SELECT)
 
 
 class ReplyFixer:
-    """Исправляет ответ модели: пустое действие, ввод мимо answer, догадку вместо поиска и расхождение
+    """Исправляет ответ модели: пустое действие, ввод и клик мимо answer, догадку вместо поиска и расхождение
     с её же рассуждением в memory."""
 
     def __init__(self, settings: Settings, session: TestSession) -> None:
@@ -36,6 +36,7 @@ class ReplyFixer:
         if is_empty:
             return self._fill_empty(output, output_format)
         output = self._typed_to_answer(output, output_format)
+        output = self._clicked_to_answer(output, output_format)
         with_search = self._guesses.search_instead(output, output_format)
         if with_search is not None:
             return with_search
@@ -91,6 +92,28 @@ class ReplyFixer:
             return output
         logging.info("Модель печатает ответ прямо в поле — ставлю его через answer: %s", texts[0])
         return with_actions(output, [{"answer": {"question": 1, "values": texts}}], output_format)
+
+    def _clicked_to_answer(self, output: Any, output_format: type) -> Any:
+        """То же с вариантом: модель нажимает на него сама (click), и ответ не попадает ни в проверку, ни в отчёт.
+        Только для одного ответа: по одному клику не понять, все ли верные варианты уже выбраны."""
+        if not self._session.ready or len(self._session.shown) != 1:
+            return output
+        question = self._session.shown[0]
+        if question.type is not QuestionType.SINGLE or question.key in self._session.book.stuck:
+            return output   # answer уже не сработал — нажимать напрямую разрешено
+        clicks = [params_of(action, "click") for action in output.action]
+        if any(click is None for click in clicks):
+            return output
+        options = {_norm(text): text for text in question.option_texts if _norm(text)}
+        chosen = [options[_norm(click.text)] for click in clicks if _norm(click.text or "") in options]
+        # кроме варианта, нажимают только «Далее»: её после ответа нажмёт сам скрипт
+        others = [click for click in clicks if _norm(click.text or "") not in options]
+        if len(chosen) != 1 or not all(_is_nav_text(click.text or "") for click in others):
+            return output
+        # расходится с memory — верим memory: там модель рассуждала
+        value = options.get(_norm(ReplyMemory(memory_of(output)).answer or ""), chosen[0])
+        logging.info("Модель нажимает на вариант сама — ставлю его через answer: %s", value)
+        return with_actions(output, [{"answer": {"question": 1, "values": [value]}}], output_format)
 
     # --- «решил одно — ответил другое» ---
     def _fix_click(self, output: Any, memory: ReplyMemory) -> None:

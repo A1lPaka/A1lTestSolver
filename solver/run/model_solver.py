@@ -29,7 +29,7 @@ class ModelSolver(TestSolver):
 
     async def connect(self, ws_url: str, test_tab: ChromeTab, preparation: TestPreparation) -> None:
         """Память об ответах и лимит поисков у новой сессии пустые."""
-        task = TaskText(self._settings, preparation.subject).build(test_tab.title, preparation.notes)
+        task = TaskText(self._settings, preparation.subject).build(test_tab.title, preparation.notes, preparation.persona_notes)
         self._session = TestSession(self._settings, preparation.subject, preparation.library, self._tell)
         self._model = QuizModel(self._settings, self._session)
         self._agent = QuizAgent(self._settings, self._session, self._model)

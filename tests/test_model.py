@@ -160,6 +160,24 @@ class TestQuizModel:
         session.search.was_used = True
         assert self.step(monkeypatch, session, reply("ОТВЕТ: 'Аполлона'", answer("Аполло")))[0] == [answer("Аполлона")]
 
+    def test_click_on_option_becomes_answer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Иначе ответ на сайте есть, а в отчёте его нет."""
+        def click(text: str) -> dict:
+            return {"click": {"index": 7, "text": text}}
+
+        def step(session: TestSession, memory: str, *texts: str) -> list[dict]:
+            return self.step(monkeypatch, session, reply(memory, *map(click, texts)))[0]
+
+        assert step(make_session(SUM), "", "42") == [answer("42")]
+        assert step(make_session(SUM), "", "42", "Далее") == [answer("42")]
+        assert step(make_session(SUM), "ОТВЕТ: '43'", "42") == [answer("43")]   # нажать хотел не то, что решил
+        assert step(make_session(SUM), "", "Начать") == [click("Начать")]
+        several = choice("Какие числа чётные?", "2", "3", "4", type_="multi")
+        assert step(make_session(several), "", "2") == [click("2")]             # вдруг верных несколько
+        stuck = make_session(SUM)
+        stuck.book.stuck.add(SUM.key)
+        assert step(stuck, "", "42") == [click("42")]                           # answer уже не сработал
+
     def test_empty_action_is_filled(self, monkeypatch: pytest.MonkeyPatch) -> None:
         session = make_session()
         assert self.step(monkeypatch, session, reply("готово"))[0] == [{"wait": {"seconds": 2}}]

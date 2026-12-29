@@ -5,7 +5,8 @@ import io
 import logging
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from threading import Thread
@@ -28,13 +29,14 @@ from solver.run.browser_use_setup import set_up_browser_use
 from solver.run.console_app import ConsoleApp
 from solver.run.event_printer import EventPrinter
 from solver.run.history import RunHistory, RunRecord
+from solver.run.persona_notes import PersonaNotes
 from solver.run.quiz_agent import QuizAgent
 from solver.run.report import Report
 from solver.run.run_log import RunLog
-from solver.run.settings import PROJECT_DIR, Settings
+from solver.run.settings import PROJECT_DIR, Settings, SolverKind
 from solver.run.task_text import TaskText
 from solver.session import AnswerRecord, TestSession, TestSubject
-from solver.sources import Chrome, ChromeTab, ReferenceLibrary
+from solver.sources import AiMode, Chrome, ChromeTab, ReferenceLibrary
 from solver.sources.page_scripts import PAGE_TEXT_JS
 
 RECORD = AnswerRecord(QuestionType.SINGLE, "Столица Италии?", ["Рим"], was_searched=True, after="Скрипт нажал «Далее»")
@@ -67,7 +69,50 @@ class TestTask:
 
     def test_persona(self) -> None:
         assert "В ОБРАЗЕ персонажа: пират" in TaskText(Settings(persona="пират"), TestSubject()).build("Тест", "")
+        assert "одинаковым должен быть характер" in TaskText(Settings(persona="пират"), TestSubject()).build("Тест", "")
         assert "отвечай за СЕБЯ" in TaskText(Settings(persona="standard"), TestSubject()).build("Тест", "")
+
+
+class TestPersonaNotes:
+    """Справка о персонаже от Google."""
+
+    def test_is_needed_only_for_other_persona(self) -> None:
+        assert Settings(persona="пират").needs_persona_notes
+        assert not Settings().needs_persona_notes and not Settings(persona="standard").needs_persona_notes
+        assert not Settings(persona="пират", solver=SolverKind.GOOGLE).needs_persona_notes
+
+    def test_goes_into_task(self) -> None:
+        text = TaskText(Settings(persona="пират"), TestSubject()).build("Тест", "", "Любит {ром}\nБоится тишины")
+        assert "     Любит {ром}\n     Боится тишины\n6." in text
+        assert "Справка об этом персонаже" not in TaskText(Settings(persona="пират"), TestSubject()).build("Тест", "")
+
+    @staticmethod
+    def find(monkeypatch: pytest.MonkeyPatch, answer: str | Exception) -> tuple[str, list[str]]:
+        asked = []
+
+        @asynccontextmanager
+        async def browser(ws_url: str) -> AsyncIterator[None]:
+            yield None
+
+        async def ask(self: AiMode, browser: None, prompt: str) -> str:
+            asked.append(prompt)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr("solver.run.persona_notes.connected_browser", browser)
+        monkeypatch.setattr(AiMode, "ask", ask)
+        return asyncio.run(PersonaNotes(Settings(persona="пират", persona_notes_chars=30)).find("ws://chrome")), asked
+
+    def test_asks_once_and_keeps_whole_lines(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        notes, asked = self.find(monkeypatch, "Любит ром\n\n  Боится  тишины\nЭта строка уже не помещается")
+        assert notes == "Любит ром\nБоится тишины" and len(asked) == 1 and "персонажа: пират." in asked[0]
+
+    def test_offer_to_continue_is_dropped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self.find(monkeypatch, "Любит ром\nМогу развернуть:\nАкцент")[0] == "Любит ром"
+        assert self.find(monkeypatch, "Любит ром\nМогуч и хитёр")[0] == "Любит ром\nМогуч и хитёр"
+
+    def test_trouble_does_not_stop_test(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self.find(monkeypatch, "")[0] == "" and self.find(monkeypatch, RuntimeError("Chrome закрыт"))[0] == ""
 
 
 def test_report() -> None:

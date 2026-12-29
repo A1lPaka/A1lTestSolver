@@ -47,6 +47,8 @@ class Settings:
     # Режим «в образе»: на тесты-личности отвечает не наугад, а обдуманно. Пусто — выключен; «standard» — своя
     # личность модели; любой другой текст — образ, который ввёл пользователь («пират на пенсии», «кот», …).
     persona: str = ""
+    persona_wait: float = 30.0           # сек: сколько ждать от Google справку о персонаже
+    persona_notes_chars: int = 1500      # справка длиннее обрезается: слабая модель теряет в ней главное
 
     # ---------- Конспекты и тексты произведений ----------
     notes_in_task_chars: int = 2500      # сколько длинного конспекта вклеивать в задание (остальное — отрывками к вопросам)
@@ -143,6 +145,11 @@ class Settings:
     def has_own_persona(self) -> bool:
         """Модель отвечает на вопросы о себе своей личностью, а не в чужом образе."""
         return self.persona.lower() in _OWN_PERSONA
+
+    @property
+    def needs_persona_notes(self) -> bool:
+        """Спрашивать ли Google о персонаже. Решателю Google справка не нужна: он знает персонажа сам."""
+        return bool(self.persona) and not self.has_own_persona and self.ai_mode and self.solver is SolverKind.MODEL
 
     @property
     def final_instruction(self) -> str:

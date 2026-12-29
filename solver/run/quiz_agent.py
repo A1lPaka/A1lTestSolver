@@ -59,6 +59,8 @@ class QuizAgent:
             # Безопасно: при ошибке или смене страницы остальные действия шага не выполняются.
             max_actions_per_step=self._settings.max_shown_questions,
             max_history_items=6,
+            # Много answer подряд — это и есть тест, а не зацикливание: от такой подсказки модель меняла ответы
+            loop_detection_enabled=False,
             max_failures=12,   # по умолчанию 5 неудач подряд — и агент бросает тест
             llm_timeout=self._settings.timeout_thinking + 30,  # общий потолок шага; без размышлений срабатывает timeout
             tools=AgentActions(self._settings, self._session).tools,
