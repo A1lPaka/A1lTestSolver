@@ -260,11 +260,13 @@ class FakeGoogle:
 
 # После работы программы человек жмёт последнюю кнопку теста, и страница сама пишет балл.
 # «Проверить…» программа нажимает сама (так часто называется кнопка ответа): тогда балл уже на экране
-FINISH_JS = """() => { [...document.querySelectorAll('button')].filter(b => b.innerText !== 'Назад' && b.offsetParent).pop()?.click(); }"""
+# Второе нажатие — для окна «Вы уверены?». Кнопки рекламы и баннера cookie не считаются.
+FINISH_JS = """() => { for (let i = 0; i < 2; i++) if (!document.body.innerText.includes('Результат: '))
+  [...document.querySelectorAll('button')].filter(b => b.innerText !== 'Назад' && b.offsetParent && !b.closest('.veil,.cook')).pop()?.click(); }"""
 
 
 async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Event], Any] = lambda page, event: None,
-                stop_at_human: bool = False, **settings: Any) -> SimpleNamespace:
+                stop_at_human: bool = False, seconds: float = 35, **settings: Any) -> SimpleNamespace:
     """Проходит страницу до конца. listen — человек: может вмешаться, получив событие.
     stop_at_human — человек не пришёл, и через секунду нажали «Стоп»."""
     async with async_playwright() as playwright:
@@ -288,7 +290,7 @@ async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Ev
         solver._tab.attach = attach
         await solver.connect("", SimpleNamespace(id="t"), TestPreparation(Settings(), None, None, tell))
         work = asyncio.ensure_future(solver.run())
-        await asyncio.wait({work}, timeout=35)
+        await asyncio.wait({work}, timeout=seconds)
         for task in tasks:
             if task.done():
                 task.result()   # у «человека» не получилось — это ошибка самого теста
@@ -297,10 +299,11 @@ async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Ev
         inputs = await page.evaluate("""() => [...document.querySelectorAll('input')].map(e =>
             /radio|checkbox/.test(e.type) ? (e.checked ? '+' + e.closest('label').innerText.trim() : '') : e.value).filter(Boolean)""")
         found = SimpleNamespace(events=events, inputs=inputs, actions=list(play.actions), error=error, prompts=google.prompts, shots=google.shots,
-                                answers=[record.values for record in solver.answers], is_right=False)
+                                answers=[record.values for record in solver.answers], is_right=False, report="")
         if error is None:
             await page.evaluate(FINISH_JS)
-            found.is_right = bool(re.search(r"Результат: (\d+) из \1 ", await page.evaluate("() => document.body.innerText")))
+            found.report = await page.evaluate("() => document.body.innerText")
+            found.is_right = bool(re.search(r"Результат: (\d+) из \1 ", found.report))
         await browser.close()
         assert not [action for action in found.actions if FINAL_BUTTON.search(action)], "нажата кнопка сдачи теста"
         return found
@@ -331,13 +334,6 @@ def test_typed_answers_and_missed_date() -> None:
     assert done.answers == [["7", "сублимация"], ["0,375", "Тургенев", "98"]]
     assert "6. Чему равна молярная масса" in done.prompts[1].split("3) ")[1]   # начало вопроса не обрезано
     assert ["Вопрос 3 не распознан" in event.text for event in done.events if isinstance(event, HumanNeeded)] == [True]
-
-
-def test_gaps() -> None:
-    google = FakeGoogle({"своей оси за": ["24"], "год длится": ["365"], "Земли называется": ["Луна"],
-                         "равнобедренного треугольника": ["равны"], "90° называют": ["прямоугольным"], "самую дли": ["гипотенузой"]})
-    done = asyncio.run(solve("02c_propuski", google))
-    assert done.error is None and done.answers == [["24", "365", "Луна"], ["равны", "прямоугольным", "гипотенузой"]]
 
 
 def test_slider_and_unknown_last_question() -> None:
@@ -515,14 +511,6 @@ def test_closed_captcha_window_is_not_waited_for() -> None:
 
 
 # --- вопросы картинками ---
-def test_pictures_in_options() -> None:
-    """Отмеченный вариант на этой странице выглядит иначе: программа не должна спрашивать о вопросе второй раз."""
-    google = FakeGoogle({"y = |x|": ["3"], "Бельгии": ["4"], "куб": ["2"], "вольтметр": ["2"]})
-    done = asyncio.run(solve("10b_otvety_kartinki", google))
-    assert done.error is None and done.is_right and done.answers == [["Вариант В"], ["Вариант Г"], ["Вариант Б"], ["Вариант Б"]]
-    assert len(done.prompts) == 4 and all(done.shots)
-
-
 CARDS = """<!DOCTYPE html><meta charset="utf-8"><style>.card{display:inline-block;position:relative;width:200px;height:140px;cursor:pointer;border:1px solid #ccc}
 .card.active{border-color:#00f}.zoom{position:absolute;top:8px;left:8px;width:36px;height:36px}.error{opacity:0;height:20px}
 .helper{position:absolute;left:-9999px;width:20px}</style><main id="quiz"><button onclick="draw()">Начать</button></main><script>
@@ -691,28 +679,6 @@ def test_cards_on_different_sites(tmp_path: Path, site: dict[str, Any]) -> None:
     assert not any(isinstance(event, HumanNeeded) for event in done.events)
 
 
-def test_everything_on_picture() -> None:
-    google = FakeGoogle({f"рисунке {n}": [letter] for n, letter in enumerate("БГАВ", 1)})
-    done = asyncio.run(solve("10d_vsyo_na_kartinke", google))
-    assert done.error is None and done.answers == [["Б"], ["Г"], ["А"], ["В"]] and all(done.shots)
-
-
-def test_picture_above_fields() -> None:
-    google = FakeGoogle({"графику": ["-3"], "сопротивление": ["6"], "длину": ["13"], "билетов": ["25"], "прибор": ["34"]})
-    done = asyncio.run(solve("10a_kartinka_vopros", google))
-    assert done.error is None and done.answers == [["-3"], ["6"], ["13"], ["25"], ["34"]] and all(done.shots)
-
-
-def test_question_text_is_picture() -> None:
-    """Текста нет ни в одном вопросе, среди них есть сортировка. На странице сверху — шапка сайта."""
-    google = FakeGoogle({}, "ОТВЕТ: вырожденной", "ОТВЕТ: 3", "ОТВЕТ: 4, 2, 3, 1", "ОТВЕТ: -57",
-                        "ОТВЕТ: знак", "ОТВЕТ: 2", "ОТВЕТ: 3", "ОТВЕТ: 3",
-                        "ОТВЕТ: 30", "ОТВЕТ: 2")
-    done = asyncio.run(solve("21a_kartinki_matritsy", google))
-    assert done.error is None and done.is_right and len(done.prompts) == 10 and all(done.shots)
-    assert "на приложенной картинке" in done.prompts[0]
-
-
 PICTURE = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='{}'/></svg>"
 SITE = """<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">
 <div style="position:fixed;top:0;left:0;width:100%;height:150px;background:#f00">Иванов Иван</div>
@@ -859,21 +825,45 @@ def test_never_goes_back(text: str, is_pressed: bool) -> None:
     assert asyncio.run(run()) == (is_pressed, "нажата" if is_pressed else "")
 
 
-# --- текст вопроса целиком ---
-def test_whole_text_of_questions() -> None:
+# --- списки, таблицы, пары, порядок, перетаскивание ---
+def pairs(left: list[str], right: list[str], key: list[int]) -> list[str]:
+    return [f"{text} → {right[index]}" for text, index in zip(left, key)]
+
+
+BASKETS = {
+    "классам": pairs(["Пингвин", "Дельфин", "Акула", "Летучая мышь", "Щука", "Страус"], ["Млекопитающие", "Птицы", "Рыбы"], [1, 0, 2, 0, 2, 1]),
+    "водоёмы": pairs(["Байкал", "Енисей", "Амур", "Балхаш"], ["Реки", "Озёра"], [1, 0, 0, 1])}
+
+
+# --- большие страницы целиком ---
+# Ответы Google по порядку вопросов. Верно ли всё понято и поставлено, решает сама страница: полный балл или нет.
+WHOLE = {
+    # поля в тексте, списки с одинаковыми и разными строками, карточки, слова в пропуски, порядок, таблица, ползунок
+    "22a_angliyskiy_slozhnyy": [
+        "3", "4", "1", "2, 4, 5, 7", "2, 5, 6", "Had", "will have been | had not told | to have left | would not be",
+        "of | with | from | at", "1 → 3, 2 → 1, 3 → 4, 4 → 2, 5 → 3, 6 → 4", "1 → 4, 2 → 6, 3 → 5, 4 → 1, 5 → 2",
+        "A → 3, B → 4, C → 5, D → 0, E → 1, F → 2", "4, 8, 6, 3, 7, 2, 5, 1",
+        "A → 0, B → 0, C → 3, D → 2, E → 4, F → 1, G → 0, H → 0", "1 → 1, 2 → 2, 3 → 3, 4 → 1, 5 → 3, 6 → 2", "5",
+        "A → 3, B → 4, C → 2, D → 1"],
+    # по пять вопросов на экране, порядок кнопками «Вверх» и «Вниз», формула, списки
+    "23a_znaniya": ["Осло", "1, 3, 5", "3", "(2x + 3x^2)e^(3x)", "0,15", "3, 5, 2, 1, 4", "6", "4", "1, 3, 5",
+                    "1 → 1, 2 → 4, 3 → 2, 4 → 3", "4", "8", "LOGIC", "1", "1, 3, 5", "4", "4", "Андрагогика", "1"],
+    # картинка над полем, варианты-картинки, всё на картинке, вопрос совсем без текста
+    "24a_kartinki": ["-3", "3", "4", "4, 2, 3, 1", "6000", "2", "-57", "1", "2", "3"],
+}
+
+
+def whole_page(name: str) -> SimpleNamespace:
+    done = asyncio.run(solve(name, FakeGoogle({}, *(f"ОТВЕТ: {reply}" for reply in WHOLE[name])), seconds=100))
+    assert done.error is None and not any(isinstance(event, HumanNeeded | HelpNeeded) for event in done.events)
+    assert len(done.prompts) == len(WHOLE[name])   # один вопрос — один запрос
+    assert done.is_right, "страница не приняла ответ"
+    return done
+
+
+def test_whole_english_page() -> None:
     """Задание, начало длинного текста и места пропусков доходят до Google, а подписи сайта — нет."""
-    async def skip(page: Page, event: Event) -> None:
-        if isinstance(event, HumanNeeded):
-            await page.evaluate("() => [...document.querySelectorAll('button')].find(b => /Пропустить/.test(b.innerText)).click()")
-
-    class Silent(FakeGoogle):
-        def _reply(self, prompt: str) -> AiPageState:
-            return AiPageState(trouble="молчит")
-
-    google = Silent({})
-    asyncio.run(solve("22a_angliyskiy_slozhnyy", google, lambda page, event: skip(page, event)))
-    asked = [prompt.split("\nОтветь одной строкой")[0] for prompt in google.prompts]
-    assert len(asked) == 16
+    asked = [prompt.split("\nОтветь одной строкой")[0] for prompt in whole_page("22a_angliyskiy_slozhnyy").prompts]
     assert "Поставьте глаголы" in asked[6] and "1) 1) By next June they ___ (be) married" in asked[6]
     assert "один предлог. The finance director was accused [Пропуск 1] hiding" in asked[7] and "not acted alone" in asked[7]
     assert "Выберите артикль" in asked[8] and "[Пропуск 6] happiness does not depend on the weather" in asked[8]
@@ -883,46 +873,36 @@ def test_whole_text_of_questions() -> None:
     assert not [text for text in asked if re.search("Тип ответа|ПРОПУЩЕНО|из 16|Внимание!|Предыдущий", text)]
 
 
-# --- списки, таблицы, пары, порядок, перетаскивание ---
-def pairs(left: list[str], right: list[str], key: list[int]) -> list[str]:
-    return [f"{text} → {right[index]}" for text, index in zip(left, key)]
+def test_whole_knowledge_page() -> None:
+    whole_page("23a_znaniya")
 
 
-BOOKS = pairs(["«Гроза»", "«Вишнёвый сад»", "«Обломов»", "«Мёртвые души»", "«Кому на Руси жить хорошо»"],
-              ["Н. А. Некрасов", "А. П. Чехов", "А. Н. Островский", "Н. В. Гоголь", "И. А. Гончаров"], [2, 1, 4, 3, 0])
-BASKETS = {
-    "классам": pairs(["Пингвин", "Дельфин", "Акула", "Летучая мышь", "Щука", "Страус"], ["Млекопитающие", "Птицы", "Рыбы"], [1, 0, 2, 0, 2, 1]),
-    "водоёмы": pairs(["Байкал", "Енисей", "Амур", "Балхаш"], ["Реки", "Озёра"], [1, 0, 0, 1])}
-RELATIONS: dict[str, dict[str, list[str]]] = {
-    "03b_svoy_spisok": {"океан": ["Тихий"], "секунд": ["300"], "храбрый": ["Смелый"]},
-    "04b_pary_kliki": {"автора": BOOKS},
-    "04c_pary_drag": {
-        "столицу": ["Париж → Франция", "Токио → Япония", "Каир → Египет", "Оттава → Канада"],
-        "Географические": ["группа островов, лежащих близко друг к другу → архипелаг", "узкая полоса воды между двумя участками суши → пролив",
-                           "низменность в устье реки, изрезанная рукавами → дельта", "граница между бассейнами соседних рек → водораздел"]},
-    "05a_poryadok_drag": {"числа": ["−3", "0,09", "0,5", "1,2"], "планеты": ["Венера", "Земля", "Марс", "Юпитер"]},
-    "05b_poryadok_knopki": {
-        "события": ["Крещение Руси", "Куликовская битва", "Венчание Ивана Грозного на царство", "Основание Санкт-Петербурга",
-                    "Отечественная война против Наполеона"],
-        "животных": ["Тип", "Класс", "Отряд", "Семейство", "Род", "Вид"]},
-    "06b_slova_v_propuski": {
-        "газа": ["давление → Пропуск 1", "масса → Пропуск 2", "изохорным → Пропуск 3"],
-        "растения": ["хлоропластах → Пропуск 1", "кислород → Пропуск 2", "митохондриях → Пропуск 3"]},
-    "13b_shkala": {"49": ["7"], "планет": ["8"], "месяцев": ["3"]},
-    "13c_tablica": {
-        "чётность": pairs(["y = x³ · cos x", "y = x² + |x|", "y = x² + x", "y = x · sin x"],
-                          ["Нечётная", "Чётная", "Ни та, ни другая"], [0, 1, 2, 1]),
-        "гибридизации": pairs(["CH₄", "C₂H₄", "C₂H₂", "CO₂", "HCHO"], ["sp³", "sp²", "sp"], [0, 1, 2, 2, 1])},
-}
+def test_whole_picture_page() -> None:
+    """К каждому вопросу приложен снимок. Отмеченный вариант выглядит иначе, но второй раз о нём не спрашиваем.
+    У трёх вопросов текста на странице нет совсем, среди них сортировка."""
+    done = whole_page("24a_kartinki")
+    assert all(done.shots)
+    assert ["он на приложенной картинке" in prompt for prompt in done.prompts] == [n in (4, 7, 10) for n in range(1, 11)]
+    assert "от 1 до 4" in done.prompts[1] and "от 1 до 4" in done.prompts[2]
 
 
-@pytest.mark.parametrize("name", RELATIONS)
-def test_relations(name: str) -> None:
-    done = asyncio.run(solve(name, FakeGoogle(RELATIONS[name])))
+def test_whole_page_with_ads() -> None:
+    """Реклама и ложные кнопки. Пары кликами, самодельный список, порядок и слова перетаскиванием, таблица, справка.
+    Вопрос 11 (нажать место на рисунке) программа не распознаёт: это единственный балл, которого не хватает."""
+    replies = ["1/4", "A → 4, B → 1, C → 2, D → 3", "1", "1, 3, 5", "60", "5, 1, 3, 4, 2", "1 → 3, 2 → 1, 3 → 2, 4 → 3",
+               "A → 3, B → 0, C → 2, D → 1, E → 0", "0,67", "2", "1/2"]
+    done = asyncio.run(solve("16b_smeshannyy_tyazhelyy", FakeGoogle({}, *(f"ОТВЕТ: {reply}" for reply in replies)), seconds=100))
+    assert done.error is None and not any(isinstance(event, HumanNeeded) for event in done.events)
+    assert len(done.prompts) == 11 and "остаться 0,7" in done.prompts[8]   # справку раскрывать не нужно: текст уже в запросе
+    assert "Результат: 11 из 12 " in done.report and re.search(r"тройную точку воды\.\s+нет ответа", done.report)
+    assert "Клики по рекламе: 0" in done.report
+
+
+# --- остальные виды вопросов ---
+def test_scale() -> None:
+    done = asyncio.run(solve("13b_shkala", FakeGoogle({"49": ["7"], "планет": ["8"], "месяцев": ["3"]})))
     assert done.error is None and not any(isinstance(event, HumanNeeded | HelpNeeded) for event in done.events)
-    assert len(done.prompts) == len(RELATIONS[name])   # один вопрос — один запрос
-    assert [sorted(values) if "→" in values[0] else values for values in done.answers] == [
-        sorted(values) if "→" in values[0] else values for values in RELATIONS[name].values()]
+    assert done.answers == [["7"], ["8"], ["3"]] and len(done.prompts) == 3
     assert done.is_right, "страница не приняла ответ"
 
 
@@ -930,11 +910,6 @@ def test_lists_on_one_page() -> None:
     """Шесть разных вопросов со списками читаются как один: у каждой строки свои варианты."""
     done = asyncio.run(solve("03a_select", FakeGoogle({}, "ОТВЕТ: 1 → 1, 2 → 2, 3 → 4, 4 → 3, 5 → 2, 6 → 4")))
     assert done.error is None and done.is_right and len(done.prompts) == 1
-
-
-def test_lists_in_pairs() -> None:
-    done = asyncio.run(solve("04a_pary_spiski", FakeGoogle({}, "ОТВЕТ: 1 → 4, 2 → 1, 3 → 3, 4 → 2", "ОТВЕТ: 1 → 2, 2 → 4, 3 → 1, 4 → 3")))
-    assert done.error is None and done.is_right and len(done.prompts) == 2
 
 
 def test_list_with_search() -> None:

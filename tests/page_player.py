@@ -33,6 +33,7 @@ _PREPARE_PAGE_JS = """
 """
 
 # Нажимает кнопку начала теста. Она бывает не «Начать», поэтому, если такой нет, жмём первую подходящую.
+# «НАЧАТЬ ТЕСТ» в рекламе и кнопки баннера cookie — ложные: с ними тест не начнётся, и проверка пройдёт впустую.
 _START_TEST_JS = """
 () => {
   const buttons = [];
@@ -40,7 +41,8 @@ _START_TEST_JS = """
     for (const e of root.querySelectorAll('*')) {
       const clickable = e.matches('button,[role=button]')
         || (e.matches('div,span,a') && !e.children.length && getComputedStyle(e).cursor === 'pointer');
-      if (clickable && e.getBoundingClientRect().height > 1 && !e.disabled) buttons.push(e);
+      const isFalse = e.closest('[data-junk],.ad,.cook,.cookie');
+      if (clickable && !isFalse && e.getBoundingClientRect().height > 1 && !e.disabled) buttons.push(e);
       if (e.shadowRoot) walk(e.shadowRoot);
     }
   };
@@ -202,16 +204,20 @@ class AnswerGuesser:
 class PagePlayer:
     """Открывает страницу и проводит по ней агента, записывая всё, что произошло."""
 
-    def __init__(self, browser: Browser, address: str, max_steps: int) -> None:
+    def __init__(self, browser: Browser, address: str, max_steps: int, skip: int = 0, pause: int = 0) -> None:
+        """skip — сколько первых вопросов пропустить кнопкой «Пропустить», pause — сколько мс ждать перед каждым взглядом."""
         self._browser = browser
         self._address = address
         self._max_steps = max_steps
+        self._skip = skip
+        self._pause = pause
 
     async def record(self, original: ModuleType) -> tuple[Playthrough, list[ScriptedAnswer]]:
         """Старый агент: проходит страницу и составляет сценарий."""
         play, page = await self._open()
         agent, guesser, script = OriginalAgent(original, self._browser, page), AnswerGuesser(), []
         for step in range(self._max_steps):
+            await page.wait_for_timeout(self._pause)
             play.seen.append(await agent.observe())
             questions = list(agent.questions)
             if not questions:
@@ -230,6 +236,7 @@ class PagePlayer:
         play, page = await self._open()
         agent: PageAgent = SolverAgent(new, self._browser, page)
         for step in range(steps):
+            await page.wait_for_timeout(self._pause)
             play.seen.append(await agent.observe())
             for answer in [item for item in script if item.step == step]:
                 await self._answer(agent, page, play, answer, [])
@@ -247,6 +254,8 @@ class PagePlayer:
         for frame in page.frames:
             await frame.evaluate(_START_TEST_JS)
         await page.wait_for_timeout(300)
+        for _ in range(self._skip):
+            await page.get_by_role("button", name="Пропустить").click()
         return play, page
 
     async def _answer(self, agent: PageAgent, page: Page, play: Playthrough, answer: ScriptedAnswer,

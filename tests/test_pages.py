@@ -15,29 +15,33 @@ from page_player import PagePlayer, Playthrough
 from solver import session as new_agent
 
 PAGES = Path(__file__).resolve().parent / "pages"
-# Самая долгая страница стоит первой: так параллельный запуск заканчивается раньше.
-QUICK = """
-    04b_pary_kliki 01a_radio_checkbox 01b_div_varianty 02a_vvod 02b_neskolko_poley 02c_propuski 03a_select 03b_svoy_spisok
-    03c_spisok_s_poiskom 04a_pary_spiski 04c_pary_drag 05a_poryadok_drag 05b_poryadok_knopki
-    06a_korziny_html5 06b_slova_v_propuski 07a_vopros_v_okne 07b_podskazka 10b_otvety_kartinki 11c_podgruzka
-    11d_dalee_posle_otveta 12a_iframe 13a_polzunok 13c_tablica 21a_kartinki_matritsy
-""".split()
 QUICK_STEPS = 2
+# Страницы и сколько раз посмотреть на них. Самые долгие стоят первыми: так параллельный запуск заканчивается раньше.
+QUICK = {"22a_angliyskiy_slozhnyy": 6, "16b_smeshannyy_tyazhelyy": 5, "24a_kartinki": 4} | dict.fromkeys("""
+    01a_radio_checkbox 01b_div_varianty 02a_vvod 03a_select 03c_spisok_s_poiskom 06a_korziny_html5 07a_vopros_v_okne
+    11c_podgruzka 11d_dalee_posle_otveta 12a_iframe 13a_polzunok 23a_znaniya
+""".split(), QUICK_STEPS)
+# Здесь быстрая проверка начинает с вопроса 11: карточки, порядок, слова в пропуски, таблица, ползунок, пары.
+QUICK_SKIP = {"22a_angliyskiy_slozhnyy": 10}
 FULL_STEPS = 60
 
 # Без интернета: поиск по картинкам не должен никуда ходить.
 OFFLINE = "--host-resolver-rules=MAP * ~NOTFOUND"
 FINAL_BUTTON = re.compile(r"сдать|завершить|закончить|готово\b", re.I)
-# Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: остальное одинаково.
-# Нарочное отличие: системы уравнений новый агент считает сам, а в original/agent.py этого нет.
-SYSTEM_HINT = re.compile(r"\n   🧮 [^\n]*?: система: [^\n]*")
 # Последний вопрос — карточки. Когда все лежат на местах, старый агент переставал видеть вопрос, а новый видит нарочно:
 # так он проверяет и поправляет разложенное. Поэтому в самом конце новый пишет на одну строку больше.
-FILLED_CARDS_PAGES = "16a_smeshannyy_legkiy 22a_angliyskiy_slozhnyy".split()
+FILLED_CARDS_PAGES = ["22a_angliyskiy_slozhnyy"]
 FILLED_CARDS_LINE = "\nУже отвечено на странице: 1 (их не трогай)."
 # Нарочное отличие: старый агент терял начало длинного вопроса («…конец вопроса»), новый показывает его целиком.
 CUT_TITLE = re.compile(r"(В\d+ \[[^\n]*?\] «)…(.+»)")
-DONE_PAGES = "01c_odin_vopros 04c_pary_drag 13a_polzunok 13e_slovo_v_tekste 14a_nevernoe".split()
+# Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: остальное одинаково.
+DONE_PAGES = ["13a_polzunok", "13e_slovo_v_tekste"]
+# Вопросы появляются с задержкой 2,5 с. Без паузы оба агента видят пустую страницу, и проверка ничего не проверяет.
+PAUSES = {"12c_zaderzhka": 2700}
+# Shadow DOM не видят оба агента, поэтому ответов тут нет: сравнивается только то, что они видят.
+NO_ANSWERS = ["12b_shadow_dom"]
+# Не тесты: содержимое рамки 12a и конспект.
+NOT_TESTS = ["12a_vnutri", "19a_konspekt"]
 
 
 def _cut_like_old(new: str, old: str) -> str:
@@ -50,23 +54,22 @@ def _cut_like_old(new: str, old: str) -> str:
     return "\n".join(lines)
 
 
-async def _play_both(original: ModuleType, name: str, steps: int) -> tuple[Playthrough, Playthrough]:
+async def _play_both(original: ModuleType, name: str, steps: int, skip: int) -> tuple[Playthrough, Playthrough]:
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=[OFFLINE])
-        player = PagePlayer(browser, (PAGES / f"{name}.html").as_uri(), steps)
+        player = PagePlayer(browser, (PAGES / f"{name}.html").as_uri(), steps, skip, PAUSES.get(name, 0))
         old, script = await player.record(original)
         new = await player.repeat(new_agent, script, len(old.seen))
         await browser.close()
     return old, new
 
 
-def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
-    old, new = asyncio.run(_play_both(original, name, steps))
+def _check_page(original: ModuleType, name: str, steps: int, skip: int = 0) -> Playthrough:
+    old, new = asyncio.run(_play_both(original, name, steps, skip))
     if name in DONE_PAGES and "клик: Готово" in old.actions:
         old.actions.remove("клик: Готово")
         old.seen.pop()   # старый увидел результат, новый — вопросы и финальную кнопку
         assert "видна финальная кнопка «Готово»" in new.seen.pop()
-    new.seen = [SYSTEM_HINT.sub("", text) for text in new.seen]
     if name in FILLED_CARDS_PAGES and steps == FULL_STEPS:
         assert FILLED_CARDS_LINE in new.seen[-1], "разложенные карточки больше не видны"
         new.seen[-1] = new.seen[-1].replace(FILLED_CARDS_LINE, "")
@@ -79,18 +82,19 @@ def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
     return old
 
 
-# Идёт 45 секунд, поэтому стоит раньше остальных: начнётся последней — все будут её ждать.
+# Идёт долго, поэтому стоит раньше остальных: начнётся последней — все будут её ждать.
 def test_done_button_is_left_to_human(original: ModuleType) -> None:
-    _check_page(original, "04c_pary_drag", FULL_STEPS)
+    _check_page(original, "13a_polzunok", FULL_STEPS)
 
 
 @pytest.mark.parametrize("name", QUICK)
 def test_quick_pages(original: ModuleType, name: str) -> None:
-    old = _check_page(original, name, QUICK_STEPS)
+    old = _check_page(original, name, QUICK[name], QUICK_SKIP.get(name, 0))
     assert old.accepted, "ни один ответ не поставлен: проверка ничего не проверила"
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", sorted(path.stem for path in PAGES.glob("[0-9]*.html")))
+@pytest.mark.parametrize("name", sorted({path.stem for path in PAGES.glob("[0-9]*.html")} - {*NOT_TESTS}))
 def test_all_pages(original: ModuleType, name: str) -> None:
-    _check_page(original, name, FULL_STEPS)
+    old = _check_page(original, name, FULL_STEPS)
+    assert old.accepted or name in NO_ANSWERS, "ни один ответ не поставлен: проверка ничего не проверила"
