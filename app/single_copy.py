@@ -8,6 +8,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 NAME = "A1lTestSolver"
 CONNECT_MS = 3000    # прежняя копия могла сама только что запуститься
 REPLY_MS = 5000
+REQUEST_MS = 500      # столько прежняя ждёт саму просьбу; окно в это время стоит, поэтому недолго
 
 
 class Request(Enum):
@@ -62,20 +63,18 @@ class SingleCopy(QObject):
     # --- прежняя отвечает ---
 
     def _on_connection(self) -> None:
+        """Отвечает сразу, не заводя сигналов: новая копия пишет просьбу в тот же миг, как подключилась.
+        Удалять соединение самим нельзя: с deleteLater программа падала. Их единицы, Qt удалит их вместе с сервером."""
         socket = self._server.nextPendingConnection()
-        socket.disconnected.connect(socket.deleteLater)
-        socket.readyRead.connect(lambda: self._answer(socket))
-        if socket.bytesAvailable():
-            self._answer(socket)
-
-    def _answer(self, socket: QLocalSocket) -> None:
+        if not socket.bytesAvailable() and not socket.waitForReadyRead(REQUEST_MS):
+            return
         text = bytes(socket.readAll()).decode(errors="replace")
         if text not in Request:
             return
         request = Request(text)
         is_refused = request is Request.LEAVE and self.is_busy()
         socket.write((Reply.BUSY if is_refused else Reply.DONE).value.encode())
-        socket.flush()
+        socket.waitForBytesWritten(REQUEST_MS)
         if request is Request.SHOW:
             self.show_asked.emit()
         elif not is_refused:

@@ -3,6 +3,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
 
+import gc
 import subprocess
 import sys
 import uuid
@@ -143,3 +144,6 @@ def test_answers_while_program_works(application):
         assert wait_for(lambda: asking.poll() is not None, 10) and asking.communicate()[0].strip() == reply.value
     assert left == [1]
     copy.release()
+    del copy
+    gc.collect()
+    QTest.qWait(200)    # раньше программа падала здесь: соединение удалялось дважды
