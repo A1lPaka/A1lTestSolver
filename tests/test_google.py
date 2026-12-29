@@ -22,6 +22,7 @@ from solver.google.exact_answer import ExactAnswer
 from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
+from solver.google.missed_question import MissedQuestion
 from solver.google.question_camera import QuestionCamera
 from solver.page import PageSnapshot
 from solver.page_js import _ANALYZE_JS
@@ -888,11 +889,13 @@ def test_whole_picture_page() -> None:
 
 def test_whole_page_with_ads() -> None:
     """Реклама и ложные кнопки. Пары кликами, самодельный список, порядок и слова перетаскиванием, таблица, справка.
-    Вопрос 11 (нажать место на рисунке) программа не распознаёт: это единственный балл, которого не хватает."""
+    Вопрос 11 (нажать место на рисунке) программа не распознаёт: предупреждает о нём, и это единственный недостающий балл."""
     replies = ["1/4", "A → 4, B → 1, C → 2, D → 3", "1", "1, 3, 5", "60", "5, 1, 3, 4, 2", "1 → 3, 2 → 1, 3 → 2, 4 → 3",
                "A → 3, B → 0, C → 2, D → 1, E → 0", "0,67", "2", "1/2"]
     done = asyncio.run(solve("16b_smeshannyy_tyazhelyy", FakeGoogle({}, *(f"ОТВЕТ: {reply}" for reply in replies)), seconds=100))
     assert done.error is None and not any(isinstance(event, HumanNeeded) for event in done.events)
+    assert [event.text for event in done.events if isinstance(event, HelpNeeded)] == [
+        "Вопрос 11 не распознан. Ответьте на него сами перед сдачей теста."]
     assert len(done.prompts) == 11 and "остаться 0,7" in done.prompts[8]   # справку раскрывать не нужно: текст уже в запросе
     assert "Результат: 11 из 12 " in done.report and re.search(r"тройную точку воды\.\s+нет ответа", done.report)
     assert "Клики по рекламе: 0" in done.report
@@ -916,6 +919,73 @@ def test_list_with_search() -> None:
     """Видна только часть пунктов: просим ответ словами, на странице его находит поиск."""
     done = asyncio.run(solve("03c_spisok_s_poiskom", FakeGoogle({}, "ОТВЕТ: Танзания", "ОТВЕТ: Сурьма")))
     assert done.error is None and done.is_right and "Варианты:" not in done.prompts[0]
+
+
+AD_LIST = """<!DOCTYPE html><meta charset="utf-8"><style>.face,.item,.ad{cursor:pointer}.menu{border:1px solid}
+.veil{position:fixed;inset:0;background:#0008}.veil[hidden]{display:none}.box{position:relative;width:300px}</style>
+<main><button onclick="this.remove(); document.getElementById('quiz').hidden = false">Начать</button><div id="quiz" hidden><div class="question">
+<p>1. Какая планета самая большая?</p><div class="box"><div class="face" tabindex="0">Нажмите, чтобы выбрать</div></div></div></div></main>
+<div class="veil" hidden><button class="x" onclick="this.parentElement.remove()">×</button><div class="ad"><p>Реклама</p><h2>Подарок студенту!</h2><span>ПРОДОЛЖИТЬ</span></div></div><script>
+const face = document.querySelector('.face'), veil = document.querySelector('.veil');
+let menu = null;
+face.onclick = () => {
+  if (menu) { menu.remove(); menu = null; return; }
+  setTimeout(() => { veil.hidden = false; }, 150);
+  menu = document.createElement('div'); menu.className = 'menu';
+  for (const name of ['Марс', 'Юпитер', 'Венера']) {
+    const item = document.createElement('div'); item.className = 'item'; item.innerText = name;
+    item.onclick = () => { face.innerText = name; menu.remove(); menu = null; };
+    menu.append(item);
+  }
+  PARENT.append(menu);
+};
+</script>"""
+
+
+@pytest.mark.parametrize("parent", ["face.parentElement", "document.body"])
+def test_ad_is_not_list_item(tmp_path: Path, parent: str) -> None:
+    """Реклама всплыла, пока список открывался: её слова — не пункты списка. Список бывает и рядом с полем, и в конце страницы."""
+    page = tmp_path / "ad.html"
+    page.write_text(AD_LIST.replace("PARENT", parent), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({"планета": ["Юпитер"]})))
+    assert re.findall(r"^\d\) (.*)$", done.prompts[0], re.M) == ["Марс", "Юпитер", "Венера"]
+    assert done.answers == [["Юпитер"]] and not any(isinstance(event, HumanNeeded) for event in done.events)
+
+
+def test_link_to_other_site_is_not_answer(tmp_path: Path) -> None:
+    """Небольшая реклама стоит в коде рядом со списком, но её слова ведут на чужой сайт. Пункты-ссылки самого сайта остаются."""
+    ad = """<div class="ad" hidden><a href="https://shop.example/gift">Подарок студенту!</a><a href="https://shop.example"><span>Купить</span></a></div>"""
+    page = tmp_path / "links.html"
+    html = AD_LIST.replace("PARENT", "document.body").replace("veil.hidden = false", "document.querySelector('.ad[hidden]').hidden = false")
+    html = html.replace('<div class="veil" hidden>', ad + '<div class="veil" hidden>').replace("item = document.createElement('div')", "item = document.createElement('a')")
+    page.write_text(html.replace("item.className = 'item';", "item.className = 'item'; item.href = '#';"), encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({"планета": ["Юпитер"]})))
+    assert re.findall(r"^\d\) (.*)$", done.prompts[0], re.M) == ["Марс", "Юпитер", "Венера"]
+    assert done.answers == [["Юпитер"]]
+
+
+def test_button_in_link_to_other_site_is_not_option(tmp_path: Path) -> None:
+    page = tmp_path / "button.html"
+    page.write_text("""<!DOCTYPE html><meta charset="utf-8"><main><button onclick="this.remove(); document.getElementById('quiz').hidden = false">Начать</button>
+<div id="quiz" class="question" hidden><p>1. Какая планета самая большая?</p><div><button onclick="pick(this)">Марс</button><button onclick="pick(this)">Юпитер</button>
+<button onclick="pick(this)">Венера</button><a href="https://shop.example/"><button>Купить телескоп</button></a></div></div></main>
+<script>function pick(b) { b.className = 'selected'; }</script>""", encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({"планета": ["Юпитер"]})))
+    assert re.findall(r"^\d\) (.*)$", done.prompts[0], re.M) == ["Марс", "Юпитер", "Венера"] and done.answers == [["Юпитер"]]
+
+
+@pytest.mark.parametrize("known, page_text, missed", [
+    (["Задание 10. Решите задачу", "Задание 12. Найдите вычет"], "Задание 11. Нажмите на рисунке точку\nЗадание 12. Найдите вычет", "11"),
+    (["1. Сколько ног у кота?"], "1. Сколько ног у кота?\n2. Нажмите на рисунке хвост", "2"),
+    (["Вопрос №4: Кто написал роман?"], "Вопрос №5: Покажите на карте город", "5"),
+    # разделы пронумерованы одними словами, вопросы другими: раздел не вопрос
+    (["1. Сколько ног у кота?"], "Задание 2. Прочитайте текст и ответьте\n1. Сколько ног у кота?", ""),
+    (["Задание 1. Решите задачу"], "Задание 1. Решите задачу\n2. Второй пункт условия задачи", ""),
+    (["Какая планета больше?"], "Задание 2. Покажите на рисунке Марс", ""),
+])
+def test_missed_question_number(known: list[str], page_text: str, missed: str) -> None:
+    questions = [question("text", text, fields=[{"id": "a"}]) for text in known]
+    assert MissedQuestion._next_number(page_text, questions, []) == missed
 
 
 def test_baskets() -> None:

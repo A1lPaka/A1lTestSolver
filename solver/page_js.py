@@ -317,12 +317,15 @@ _ANALYZE_JS = r"""
   const cornerIcons = new Set();
   // кнопки самого сайта рядом с вопросами
   const SERVICE_RE = /^(наверх|вверх|к началу( страницы)?|(версия )?для печати.*|версия для печати.*|распечатать.*|печать|поделиться|scroll to top|back to top|print)$/i;
+  // ссылка на чужой сайт — реклама, а не вариант ответа
+  const toOtherSite = e => { const a = e.closest('a[href]');
+    return !!a && /^https?:$/.test(a.protocol) && a.hostname.replace(/^www\./, '') !== location.hostname.replace(/^www\./, ''); };
   const cands = [];
   for (const el of document.querySelectorAll('[role=button],[role=option],button,li,label,div,span,a,td,p')) {
     if (cornerIcons.has(el) || inTaken(el) || !visible(el) || el.closest(SITE_UI) || el.closest(RATING_SEL)) continue;
     if (el.matches(DD_SEL) || el.closest(DD_SEL) || dragLike(el)) continue;
     if (el.hasAttribute('data-qa-dd') || PH_RE.test(textOf(el)) && textOf(el).length <= 45) continue;   // это список, а не вариант
-    if (el.tagName === 'A' && /^(https?:|\/)/i.test(el.getAttribute('href') || '')) continue;
+    if (el.tagName === 'A' && /^(https?:|\/)/i.test(el.getAttribute('href') || '') || toOtherSite(el)) continue;
     const role = el.getAttribute('role');
     const explicit = role === 'button' || role === 'option' || el.tagName === 'BUTTON' || el.hasAttribute('onclick');
     if (!explicit && !(pointer(el) && !(el.parentElement && pointer(el.parentElement)))) continue;
@@ -1278,9 +1281,10 @@ _HTML5_DRAG_JS = r"""
 }
 """
 
-# Пункты открытого самодельного списка: mark — запомнить, что видно ДО открытия; list — новые пункты
+# Пункты открытого самодельного списка: mark — запомнить, что видно ДО открытия; list — новые пункты.
+# fieldId — поле, по которому нажали: вместе со списком могла всплыть реклама, её отличаем по месту на странице
 _POPUP_JS = r"""
-([mode, prefix]) => {
+([mode, prefix, fieldId]) => {
   const sel = '[role=option],[role=menuitem],[role=menuitemradio],.select2-results__option,[class*="option"],.dropdown-item,li';
   const out = [];
   const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -1291,7 +1295,28 @@ _POPUP_JS = r"""
     const f = a && a.matches('input') && window.__qaSeen && !window.__qaSeen.has(a) ? a
       : [...document.querySelectorAll('input:not([type]),input[type=text],input[type=search]')].find(e => window.__qaSeen && !window.__qaSeen.has(e) && seen(e));
     if (!f) return []; f.setAttribute('data-qa', prefix + 'find'); return [{id: prefix + 'find', text: ''}]; }
-  for (const el of document.querySelectorAll(sel)) {
+  // Ссылка на чужой сайт — точно не пункт списка. Пункты-ссылки своего сайта («#») остаются
+  const toOtherSite = e => { const a = e.closest('a[href]');
+    return !!a && /^https?:$/.test(a.protocol) && a.hostname.replace(/^www\./, '') !== location.hostname.replace(/^www\./, ''); };
+  // Верхний из новых блоков, в котором лежит пункт: само меню списка или всё окно рекламы
+  const rootOf = e => { while (e.parentElement && e.parentElement !== document.body && !window.__qaSeen.has(e.parentElement)) e = e.parentElement; return e; };
+  const isCover = e => { const r = e.getBoundingClientRect();
+    return getComputedStyle(e).position === 'fixed' && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
+  const withoutAds = all => {
+    const els = all.filter(e => !toOtherSite(e) && ![...e.querySelectorAll('a[href]')].some(toOtherSite));
+    const field = fieldId && document.querySelector('[data-qa="' + fieldId + '"]');
+    const roots = [...new Set(els.map(rootOf))];
+    if (!field || roots.length < 2) return els;
+    // меню стоит в коде рядом с полем или в конце страницы, как и реклама; но реклама накрывает весь экран
+    const steps = root => { let n = 0; for (let e = field; e && !e.contains(root.parentElement); e = e.parentElement) n++; return n; };
+    const best = roots.reduce((a, b) => (steps(b) - steps(a) || isCover(b) - isCover(a)) < 0 ? b : a);
+    const own = roots.filter(root => root.parentElement === best.parentElement && isCover(root) === isCover(best));
+    return els.filter(e => own.includes(rootOf(e)));
+  };
+  let items = [...document.querySelectorAll(sel)];
+  if (mode === 'list' && window.__qaSeen)
+    items = withoutAds(items.filter(e => seen(e) && !e.hasAttribute('data-qa-pre') && !e.querySelector(sel) && (e.innerText || '').trim()));
+  for (const el of items) {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     const s = getComputedStyle(el);
@@ -1307,8 +1332,8 @@ _POPUP_JS = r"""
   if (mode === 'mark') return [];
   document.querySelectorAll('[data-qa-pre]').forEach(e => e.removeAttribute('data-qa-pre'));
   if (!out.length && window.__qaSeen) {
-    const fresh = [...document.body.querySelectorAll('*')].filter(e => !window.__qaSeen.has(e) && seen(e)
-      && getComputedStyle(e).cursor === 'pointer' && !/^(INPUT|SVG|PATH|IMG)$/i.test(e.tagName));
+    const fresh = withoutAds([...document.body.querySelectorAll('*')].filter(e => !window.__qaSeen.has(e) && seen(e)
+      && getComputedStyle(e).cursor === 'pointer' && !/^(INPUT|SVG|PATH|IMG)$/i.test(e.tagName)));
     for (const el of fresh) {
       if (fresh.some(x => x !== el && el.contains(x))) continue;
       const t = (el.innerText || '').replace(/\s+/g, ' ').trim();

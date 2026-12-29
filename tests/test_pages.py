@@ -34,6 +34,8 @@ FILLED_CARDS_PAGES = ["22a_angliyskiy_slozhnyy"]
 FILLED_CARDS_LINE = "\nУже отвечено на странице: 1 (их не трогай)."
 # Нарочное отличие: старый агент терял начало длинного вопроса («…конец вопроса»), новый показывает его целиком.
 CUT_TITLE = re.compile(r"(В\d+ \[[^\n]*?\] «)…(.+»)")
+# Нарочное отличие: реклама всплыла вместе со списком. Старый агент принимал её слова за пункты, новый — нет.
+AD_ITEMS = re.compile(r" \| «(?:×|Реклама|Подарок каждому студенту!|ПРОДОЛЖИТЬ)»")
 # Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: остальное одинаково.
 DONE_PAGES = ["13a_polzunok", "13e_slovo_v_tekste"]
 # Вопросы появляются с задержкой 2,5 с. Без паузы оба агента видят пустую страницу, и проверка ничего не проверяет.
@@ -74,6 +76,8 @@ def _check_page(original: ModuleType, name: str, steps: int, skip: int = 0) -> P
         assert FILLED_CARDS_LINE in new.seen[-1], "разложенные карточки больше не видны"
         new.seen[-1] = new.seen[-1].replace(FILLED_CARDS_LINE, "")
     new.seen = [_cut_like_old(text, *old.seen[i:i + 1] or [""]) for i, text in enumerate(new.seen)]
+    assert not [text for text in new.seen if AD_ITEMS.search(text)], "слова рекламы попали в варианты"
+    old.seen = [AD_ITEMS.sub("", text) for text in old.seen]
     assert new.seen == old.seen, "по-разному увидел страницу"
     assert new.replies == old.replies, "по-разному поставил ответы"
     assert new.pages == old.pages, "после ответов страница выглядит по-разному"

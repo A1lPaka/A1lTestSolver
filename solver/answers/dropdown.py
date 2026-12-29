@@ -136,7 +136,7 @@ class DropdownWriter(AnswerWriter):
             await frame.evaluate(_POPUP_JS, ["mark", ""])
             await self._mouse.click(frame, row.id)
             await asyncio.sleep(0.4)
-            items = await frame.evaluate(_POPUP_JS, ["list", f"p{self._reader.reading_number}_"])
+            items = await frame.evaluate(_POPUP_JS, ["list", f"p{self._reader.reading_number}_", row.id])
             if items:
                 return items
         return []
