@@ -77,6 +77,9 @@ class AvatarWindow(RunWindow):
     def show_thinking(self, is_on: bool) -> None:
         self._avatar.show_action("think", is_on)
 
+    def show_call(self, is_on: bool) -> None:
+        self._avatar.show_action("call", is_on)
+
     def _rows(self) -> list[tuple[PixelWidget, int]]:
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
         return [(self._answer_label, near), (self._answer, gap), (self._avatar, gap), (self._stop, 0)]

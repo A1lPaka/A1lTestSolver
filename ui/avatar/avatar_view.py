@@ -1,4 +1,4 @@
-"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет или ИИ думает — это видно по нему."""
+"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет, ИИ думает или нужен человек — это видно по нему."""
 from collections.abc import Iterator
 from dataclasses import replace
 from functools import partial
@@ -7,7 +7,7 @@ from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QHideEvent, QPainter, QPaintEvent, QPixmap, QShowEvent
 
 from ui.area import Size
-from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings
+from ui.avatar.avatar_files import ACTIONS, ONCE, Avatar, AvatarSettings
 from ui.avatar.dots import with_dots
 from ui.avatar.scaling import scaled
 from ui.canvas import Canvas
@@ -103,7 +103,7 @@ class AvatarView(PixelWidget):
         self._play_awake()
 
     def play_action(self, action: str) -> None:
-        """Сразу поиск или раздумья: начало, а потом по кругу."""
+        """Сразу занятие из ACTIONS: начало, а потом сама лента."""
         self._forget_actions()
         self._actions.add(action)
         self._play_awake()
@@ -148,7 +148,7 @@ class AvatarView(PixelWidget):
         self._show_risen(0.0)
 
     def _live(self) -> Iterator[tuple[int, int]]:
-        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой, который прерывают поиск и раздумья.
+        """Вся его жизнь: номер кадра и сколько миллисекунд он виден. Проснулся, а дальше покой, который прерывают занятия.
 
         Ленту в редакторе меняют на ходу, поэтому она каждый раз берётся из настроек заново.
         """
@@ -176,13 +176,18 @@ class AvatarView(PixelWidget):
             yield 0, WAIT_MS    # аватаров нет
 
     def _act(self, action: str) -> Iterator[tuple[int, int]]:
-        """Достал лупу или задумался, занят, пока это не кончится, и вернулся обратно."""
+        """Достал лупу, задумался или поднял руку, занят, пока это не кончится, и вернулся обратно."""
         self._is_calm = False
         start = self._avatar.settings.start_of(action)
         for step in start:
             yield step.frame, step.duration()
+        if action in ONCE:
+            self._places[action] = 0
         while self._action == action:
             steps = self._avatar.settings.loop_of(action)
+            if action in ONCE and self._places[action] >= len(steps):
+                self._actions.discard(action)    # своё показал, дальше ждёт спокойно
+                break
             step = steps[self._places[action] % len(steps)]
             self._places[action] += 1
             yield step.frame, step.duration()

@@ -71,7 +71,9 @@ class RunScreens(QObject):
             case HumanNeeded(text):
                 self.progress.show_request(text)
                 self.progress.show_search(False)    # пока ждём человека, поиск стоит
+                self.progress.show_call(True)
             case HumanDone():
+                self.progress.show_call(False)
                 self.progress.show_search(self._is_searching)
                 self.progress.show_stage(self._stage)
                 self.progress.show_answer(*self._answer)

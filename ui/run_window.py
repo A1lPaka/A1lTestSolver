@@ -66,6 +66,9 @@ class RunWindow(Win98Window):
     def show_thinking(self, is_on: bool) -> None:
         """Думает ли ИИ над ответом. Тоже видно только по аватару."""
 
+    def show_call(self, is_on: bool) -> None:
+        """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
+
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")

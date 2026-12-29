@@ -211,6 +211,30 @@ def test_mine_scratches_temple(folder):
     assert [frame for frame, _ in life(view, 6)] == [227, 226, 225, 224, 223, 222]
 
 
+def test_calls_human_once(folder):
+    """Нужен человек: лупу убирает, машет один раз и ждёт спокойно. Помогли — снова ищет, позовут ещё — машет сначала."""
+    folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),), call_start=(Step(2),), call=(Step(4), Step(3))))
+    _, view = view_of(folder.load("Кот"))
+    view.show_action("search", True)
+    assert [frame for frame, _ in life(view, 2)] == [3, 3]
+    view.show_action("search", False)
+    view.show_action("call", True)
+    assert [frame for frame, _ in life(view, 7)] == [3, 2, 4, 3, 2, 1, 1]
+    view.show_action("call", False)
+    view.show_action("call", True)
+    assert [frame for frame, _ in life(view, 2)] == [2, 4]
+    view.show_action("call", False)
+    view.show_action("search", True)    # помогли посреди взмаха: руку опускает сразу
+    assert [frame for frame, _ in life(view, 3)] == [3, 2, 3]
+
+
+def test_mine_waves(folder):
+    _, view = view_of(folder.load(MINE))
+    view.play_action("call")
+    wave = [238, 239, 240, 241, *[242, 243] * 3, 241, 240, 239, 238]
+    assert [frame for frame, _ in life(view, 14)] == wave and life(view, 1)[0][0] == 23
+
+
 def test_undrawn_thinking_stays_search(folder):
     """Раздумья ещё не нарисованы: остаётся лупа, как раньше."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),)))

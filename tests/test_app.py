@@ -370,6 +370,15 @@ def test_avatar_shows_search(running, monkeypatch):
     assert seen == [True, False, True, False, False, False]
 
 
+def test_avatar_calls_human(running, monkeypatch):
+    """Машет, когда нужна помощь, но не из-за вопроса, на который можно ответить в конце."""
+    seen = []
+    monkeypatch.setattr(running._screens.progress, "show_call", seen.append)
+    for event in (HelpNeeded("Проверьте"), HumanNeeded("Проверка", HumanPlace.GOOGLE, "g"), HumanDone()):
+        FakeRun.last.happened.emit(event)
+    assert seen == [True, False]
+
+
 def test_avatar_shows_thinking(running, monkeypatch):
     seen = []
     monkeypatch.setattr(running._screens.progress, "show_thinking", seen.append)
