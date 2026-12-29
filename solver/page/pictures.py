@@ -82,7 +82,7 @@ class PictureReader:
             await question.frame.evaluate(_BADGES_JS, [ids, bool(ids)])
             return await self._shoot(question, block_id)
         except Exception as e:
-            logging.info("Снимок вопроса не получился: %s", str(e).splitlines()[0][:100])
+            logging.info("Снимок вопроса не получился: %s", (str(e) or repr(e)).splitlines()[0][:100])
             return None
         finally:
             try:

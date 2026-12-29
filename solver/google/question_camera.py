@@ -362,7 +362,7 @@ class QuestionCamera:
         try:
             return await element.screenshot(type="png", scale="css", animations="disabled", timeout=_SHOT_TIMEOUT)
         except Exception as error:
-            logging.info("Обычный снимок не вышел (%s), снимаю напрямую.", str(error).splitlines()[0][:80])
+            logging.info("Обычный снимок не вышел (%s), снимаю напрямую.", (str(error) or repr(error)).splitlines()[0][:80])
             return await asyncio.wait_for(QuestionCamera._take_directly(frame.page, element), _TIMEOUT / 1000)
 
     @staticmethod

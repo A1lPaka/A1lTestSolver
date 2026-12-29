@@ -27,7 +27,7 @@ def _is_cut_off(error: Exception) -> bool:
 
 
 def _in_short(error: Exception) -> str:
-    return str(error).splitlines()[0][:80]
+    return (str(error) or repr(error)).splitlines()[0][:80]
 
 
 class QuizModel(ChatOllama):

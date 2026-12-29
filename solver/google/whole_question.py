@@ -110,7 +110,7 @@ class WholeQuestion:
         try:
             found = await question.frame.evaluate(_LEVELS_JS, [self._own_ids(question), self._gap_ids(question), self._row_ids(question)])
         except Exception as error:   # страница как раз сменилась
-            logging.info("Полный текст вопроса прочитать не вышло: %s", str(error).splitlines()[0][:100])
+            logging.info("Полный текст вопроса прочитать не вышло: %s", (str(error) or repr(error)).splitlines()[0][:100])
             return question
         if not found:
             return question

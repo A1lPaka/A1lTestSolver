@@ -89,7 +89,7 @@ class Answerer:
         except AnswerError as error:
             return str(error)
         except Exception as error:
-            return f"ошибка выполнения: {str(error).splitlines()[0][:200]}"
+            return f"ошибка выполнения: {(str(error) or repr(error)).splitlines()[0][:200]}"
         return ""
 
     async def _write_forgiving(self, number: int, question: Question, values: list[str]) -> tuple[str, list[str]]:

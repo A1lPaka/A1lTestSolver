@@ -47,7 +47,7 @@ class Mouse:
             try:
                 await target.evaluate("e => { e.scrollIntoView({block: 'center'}); e.click(); }")
             except Exception as e:
-                return f"не удалось кликнуть ({str(e).splitlines()[0][:120]})"
+                return f"не удалось кликнуть ({(str(e) or repr(e)).splitlines()[0][:120]})"
         await self._move_away()
         await asyncio.sleep(0.15)
         return ""

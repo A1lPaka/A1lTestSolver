@@ -204,6 +204,14 @@ class TestQuizModel:
         _, client = self.step(monkeypatch, session, RuntimeError("no image input"), reply("", answer("42")))
         assert not session.images and "images" not in client.calls[1]["messages"][-1]
 
+    @pytest.mark.parametrize("has_picture", [False, True])
+    def test_silent_ollama_is_asked_again(self, monkeypatch: pytest.MonkeyPatch, has_picture: bool) -> None:
+        """Ollama не уложилась во время: у такой ошибки пустой текст, но шаг всё равно повторяется."""
+        session = make_session(SUM)
+        session.images, session.book.last_action_failed = ["QUJD"] * has_picture, not has_picture
+        actions, client = self.step(monkeypatch, session, httpx.ReadTimeout(""), reply("", answer("42")))
+        assert actions == [answer("42")] and len(client.calls) == 2
+
     def test_old_picture_is_forgotten_if_page_is_not_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         session = make_session(SUM)
         session.images, session.book.last_action_failed = ["QUJD"], True
