@@ -211,28 +211,40 @@ def test_mine_scratches_temple(folder):
     assert [frame for frame, _ in life(view, 6)] == [227, 226, 225, 224, 223, 222]
 
 
-def test_calls_human_once(folder):
-    """Нужен человек: лупу убирает, машет один раз и ждёт спокойно. Помогли — снова ищет, позовут ещё — машет сначала."""
-    folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),), call_start=(Step(2),), call=(Step(4), Step(3))))
+def test_calls_human_until_helped(folder):
+    """Нужен человек: лупу убирает и машет по кругу. Помогли — опускает руку сразу, позовут ещё — машет сначала."""
+    folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),), call_start=(Step(2),), call=(Step(4), Step(3, 4000))))
     _, view = view_of(folder.load("Кот"))
     view.show_action("search", True)
     assert [frame for frame, _ in life(view, 2)] == [3, 3]
     view.show_action("search", False)
     view.show_action("call", True)
-    assert [frame for frame, _ in life(view, 7)] == [3, 2, 4, 3, 2, 1, 1]
+    assert [frame for frame, _ in life(view, 6)] == [3, 2, 4, 3, 4, 3]
+    view._next_frame()
+    assert (view._frame, view._timer.interval()) == (3, 4000)
     view.show_action("call", False)
+    wait_for(lambda: view._frame == 2)    # долгую паузу не досматривает
+    assert [frame for frame, _ in life(view, 2)] == [2, 1]
     view.show_action("call", True)
-    assert [frame for frame, _ in life(view, 2)] == [2, 4]
+    assert [frame for frame, _ in life(view, 3)] == [2, 4, 3]
+    view._next_frame()
     view.show_action("call", False)
-    view.show_action("search", True)    # помогли посреди взмаха: руку опускает сразу
-    assert [frame for frame, _ in life(view, 3)] == [3, 2, 3]
+    view.show_action("search", True)    # помогли, и поиск идёт дальше
+    assert [frame for frame, _ in life(view, 2)] == [2, 3]
 
 
 def test_mine_waves(folder):
-    _, view = view_of(folder.load(MINE))
+    """Два взмаха, рука остаётся наверху, он моргает и смотрит по сторонам, потом снова два взмаха."""
+    avatar = folder.load(MINE)
+    _, view = view_of(avatar)
     view.play_action("call")
-    wave = [238, 239, 240, 241, *[242, 243] * 3, 241, 240, 239, 238]
-    assert [frame for frame, _ in life(view, 14)] == wave and life(view, 1)[0][0] == 23
+    seen = life(view, 4 + 2 * len(avatar.settings.call))
+    assert [frame for frame, _ in seen[:12]] == [238, 239, 240, 241, 242, 243, 242, 243, 242, 252, 242, 253]
+    pauses = [ms for frame, ms in seen if frame == 242 and ms > 1000]
+    assert min(pauses) >= 2000 and max(pauses) <= 4000 and len(set(pauses)) > 1
+    view.show_action("call", False)
+    view._end_action("call")
+    assert [frame for frame, _ in life(view, 6)][-5:] == [241, 240, 239, 238, 23]
 
 
 def test_undrawn_thinking_stays_search(folder):

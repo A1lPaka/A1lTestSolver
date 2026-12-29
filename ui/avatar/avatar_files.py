@@ -19,7 +19,6 @@ LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200)}
 MS_LIMITS = (10, 60_000)
 
 ACTIONS = ("call", "think", "search")    # чем аватар бывает занят: если сразу несколькими делами, показывается первое
-ONCE = ("call",)    # лента идёт один раз, а не по кругу: помахал и опустил руку, даже если человека ещё ждут
 # ленты кадров в настройках
 ANIMATIONS = ("wake", "idle", "search_start", "search", "think_start", "think", "call_start", "call")
 
@@ -57,7 +56,7 @@ class AvatarSettings:
     think_start: Steps = ()             # задумывается: тоже один раз, а в конце задом наперёд
     think: Steps = ()                   # думает: по кругу
     call_start: Steps = ()              # поднимает руку, чтобы позвать человека; в конце задом наперёд
-    call: Steps = ()                    # машет: один раз, см. ONCE
+    call: Steps = ()                    # ждёт с поднятой рукой и иногда машет: по кругу
 
     def start_of(self, action: str) -> Steps:
         """action — одно из ACTIONS."""

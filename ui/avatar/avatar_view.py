@@ -7,7 +7,7 @@ from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QHideEvent, QPainter, QPaintEvent, QPixmap, QShowEvent
 
 from ui.area import Size
-from ui.avatar.avatar_files import ACTIONS, ONCE, Avatar, AvatarSettings
+from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings
 from ui.avatar.dots import with_dots
 from ui.avatar.scaling import scaled
 from ui.canvas import Canvas
@@ -16,7 +16,9 @@ from ui.theme import Win98Theme
 
 RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
-ACTION_END_MS = 2000    # поиск или раздумья кончились: сколько ещё ждать новых, иначе аватар дёргался бы на каждом вопросе
+# Занятие кончилось: сколько ещё ждать нового такого же, иначе аватар дёргался бы на каждом вопросе. Человек помог — руку опускает сразу.
+ACTION_END_MS = {"call": 0, "think": 2000, "search": 2000}
+LONG_MS = 500      # такой долгий кадр посреди занятия не досматривает, если пора заняться другим
 READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
 USUAL_ZOOM = 2     # точка окна при масштабе Windows 100 %: для него указан размер в настройках аватара
 
@@ -33,11 +35,12 @@ class AvatarView(PixelWidget):
         self._frame = 0                         # номер кадра, который сейчас виден
         self.is_awake = False
         self._is_calm = False         # сейчас покой, его можно прервать
+        self._doing = ""              # какое занятие сейчас идёт по кругу; пусто — никакое
         self._actions: set[str] = set()              # чем сейчас занят, из ACTIONS
-        self._places = dict.fromkeys(ACTIONS, 0)     # докуда дошла лента: в следующий раз продолжит с этого места
-        self._ends = {action: QTimer(self, singleShot=True, interval=ACTION_END_MS) for action in ACTIONS}
+        self._places = dict.fromkeys(ACTIONS, 0)     # докуда дошла лента: поиск в следующий раз продолжит с этого места
+        self._ends = {action: QTimer(self, singleShot=True, interval=ACTION_END_MS[action]) for action in ACTIONS}
         for action, timer in self._ends.items():
-            timer.timeout.connect(partial(self._actions.discard, action))
+            timer.timeout.connect(partial(self._end_action, action))
         self._timer = QTimer(self, timerType=Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._next_frame)
         self._hidden_part = 0.0    # какая доля роста ещё не выехала
@@ -127,6 +130,17 @@ class AvatarView(PixelWidget):
                 self._actions.discard(other)
         if self._is_calm and self._action:
             self._next_frame()    # не ждёт, пока кончится долгий кадр покоя
+        else:
+            self._leave_long_frame()
+
+    def _end_action(self, action: str) -> None:
+        self._actions.discard(action)
+        self._leave_long_frame()
+
+    def _leave_long_frame(self) -> None:
+        """Стоит с поднятой рукой, а человек уже помог: ждать, пока кончится пауза, незачем."""
+        if self._doing and self._doing != self._action and self._timer.interval() >= LONG_MS:
+            self._next_frame()
 
     def _forget_actions(self) -> None:
         for timer in self._ends.values():
@@ -153,6 +167,7 @@ class AvatarView(PixelWidget):
         Ленту в редакторе меняют на ходу, поэтому она каждый раз берётся из настроек заново.
         """
         self._is_calm = False
+        self._doing = ""
         place = 0
         while self._avatar and not self.is_awake and place < len(self._avatar.settings.wake):
             step = self._avatar.settings.wake[place]
@@ -181,16 +196,15 @@ class AvatarView(PixelWidget):
         start = self._avatar.settings.start_of(action)
         for step in start:
             yield step.frame, step.duration()
-        if action in ONCE:
+        if action != "search":    # строка в лупе бежит дальше с того же места, остальное каждый раз сначала
             self._places[action] = 0
+        self._doing = action
         while self._action == action:
             steps = self._avatar.settings.loop_of(action)
-            if action in ONCE and self._places[action] >= len(steps):
-                self._actions.discard(action)    # своё показал, дальше ждёт спокойно
-                break
             step = steps[self._places[action] % len(steps)]
             self._places[action] += 1
             yield step.frame, step.duration()
+        self._doing = ""
         for step in reversed(start):
             yield step.frame, step.duration()
 
