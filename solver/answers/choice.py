@@ -1,6 +1,8 @@
 """Ответ выбором: кружки, галочки и таблица."""
+import logging
 import re
 
+from ..action_log import listed, why
 from ..page_js import _OPTION_STATE_JS
 from ..questions import OptionMatcher, Question, QuestionType, split_pair
 from ..questions.question import Option
@@ -23,6 +25,7 @@ class OptionWriter(AnswerWriter):
     @staticmethod
     async def _mark(question: Question, option: Option) -> None:
         """Клик по подписи не сработал — нажимаем прямо на кружок."""
+        logging.info("☑️ «%s»: после клика не отмечен — отмечаю кружок напрямую.", option.text)
         await element(question.frame, option.input_id).check(force=True, timeout=3000)
 
 
@@ -36,12 +39,14 @@ class SingleChoiceWriter(OptionWriter):
             raise AnswerError("в этом вопросе один ответ — передай один вариант.")
         option = question.options[self._found(OptionMatcher(question.option_texts).find_picture(values[0]))]
         if option.selected:
+            logging.info("☑️ «%s» уже выбран, не нажимаю.", option.text)
             return   # уже выбран — повторный клик мог бы снять выбор
-        await self._click(question, option.id)
+        await self._click(question, option.id, what=f"вариант «{option.text}»")
         if await self._is_unmarked(question, option):
             await self._mark(question, option)
             if await self._is_unmarked(question, option):
                 raise AnswerError(f"вариант «{option.text}» не отметился.")
+        logging.info("☑️ «%s»: %s", option.text, "отмечен." if option.input_id else "нажат; кружка нет, проверить отметку нельзя.")
 
 
 class MultiChoiceWriter(OptionWriter):
@@ -52,14 +57,18 @@ class MultiChoiceWriter(OptionWriter):
     async def write(self, question: Question, values: list[str]) -> None:
         matcher = OptionMatcher(question.option_texts)
         wanted = {self._found(matcher.find_picture(value)) for value in values}
+        logging.info("☑️ Должны быть отмечены: %s", listed([question.options[i].text for i in sorted(wanted)]))
         for i, option in enumerate(question.options):
             if await self._needs_click(question, option, i in wanted):
                 await self._click(question, option.id, option.text)
         if not any(option.input_id for option in question.options):
+            logging.info("☑️ Галочек на странице нет, проверить отметки нельзя.")
             return
         wrong = await self._wrong(question, wanted)
         if not wrong:
+            logging.info("☑️ Проверил: отметки стоят верно.")
             return
+        logging.info("☑️ Отметки не те у: %s — исправляю напрямую.", listed([question.options[i].text for i in wrong]))
         for i in wrong:
             await self._mark_directly(question, question.options[i], i in wanted)
         still_wrong = await self._wrong(question, wanted)
@@ -83,8 +92,8 @@ class MultiChoiceWriter(OptionWriter):
         try:
             await box.scroll_into_view_if_needed(timeout=2000)
             await (box.check if is_wanted else box.uncheck)(force=True, timeout=3000)
-        except Exception:
-            pass
+        except Exception as error:
+            logging.info("☑️ «%s»: напрямую не вышло: %s", option.text, why(error))
 
 
 class GridWriter(OptionWriter):
@@ -98,11 +107,12 @@ class GridWriter(OptionWriter):
         answered = len({row for row, _ in cells})
         if answered < rows:
             raise AnswerError(f"нужен ответ для КАЖДОЙ строки ({rows}), а дано для {answered}.")
-        for _, option_number in cells:
+        for row, option_number in cells:
             option = question.options[option_number]
             if option.selected:
+                logging.info("☑️ Строка «%s»: «%s» уже выбран.", row, option.text)
                 continue
-            await self._click(question, option.id, option.text)
+            await self._click(question, option.id, option.text, f"строка «{row}», «{option.text}»")
             if await self._is_unmarked(question, option):
                 await self._mark(question, option)
 

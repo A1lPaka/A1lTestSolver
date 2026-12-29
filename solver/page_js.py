@@ -1302,7 +1302,13 @@ _POPUP_JS = r"""
   const rootOf = e => { while (e.parentElement && e.parentElement !== document.body && !window.__qaSeen.has(e.parentElement)) e = e.parentElement; return e; };
   const isCover = e => { const r = e.getBoundingClientRect();
     return getComputedStyle(e).position === 'fixed' && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
+  // Отсеянное запоминаем для лога: по нему видно, почему пункта не хватает
   const withoutAds = all => {
+    const kept = onlyItems(all);
+    window.__qaAds = [...new Set(all.filter(e => !kept.includes(e)).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()))].filter(Boolean).slice(0, 10);
+    return kept;
+  };
+  const onlyItems = all => {
     const els = all.filter(e => !toOtherSite(e) && ![...e.querySelectorAll('a[href]')].some(toOtherSite));
     const field = fieldId && document.querySelector('[data-qa="' + fieldId + '"]');
     const roots = [...new Set(els.map(rootOf))];

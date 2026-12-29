@@ -1,7 +1,9 @@
 """Ответ вводом: текстовые поля и ползунки."""
+import logging
 import re
 from typing import Any
 
+from ..action_log import why
 from ..questions import Question, QuestionType
 from ..questions.question import InputField
 from ..text import clean
@@ -27,7 +29,9 @@ class TextWriter(AnswerWriter):
             values = [", ".join(values)]
         if len(values) != len(fields):
             raise AnswerError(f"полей {len(fields)}, а значений {len(values)} — дай значение для каждого поля по порядку.")
-        for field, value in zip(fields, values):
+        for number, (field, value) in enumerate(zip(fields, values), 1):
+            logging.info("⌨️ %s %d из %d%s: ставлю «%s»", "Ползунок" if field.is_slider else "Поле", number, len(fields),
+                         f" («{field.label[:60]}»)" if field.label else "", value)
             box = element(question.frame, field.id)
             if field.is_slider:
                 await self._move_slider(box, field, value)
@@ -37,18 +41,21 @@ class TextWriter(AnswerWriter):
     async def _fill(self, box: Any, value: str) -> None:
         try:
             await box.fill(value, timeout=3000)
-        except Exception:
+        except Exception as error:
             value = value.replace(",", ".")   # input type=number не принимает запятую
+            logging.info("⌨️ Не вписалось: %s. Пробую «%s».", why(error), value)
             await box.fill(value, timeout=3000)
         try:
             await self._leave(box)
-        except Exception:
-            pass
+        except Exception as error:
+            logging.info("⌨️ Не вышел из поля, сайт мог не заметить ввод: %s", why(error))
         written = await self._written(box)
+        logging.info("⌨️ В поле теперь «%s».", written)
         if not clean(written) and clean(value):
             if self._is_number_list(value):
                 # поле только для цифр молча стирает «1, 2, 4» — номера вариантов пишут туда подряд: «124»
                 value = "".join(re.findall(r"\d", value))
+                logging.info("⌨️ Поле только для цифр — вписываю номера подряд: «%s».", value)
                 await box.fill(value, timeout=3000)
                 await self._leave(box)
                 written = await box.input_value()
@@ -93,5 +100,6 @@ class TextWriter(AnswerWriter):
             for _ in range(min(round((wanted - field.min) / field.step), 300)):
                 await box.press("ArrowRight")
             stands = float(await box.get_attribute("aria-valuenow") or "nan")
+        logging.info("⌨️ Ползунок стоит на %g.", stands)
         if abs(stands - wanted) > field.step / 2:
             raise AnswerError(f"ползунок встал на {stands:g} вместо {wanted:g}.")

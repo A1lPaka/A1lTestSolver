@@ -1,5 +1,6 @@
 """Чтение страницы, при котором вопрос остаётся собой."""
 import hashlib
+import logging
 from dataclasses import dataclass
 
 from ..page import PageSnapshot, QuestionReader, TestPage
@@ -124,6 +125,8 @@ class SteadyReader(QuestionReader):
                 question.key, question.text = whole.key, whole.text
                 present.add(whole.key)
                 kept.append(question)
+        if len(kept) < len(snapshot.questions):
+            logging.info("👁️ Из них настоящих вопросов: %d, остальные — части уже отвеченного.", len(kept))
         snapshot.questions = kept
 
     async def _is_still_here(self, watched: _Watched, part: Question) -> bool:

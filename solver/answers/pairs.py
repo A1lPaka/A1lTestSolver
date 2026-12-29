@@ -1,5 +1,6 @@
 """Ответ соединением пар: клик слева, потом клик справа."""
 import asyncio
+import logging
 from typing import Any
 
 from ..page_js import _PAIRS_JS
@@ -47,13 +48,14 @@ class PairClickWriter(AnswerWriter):
 
     async def _join(self, question: Question, number: int, left: int, right: int) -> None:
         left_text, right_text = question.pairs.left[left], question.pairs.right[right]
+        logging.info("🔗 Соединяю «%s» → «%s»", left_text, right_text)
         before = await self._run(question, "state")
         for side, index, text in (("l", left, left_text), ("r", right, right_text)):
             found = await self._run(question, "find", side, index, f"pair{self._reader.reading_number}_{number}{side}")
             if not found:
                 # на части сайтов верно соединённые пары исчезают — но этот элемент ещё не трогали
                 raise AnswerError(f"элемент «{text}» " + ("пропал со страницы." if number else "не найден на странице."))
-            await self._click(question, found)
+            await self._click(question, found, what=f"«{text}» {'слева' if side == 'l' else 'справа'}")
             await asyncio.sleep(0.12)
         if await self._run(question, "state") == before:
             raise AnswerError(f"страница не отреагировала на пару «{left_text} → {right_text}».")

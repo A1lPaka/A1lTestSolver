@@ -1,9 +1,11 @@
 """Мышь: клик и перетаскивание на странице теста."""
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from enum import Enum, auto
 from typing import Any
 
+from ..action_log import why
 from ..page import TestPage
 from ..page_js import _HTML5_DRAG_JS
 
@@ -25,6 +27,10 @@ class DragWay(Enum):
     CLICKS = auto()
 
 
+_WAY_NAMES = {DragWay.PLAYWRIGHT: "обычный бросок", DragWay.HAND: "медленно, как рукой",
+              DragWay.EVENTS: "событиями страницы", DragWay.CLICKS: "двумя щелчками"}
+
+
 def element(frame: Any, element_id: str) -> Any:
     """Элемент страницы по метке, которую поставил QuestionReader."""
     return frame.locator(f'[data-qa="{element_id}"]').first
@@ -36,18 +42,24 @@ class Mouse:
     def __init__(self, tab: TestPage) -> None:
         self._tab = tab
 
-    async def click(self, frame: Any, element_id: str) -> str:
-        """Возвращает текст ошибки или '', если клик удался."""
+    async def click(self, frame: Any, element_id: str, what: str = "") -> str:
+        """Возвращает текст ошибки или '', если клик удался. what — на что нажимаем, для лога."""
+        what, way = what or "элемент без подписи", ""
         target = element(frame, element_id)
         try:
             await target.click(timeout=3000)
-        except Exception:
+        except Exception as error:
+            logging.info("🖱️ Клик: %s — обычный не вышел: %s", what, why(error))
             if await self._click_under_popup(target):
+                logging.info("🖱️ Клик: %s — вышел, когда закрыл всплывающее окно.", what)
                 return ""
+            way = " — запасным способом, из кода страницы"
             try:
                 await target.evaluate("e => { e.scrollIntoView({block: 'center'}); e.click(); }")
             except Exception as e:
+                logging.info("🖱️ Клик: %s — запасной тоже не вышел: %s", what, why(e))
                 return f"не удалось кликнуть ({(str(e) or repr(e)).splitlines()[0][:120]})"
+        logging.info("🖱️ Клик: %s%s", what, way)
         await self._move_away()
         await asyncio.sleep(0.15)
         return ""
@@ -58,7 +70,8 @@ class Mouse:
             return False
         try:
             await target.click(timeout=3000)
-        except Exception:
+        except Exception as error:
+            logging.info("🖱️ Повторный клик не вышел: %s", why(error))
             return False
         await asyncio.sleep(0.15)
         return True
@@ -71,18 +84,22 @@ class Mouse:
             pass
 
     async def drag(self, frame: Any, source_id: str, target_id: str, is_upward: bool,
-                   is_done: Callable[[], Awaitable[bool]]) -> bool:
+                   is_done: Callable[[], Awaitable[bool]], what: str = "") -> bool:
         """Перетаскивает разными способами по очереди, пока is_done не подтвердит результат."""
         for way in (DragWay.PLAYWRIGHT, DragWay.HAND, DragWay.EVENTS):
-            if await self.drag_by(way, frame, source_id, target_id, 0.25 if is_upward else 0.75):
+            if await self.drag_by(way, frame, source_id, target_id, 0.25 if is_upward else 0.75, what):
                 await asyncio.sleep(0.4)
                 if await is_done():
+                    logging.info("🤏 Карточка встала на место.")
                     return True
+                logging.info("🤏 Бросок сделан, но карточка не встала — пробую следующий способ.")
         return False
 
-    async def drag_by(self, way: DragWay, frame: Any, source_id: str, target_id: str, height: float = 0.5) -> bool:
+    async def drag_by(self, way: DragWay, frame: Any, source_id: str, target_id: str, height: float = 0.5,
+                      what: str = "") -> bool:
         """Один бросок одним способом. height — в какую часть цели: 0 — верхний край, 1 — нижний. False — не вышло и начать."""
         source, target = element(frame, source_id), element(frame, target_id)
+        logging.info("🤏 Тащу %s: %s", what or "карточку", _WAY_NAMES[way])
         try:
             if way is DragWay.PLAYWRIGHT:
                 await source.drag_to(target, timeout=3000)
@@ -93,7 +110,8 @@ class Mouse:
             else:   # на некоторых сайтах карточку выбирают щелчком, а вторым щелчком указывают место
                 await source.click(timeout=1500)
                 await target.click(timeout=1500)
-        except Exception:
+        except Exception as error:
+            logging.info("🤏 Бросок не вышел: %s", why(error))
             return False
         finally:
             await self._release()

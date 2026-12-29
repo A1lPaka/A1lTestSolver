@@ -127,7 +127,7 @@ class FakeMouse:
     def __init__(self) -> None:
         self.clicked: list[str] = []
 
-    async def click(self, frame: Any, element_id: str) -> str:
+    async def click(self, frame: Any, element_id: str, what: str = "") -> str:
         self.clicked.append(element_id)
         return ""
 

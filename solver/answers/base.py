@@ -24,9 +24,9 @@ class AnswerWriter(ABC):
     async def write(self, question: Question, values: list[str]) -> None:
         """Ставит ответ и проверяет, что страница его приняла. Не вышло — AnswerError."""
 
-    async def _click(self, question: Question, element_id: str, name: str = "") -> None:
-        """name — что именно нажимали: добавляется к тексту ошибки."""
-        error = await self._mouse.click(question.frame, element_id)
+    async def _click(self, question: Question, element_id: str, name: str = "", what: str = "") -> None:
+        """name — что именно нажимали: добавляется к тексту ошибки. what — то же, но только для лога."""
+        error = await self._mouse.click(question.frame, element_id, what or (f"вариант «{name}»" if name else ""))
         if error:
             raise AnswerError(f"«{name}»: {error}" if name else error)
 

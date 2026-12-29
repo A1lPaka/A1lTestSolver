@@ -49,6 +49,7 @@ class Answerer:
         if question is None:
             self._tab.has_moved_on = True
             return ActionResult(extracted_content=f"В{number} пропущен: вопроса уже нет на странице (она сменилась).")
+        logging.info("Ставлю ответ на В%d: %s", number, _listed(values))
         error, values = await self._write_forgiving(number, question, values)
         self._book.last_action_failed = bool(error)
         if error:
@@ -89,6 +90,7 @@ class Answerer:
         except AnswerError as error:
             return str(error)
         except Exception as error:
+            logging.info("Непредвиденная ошибка, пока ставил ответ:", exc_info=True)
             return f"ошибка выполнения: {(str(error) or repr(error)).splitlines()[0][:200]}"
         return ""
 

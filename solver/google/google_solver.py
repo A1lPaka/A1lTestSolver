@@ -124,6 +124,7 @@ class GoogleSolver(TestSolver):
         if fresh is None:
             logging.info("Вопроса уже нет на странице, смотрю заново.")
             return ""
+        logging.info("Ставлю ответ: %s", " | ".join(values))
         error = await self._write(fresh, values)
         if error:
             logging.info("Ответ «%s» не поставлен: %s", " | ".join(values), error)
@@ -151,6 +152,7 @@ class GoogleSolver(TestSolver):
         except AnswerError as error:
             return str(error)
         except Exception as error:
+            logging.info("Непредвиденная ошибка, пока ставил ответ:", exc_info=True)
             return f"ошибка выполнения: {(str(error) or repr(error)).splitlines()[0][:200]}"
         return ""
 
@@ -170,7 +172,9 @@ class GoogleSolver(TestSolver):
     # --- вопросов на странице не видно ---
     async def _is_over(self, snapshot: PageSnapshot) -> bool:
         """Тест закончен. Если непонятно, что делать дальше, зовёт человека и ждёт следующий вопрос."""
+        logging.info("🏁 Вопросов без ответа не видно — проверяю, закончен ли тест.")
         if await self._finish.is_over(snapshot):
+            logging.info("🏁 Тест закончен: открыт результат или страница давно пуста.")
             return True
         await self._warn_about_missed(snapshot)
         if not self._book.answers:
@@ -183,6 +187,7 @@ class GoogleSolver(TestSolver):
             await self._wait_question(f"Вопрос {number} не распознан. Ответьте на него сами и перейдите дальше.", snapshot)
             return False
         refusal = await self._finish.refusal()
+        logging.info("🏁 %s", f"Заканчивать рано: {refusal}." if refusal else "Заканчивать можно.")
         now = await self._reader.read()
         if self._book.unanswered(now):
             return False

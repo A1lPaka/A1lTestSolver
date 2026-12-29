@@ -4,6 +4,7 @@ import logging
 import re
 import time
 
+from ..action_log import why
 from ..answers import Mouse
 from ..page import PageButton, PageSnapshot, ProgressCounter, QuestionReader, QuestionWaiter, TestPage
 from ..page_js import _CONTINUE_JS
@@ -81,6 +82,11 @@ class Navigator:
     # --- после ответа ---
     async def go_on(self, question: Question, before: PageSnapshot) -> str:
         """Вопрос отвечен: ждём автоперехода или жмём «Далее». Возвращает пояснение для модели."""
+        after = await self._leave(question, before)
+        logging.info("➡️ После ответа: %s", after or "на странице есть ещё вопросы, никуда не перехожу.")
+        return after
+
+    async def _leave(self, question: Question, before: PageSnapshot) -> str:
         snapshot = await self._reader.read()
         if self._is_changed(question, before, snapshot):
             self._tab.has_moved_on = True
@@ -130,7 +136,7 @@ class Navigator:
             if pressed and not self._may_press(snapshot, button):
                 return f"{self._report(pressed)} — открывается следующий вопрос."
             self._presses[look] = self._presses.get(look, 0) + 1
-            error = await self._mouse.click(button.frame, button.id)
+            error = await self._mouse.click(button.frame, button.id, f"кнопка «{button.text}»")
             if error:
                 return f"Скрипт не смог нажать «{button.text}» ({error}) — нажми её сам через click."
             pressed.append(button.text)
@@ -153,14 +159,16 @@ class Navigator:
 
     async def _wait_change(self, look: frozenset[str], timeout: float = 4.0) -> None:
         """Ждёт, пока прежние вопросы исчезнут со страницы."""
-        deadline = time.perf_counter() + timeout
-        while time.perf_counter() < deadline:
+        started = time.perf_counter()
+        while time.perf_counter() < started + timeout:
             await asyncio.sleep(0.3)
             try:
                 if not look & (await self._reader.read()).keys:
+                    logging.info("➡️ Прежний вопрос ушёл со страницы через %.1f с.", time.perf_counter() - started)
                     return
-            except Exception:
-                continue
+            except Exception as error:
+                logging.info("➡️ Страница не прочиталась, смотрю ещё раз: %s", why(error))
+        logging.info("➡️ За %.0f с прежний вопрос со страницы не ушёл.", timeout)
 
     async def _has_more_questions(self, snapshot: PageSnapshot) -> bool:
         """На экране «Вопрос 3 из 10»: этот вопрос точно не последний. Счётчика нет — считаем, что последний."""
@@ -194,12 +202,14 @@ class Navigator:
         button = frame.locator(f'[data-qa-c="{new[-1]["id"]}"]').first
         try:
             await button.click(timeout=3000)
-        except Exception:
+        except Exception as error:
+            logging.info("🖱️ Клик: кнопка «%s» — обычный не вышел: %s", text, why(error))
             try:
                 await button.evaluate("e => e.click()")
-            except Exception:
+            except Exception as error:
+                logging.info("🖱️ Клик: кнопка «%s» — запасной тоже не вышел: %s", text, why(error))
                 return False
-        logging.info("➡️  Вопросов нет — нажимаю кнопку перехода «%s».", text)
+        logging.info("➡️  Вопросов нет — нажал кнопку перехода «%s».", text)
         self._tab.has_moved_on = True
         self._waiter.button_pressed()
         await asyncio.sleep(1.0)

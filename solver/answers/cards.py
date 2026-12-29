@@ -28,11 +28,15 @@ class CardDragWriter(AnswerWriter):
         if not all(map(is_pair, values)):
             raise AnswerError("передай пары в виде 'элемент → место'.")
         pairs = [self._pair(question, *split_pair(value)) for value in values]
+        self._reader.is_quiet = True   # каждый бросок и так записан, страница целиком после него не нужна
         try:
             await self._arrange(question, {question.cards[card].text: place for card, place in pairs})
         except _CardsLost:
+            logging.info("🤏 После броска карточки на странице не узнать — ищу каждую по надписи.")
             for card, place in pairs:
                 await self._place(question, card, place)
+        finally:
+            self._reader.is_quiet = False
 
     # --- раскладываем, каждый раз глядя, где что лежит ---
     async def _arrange(self, question: Question, wanted: dict[str, int]) -> None:
@@ -84,16 +88,25 @@ class CardDragWriter(AnswerWriter):
             fresh = await self._look(question, wanted)
             source = self._card(fresh, card.text)
             if source.place == place:
+                logging.info("🤏 «%s» уже %s.", card.text, self._where(question, place))
                 return True
             target = fresh.places[place].id if place >= 0 else await self._pool(fresh)
             if not target:
+                logging.info("🤏 «%s»: не нашёл, куда убрать.", card.text)
                 return False   # убрать некуда
-            if not await self._mouse.drag_by(way, question.frame, source.id, target):
+            if not await self._mouse.drag_by(way, question.frame, source.id, target,
+                                             what=f"«{card.text}» → " + (f"«{question.places[place].text}»" if place >= 0 else "к неразложенным")):
                 continue
-            if await self._wait_move(question, card.text, wanted, source.place) == place:
+            now = await self._wait_move(question, card.text, wanted, source.place)
+            logging.info("🤏 После броска «%s» лежит %s.", card.text, self._where(question, now))
+            if now == place:
                 self._best_way = way
                 return True
         return False
+
+    @staticmethod
+    def _where(question: Question, place: int) -> str:
+        return f"на месте «{question.places[place].text}»" if place >= 0 else "среди неразложенных"
 
     async def _wait_move(self, question: Question, text: str, wanted: dict[str, int], before: int) -> int:
         """Где карточка оказалась после броска."""
@@ -165,5 +178,6 @@ class CardDragWriter(AnswerWriter):
         if found and found[2]:
             return   # уже на месте
         source_id, target_id = found[:2] if found else (card.id, place.id)
-        if not await self._mouse.drag(question.frame, source_id, target_id, False, is_placed):
+        if not await self._mouse.drag(question.frame, source_id, target_id, False, is_placed,
+                                      f"«{card.text}» → «{place.text}»"):
             raise AnswerError(f"не удалось перетащить «{card.text}» в «{place.text}».")

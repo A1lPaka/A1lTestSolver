@@ -1,6 +1,8 @@
 """Ответ расстановкой по порядку."""
 import asyncio
+import logging
 
+from ..action_log import listed
 from ..page import QuestionReader
 from ..page_js import _READ_ORDER_JS
 from ..questions import Question, QuestionType
@@ -45,10 +47,12 @@ class OrderWriter(AnswerWriter):
     async def write(self, question: Question, values: list[str]) -> None:
         wanted = self._wanted_order(question, values)
         cards = CardList(self._reader, question)
+        logging.info("🔃 Нужный порядок: %s", listed(wanted))
         for _ in range(len(wanted) ** 2):
             current = await cards.read()
             if current is None:
                 raise AnswerError("список элементов пропал со страницы.")
+            logging.info("🔃 Порядок сейчас: %s", listed([card.text for card in current]))
             if [card.text for card in current] == wanted:
                 return
             await self._fix_first_wrong(question, cards, current, wanted)
@@ -74,10 +78,12 @@ class OrderWriter(AnswerWriter):
             return after is not None and after != before
 
         if source.up:   # стрелки ↑/↓ надёжнее перетаскивания; по одному нажатию — список мог перерисоваться
-            await self._mouse.click(question.frame, source.up)
+            await self._mouse.click(question.frame, source.up, f"стрелка вверх у «{source.text}»")
             for _ in range(6):
                 if await is_moved():
                     return
                 await asyncio.sleep(0.1)
-        if not await self._mouse.drag(question.frame, source.id, current[place].id, source_place > place, is_moved):
+            logging.info("🔃 Стрелка ничего не поменяла — перетаскиваю.")
+        if not await self._mouse.drag(question.frame, source.id, current[place].id, source_place > place, is_moved,
+                                      f"«{source.text}» на место {place + 1}"):
             raise AnswerError("не получилось переставить элементы (сайт не принимает перетаскивание).")

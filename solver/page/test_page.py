@@ -4,9 +4,11 @@ import logging
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
 
+from ..action_log import ChangeLog, why
 from ..page_js import (
     _AD_FRAME_RE, _CLOSE_POPUPS_JS, _IMAGES_LOADING_JS, _OPEN_DETAILS_JS, _REVEAL_JS, _SCROLL_DOWN_JS,
 )
@@ -25,6 +27,7 @@ class TestPage:
         self._playwright = None
         self.browser = None
         self.page = None
+        self._frame_troubles = ChangeLog()
         self.test_frame = None   # фрейм, где был последний ответ, то есть сам тест
         self.has_moved_on = False   # за этот шаг страница сменилась: вопросы, которые видела модель, уже не те
 
@@ -99,7 +102,8 @@ class TestPage:
         async def run(frame: Any, number: int) -> Any:
             try:
                 return await asyncio.wait_for(frame.evaluate(js, make_arg(number) if make_arg else None), timeout)
-            except Exception:
+            except Exception as error:
+                self._frame_troubles.tell(f"👁️ Часть страницы не ответила ({urlparse(getattr(frame, 'url', '')).netloc or 'без адреса'}): {why(error)}")
                 return None
         return await asyncio.gather(*(run(frame, i) for i, frame in enumerate(frames)))
 
@@ -114,8 +118,9 @@ class TestPage:
             return
         try:
             await asyncio.wait_for(self.live_test_frame.evaluate(_SCROLL_DOWN_JS), 3)
-        except Exception:
-            pass
+            logging.info("↕️ Прокрутил тест вниз.")
+        except Exception as error:
+            logging.info("↕️ Прокрутить не вышло: %s", why(error))
 
     async def scroll_to_last_options(self, questions: list[Question]) -> bool:
         """Долистывает до последнего варианта каждого вопроса: варианты ниже экрана могут подгружаться.
@@ -127,8 +132,8 @@ class TestPage:
                 continue
             try:
                 moved |= bool(await asyncio.wait_for(question.frame.evaluate(_REVEAL_JS, parts[-1].id), 3))
-            except Exception:
-                pass
+            except Exception as error:
+                logging.info("↕️ Долистать до последнего варианта не вышло: %s", why(error))
         if moved:
             logging.info("↕️  Долистал до последнего варианта — проверяю, нет ли ещё вариантов ниже.")
         return moved
@@ -154,4 +159,6 @@ class TestPage:
                 break
             waited = True
             await asyncio.sleep(0.15)
+        if waited:
+            logging.info("🖼️ Ждал картинки %.1f с.", time.perf_counter() - end + limit)
         return waited

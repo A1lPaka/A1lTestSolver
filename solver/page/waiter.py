@@ -1,5 +1,6 @@
 """Ожидание следующего вопроса."""
 import asyncio
+import logging
 import time
 from collections.abc import Callable
 
@@ -52,6 +53,10 @@ class QuestionWaiter:
                 scrolled += 1
                 await self._tab.scroll_test()
             snapshot = await self._reader.read()
+        seconds = time.perf_counter() - start
+        if seconds > 1:
+            logging.info("⏳ Ждал новый вопрос %.1f с, прокруток %d: %s.", seconds, scrolled,
+                         "появился" if self._has_unanswered(snapshot) else "не появился")
         if not self._has_unanswered(snapshot):
             self._waited_in_vain = self._look(snapshot)
         return snapshot
