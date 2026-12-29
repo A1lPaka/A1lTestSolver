@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QThread, Signal
 
-from solver.events import ErrorHappened, Event, Finished, Outcome
+from solver.events import ErrorHappened, Event, Finished, HumanChoice, Outcome
 from solver.run.event_printer import EventPrinter
 from solver.run.history import RunHistory
 from solver.run.run_log import RunLog
@@ -56,6 +56,10 @@ class RunThread(QThread):
         """Просит закончить и не ждёт: в конце, как всегда, придёт Finished."""
         self._test.stop()
 
+    def choose(self, choice: HumanChoice) -> None:
+        """Человек нажал кнопку в просьбе о помощи."""
+        self._test.choose(choice)
+
     def _tell(self, event: Event) -> None:
         """Finished придерживаем до закрытия лога: после него человек может сразу начать новый тест."""
         self._printer.tell(event)    # напечатанное попадает в лог
@@ -65,7 +69,7 @@ class RunThread(QThread):
             self.happened.emit(event)
 
     def _find_tabs(self) -> tuple[ChromeTab, list[ChromeTab]]:
-        """Выбранные вкладки. Конспект успели закрыть — тест пойдёт без него, а без вкладки с тестом нельзя."""
+        """Выбранные вкладки. Конспект успели закрыть — что делать, спросит подготовка, а без вкладки с тестом нельзя."""
         try:
             self._chrome.connect()
             tabs = {tab.id: tab for tab in self._chrome.tabs()}
@@ -73,4 +77,4 @@ class RunThread(QThread):
             raise RuntimeError("Chrome закрыт или не отвечает. Запустите браузер и попробуйте ещё раз.") from error
         if self._choice.test_id not in tabs:
             raise RuntimeError("Вкладка с тестом закрыта. Откройте её и выберите заново.")
-        return tabs[self._choice.test_id], [tabs[note] for note in self._choice.note_ids if note in tabs]
+        return tabs[self._choice.test_id], [tabs.get(note) or ChromeTab(note, "Конспект", "") for note in self._choice.note_ids]

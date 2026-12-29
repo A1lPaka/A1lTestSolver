@@ -17,7 +17,7 @@ from app.program import Program
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
 from solver.events import (
-    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
+    AnswerGiven, ErrorHappened, Finished, HelpNeeded, HumanChoice, HumanDone, HumanNeeded, HumanPlace, Outcome, QuestionShown,
     SearchDone, SearchStarted, Stage, StageStarted, ThinkingDone, ThinkingStarted,
 )
 from solver.model.installed_models import installed_models
@@ -233,7 +233,7 @@ class FakeRun(QObject):
 
     def __init__(self, choice):
         super().__init__()
-        self.choice, self.is_started, self.is_stopped = choice, False, False
+        self.choice, self.is_started, self.is_stopped, self.chosen = choice, False, False, []
         FakeRun.last = self
 
     def start(self):
@@ -244,6 +244,9 @@ class FakeRun(QObject):
 
     def wait(self):
         pass
+
+    def choose(self, choice):
+        self.chosen.append(choice)
 
 
 @pytest.fixture
@@ -445,6 +448,34 @@ def test_human_is_called(running):
     progress.close()
     running._tray.messageClicked.emit()    # уже не ждут: щелчок открывает окно, а не Chrome
     assert progress.isVisible() and tabs.shown == ["g"]
+
+
+@pytest.mark.parametrize("has_avatar", [False, True])
+def test_human_chooses_what_to_do_with_notes(program, monkeypatch, has_avatar):
+    """Конспект не прочитан: аватар зовёт, рядом со «Стоп» две кнопки. Выбрали — кнопок нет, размер окна прежний."""
+    monkeypatch.setattr(program._tray, "notify", lambda *text: None)
+    program._settings.set_models([MODEL])
+    program.show_tabs(TABS)
+    click_row(lists(program._settings)[0], 0)
+    if has_avatar:
+        QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+    QTest.mouseClick(start_button(program._settings), LEFT)
+    window, called, worked = program._screens.progress, [], []
+    monkeypatch.setattr(window, "show_call", called.append)
+    monkeypatch.setattr(window, "show_work", worked.append)
+    size, choices = window.size(), (HumanChoice.RETRY, HumanChoice.SKIP)
+    FakeRun.last.happened.emit(StageStarted(Stage.PREPARING))
+    for choice in choices:
+        FakeRun.last.happened.emit(HumanNeeded("Конспект не прочитан", HumanPlace.NOTES, "b", choices))
+        shown = sorted((button for button in window.findChildren(Win98Button) if button.isVisible()), key=lambda button: button.x())
+        assert [button._text for button in shown] == ["Проверить снова", "Без конспекта", "Стоп"]
+        assert all(left.geometry().right() < right.x() for left, right in zip(shown, shown[1:]))
+        assert all(button.width() >= button.theme.text_width(button._text) * PIXEL for button in shown)
+        QTest.mouseClick(shown[choices.index(choice)], LEFT)
+        FakeRun.last.happened.emit(HumanDone())
+        assert [button for button in window.findChildren(Win98Button) if button.isVisible()] == [window._stop]
+    assert FakeRun.last.chosen == list(choices) and called == [True, False] * 2 and True not in worked
+    assert window.size() == size and window._stop.width() > size.width() * 0.9
 
 
 def test_error_stays_on_screen(running, elsewhere):

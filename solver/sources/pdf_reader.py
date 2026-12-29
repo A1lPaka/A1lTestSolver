@@ -17,6 +17,10 @@ from ..run.settings import Settings
 from .page_scripts import PDF_VIEWER_TEXT_JS
 
 
+class UnreadablePdf(Exception):
+    """PDF есть, а текста из него не получить. Текст ошибки — почему, его увидит человек."""
+
+
 class PdfReader:
     """Читает PDF целиком. Сканы и фотографии не читает: текста в них нет."""
 
@@ -25,7 +29,7 @@ class PdfReader:
         self._max_chars = settings.library_max_chars
 
     async def read(self, page: Page) -> str | None:
-        """Текст PDF из вкладки. None — PDF здесь нет, '' — есть, но прочитать не удалось."""
+        """Текст PDF из вкладки. None — PDF здесь нет. Есть, но не прочитать — UnreadablePdf."""
         text = await self._read_file(page)
         return text if text is not None else await self._read_viewer(page)
 
@@ -46,9 +50,11 @@ class PdfReader:
             text, page_count = await asyncio.to_thread(self.extract, data)
             text = self._fix_math_chars(text)
         except Exception as error:
-            self._tell(Note(f"⚠️ {name}: не удалось прочитать PDF ({error})."))
-            return ""
-        self._tell_result(name, text, page_count)
+            raise UnreadablePdf(f"не удалось прочитать PDF ({(str(error) or repr(error)).splitlines()[0][:150]})") from error
+        if len(text) < 40 * min(page_count, 20):
+            raise UnreadablePdf(f"в PDF почти нет текста (страниц: {page_count}). Похоже, это скан или фото, их программа не читает")
+        self._tell(Note(f"📄 {name}: страниц {page_count}, прочитано символов {len(text)}"
+                        + (" — файл очень большой, взято только начало." if len(text) > self._max_chars else ".")))
         return text
 
     @staticmethod
@@ -69,14 +75,6 @@ class PdfReader:
         if not response.ok:
             raise ValueError(f"сайт ответил {response.status}")
         return await response.body()
-
-    def _tell_result(self, name: str, text: str, page_count: int) -> None:
-        if len(text) < 40 * min(page_count, 20):
-            self._tell(Note(f"⚠️ {name}: в PDF почти нет текста (стр.: {page_count}) — похоже, это скан или фото. "
-                            "Такие я читать не умею."))
-            return
-        self._tell(Note(f"📄 {name}: страниц {page_count}, прочитано символов {len(text)}"
-                        + (" — файл очень большой, взято только начало." if len(text) > self._max_chars else ".")))
 
     # --- просмотрщик внутри страницы сайта ---
     async def _read_viewer(self, page: Page) -> str | None:

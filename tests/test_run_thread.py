@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.browser_tabs import BrowserTabs
 from app.run_thread import RunThread
-from solver.events import ErrorHappened, Finished, HumanNeeded, Outcome, Stage, StageStarted
+from solver.events import ErrorHappened, Finished, HumanChoice, HumanNeeded, Outcome, Stage, StageStarted
 from solver.google import google_solver
 from solver.run import model_solver
 from solver.run.settings import Settings
@@ -85,8 +85,14 @@ def test_stop_before_start(application, world):
     assert solve(world, choose(), RunThread.stop)[-1] == Finished(Outcome.STOPPED) and FakeAgent.last is None
 
 
-def test_closed_note_is_skipped(application, world):
-    assert solve(world, choose(notes=("нет такой",)))[-1].outcome is Outcome.DONE
+def test_closed_note_is_asked_about(application, world):
+    """Конспект закрыли в последний миг: программа спрашивает, а не решает без него молча."""
+    def skip(run):
+        run.happened.connect(lambda event: run.choose(HumanChoice.SKIP) if isinstance(event, HumanNeeded) else None)
+
+    events = solve(world, choose(notes=("нет такой",)), skip)
+    asked, = [event for event in events if isinstance(event, HumanNeeded)]
+    assert "вкладка закрыта" in asked.text and events[-1].outcome is Outcome.DONE
 
 
 def test_closed_test_tab(application, world):

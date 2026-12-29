@@ -3,9 +3,10 @@ import asyncio
 import logging
 import time
 
-from ..events import ErrorHappened, Event, Finished, Listener, Note, Outcome, Stage, StageStarted
+from ..events import ErrorHappened, Event, Finished, HumanChoice, Listener, Note, Outcome, Stage, StageStarted
 from ..sources import Chrome, ChromeTab
 from .history import RunHistory, RunRecord
+from .human_question import HumanQuestion
 from .preparation import TestPreparation
 from .report import Report
 from .run_log import RunLog
@@ -34,7 +35,8 @@ class TestRun:
         self._log = log
         self._history = history
         self._listener = tell
-        self._preparation = TestPreparation(settings, chrome, self._tell)
+        self._human = HumanQuestion(chrome, self._tell)
+        self._preparation = TestPreparation(settings, chrome, self._human, self._tell)
         self._solver = create_solver(settings, self._tell)
         self._stage = Stage.PREPARING
         self._started_at = 0.0
@@ -67,6 +69,11 @@ class TestRun:
         self._is_stopped = True
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._cancel_work)
+
+    def choose(self, choice: HumanChoice) -> None:
+        """Человек ответил на HumanNeeded с кнопками. Тоже можно вызывать из другого потока."""
+        if self._loop is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._human.answer, choice)
 
     # --- работа, которую можно прервать ---
     async def _do_work(self, test_tab: ChromeTab, note_tabs: list[ChromeTab]) -> Outcome:

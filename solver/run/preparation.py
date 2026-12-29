@@ -1,19 +1,24 @@
 """Подготовка к тесту: конспекты, тема и текст произведения."""
 import asyncio
 
-from ..events import Listener, Note
+from ..events import HumanChoice, HumanPlace, Listener, Note
 from ..session import TestSubject
-from ..sources import BookFinder, Chrome, ChromeTab, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle
+from ..sources import (
+    BookFinder, Chrome, ChromeTab, LiteraryWork, NotesReader, NoteTrouble, PdfReader, ReferenceLibrary, TestTitle,
+)
+from .human_question import HumanQuestion
 from .settings import Settings
 
 
 class TestPreparation:
-    """Собирает всё, что можно узнать до первого вопроса. Не получилось — тест всё равно решается, просто без этого."""
+    """Собирает всё, что можно узнать до первого вопроса. Не прочитался конспект — ждёт решения человека,
+    не нашлось остальное — тест решается без этого."""
 
     __test__ = False   # имя начинается с Test, но это не проверка pytest
 
-    def __init__(self, settings: Settings, chrome: Chrome, tell: Listener) -> None:
+    def __init__(self, settings: Settings, chrome: Chrome, human: HumanQuestion, tell: Listener) -> None:
         self._settings = settings
+        self._human = human
         self._tell = tell
         self._chrome = chrome
         self.subject = TestSubject()                 # о чём тест
@@ -35,12 +40,20 @@ class TestPreparation:
     async def _read_notes(self, tabs: list[ChromeTab]) -> None:
         reader = NotesReader(self._chrome.ws_url, PdfReader(self._settings, self._tell), self.library, self._settings,
                              self._tell)
-        try:
-            notes = await reader.read([tab.id for tab in tabs])
-        except Exception as error:
-            self._tell(Note(f"Не удалось прочитать материалы ({error}), продолжаю без них."))
-            return
+        troubles = await reader.read(tabs) if tabs else []
+        while troubles and await self._ask_about(troubles) is HumanChoice.RETRY:
+            troubles = await reader.read([trouble.tab for trouble in troubles])
+        for trouble in troubles:
+            self._tell(Note(f"Продолжаю без конспекта «{trouble.tab.name}»: так решил человек."))
+        notes = reader.finish()
         self.notes, self.subject.has_whole_notes = notes.text, notes.is_whole
+
+    async def _ask_about(self, troubles: list[NoteTrouble]) -> HumanChoice:
+        """Без конспекта ответы были бы хуже, а человек бы об этом не узнал: пусть решит сам."""
+        reasons = "\n".join(f"«{trouble.tab.name}»: {trouble.reason}." for trouble in troubles)
+        return await self._human.ask(
+            f"Конспект не прочитан.\n{reasons}\nИсправьте вкладку и нажмите «{HumanChoice.RETRY.value}» "
+            f"или решайте без него.", HumanPlace.NOTES, troubles[0].tab.id, (HumanChoice.RETRY, HumanChoice.SKIP))
 
     def _tell_mode(self) -> None:
         if self.subject.is_opinion:

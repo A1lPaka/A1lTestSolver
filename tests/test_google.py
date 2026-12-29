@@ -286,7 +286,7 @@ async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Ev
         async def attach(ws_url: str, tab_id: str) -> None:
             solver._tab.browser, solver._tab.page = browser, page
         solver._tab.attach = attach
-        await solver.connect("", SimpleNamespace(id="t"), TestPreparation(Settings(), None, tell))
+        await solver.connect("", SimpleNamespace(id="t"), TestPreparation(Settings(), None, None, tell))
         work = asyncio.ensure_future(solver.run())
         await asyncio.wait({work}, timeout=35)
         for task in tasks:

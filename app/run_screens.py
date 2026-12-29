@@ -2,8 +2,8 @@
 from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
-    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, SearchDone,
-    SearchStarted, Stage, StageStarted, ThinkingDone, ThinkingStarted,
+    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanChoice, HumanDone, HumanNeeded, Outcome, QuestionShown,
+    SearchDone, SearchStarted, Stage, StageStarted, ThinkingDone, ThinkingStarted,
 )
 from ui.avatar import Avatar
 from ui.avatar_window import AvatarWindow
@@ -19,6 +19,7 @@ UNKNOWN_ERROR = "Неизвестная ошибка, подробности в 
 class RunScreens(QObject):
     """Переводит события агента в то, что видит человек, и решает, какое из этих окон сейчас нужно."""
     stop_clicked = Signal()
+    choice_made = Signal(object)    # HumanChoice: что решил человек
     left = Signal()    # итог посмотрели, можно вернуться к настройкам
 
     def __init__(self, theme: Win98Theme) -> None:
@@ -27,6 +28,7 @@ class RunScreens(QObject):
         self._with_avatar = AvatarWindow(theme)
         for window in (self._plain, self._with_avatar):
             window.stop_clicked.connect(self.stop_clicked)
+            window.choice_clicked.connect(self._on_choice)
             window.back_clicked.connect(self.left)
         self.progress: RunWindow = self._plain    # какое из двух показываем, решает галочка «Аватар»
         self.answers = ReportWindow(theme, REMINDER)
@@ -69,12 +71,13 @@ class RunScreens(QObject):
             case SearchStarted() | SearchDone() | ThinkingStarted() | ThinkingDone():
                 self._tell_news()
             case HumanNeeded(text):
-                self.progress.show_request(text)
+                self._choices = event.choices
+                self.progress.show_request(text, tuple(choice.value for choice in event.choices))
                 self._set_working(False)    # пока ждём человека, работа стоит
                 self.progress.show_call(True)
             case HumanDone():
                 self.progress.show_call(False)
-                self._set_working(True)
+                self._set_working(self._stage == Stage.SOLVING.value)    # о конспекте спрашивают ещё до решения
                 self.progress.show_stage(self._stage)
                 self.progress.show_answer(*self._answer)
             case HelpNeeded(text):
@@ -84,6 +87,9 @@ class RunScreens(QObject):
             case Finished():
                 self._set_working(False)
                 self._show_report(event)
+
+    def _on_choice(self, index: int) -> None:
+        self.choice_made.emit(self._choices[index])
 
     def _set_working(self, is_on: bool) -> None:
         self._is_working = is_on
@@ -100,6 +106,7 @@ class RunScreens(QObject):
         self._stage = ""
         self._is_working = False
         self._answer = "", ""               # номер вопроса и последний ответ: вернуть их после просьбы о помощи
+        self._choices: tuple[HumanChoice, ...] = ()    # какие кнопки сейчас предложены
         self._warnings: list[str] = []
         self._errors: list[str] = []
 

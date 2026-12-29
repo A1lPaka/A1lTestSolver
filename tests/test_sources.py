@@ -9,8 +9,10 @@ from solver.run.settings import Settings
 from solver.page import PassagePicker
 from solver.questions import Question, QuestionRules
 from solver.sources import (
-    BookFinder, Chrome, ChromeTab, ImageSearch, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle, WebSearch,
+    BookFinder, Chrome, ChromeTab, ImageSearch, LiteraryWork, NotesReader, PdfReader, ReferenceLibrary, TestTitle,
+    UnreadablePdf, WebSearch,
 )
+from solver.sources import notes_reader
 from solver.sources.page_scripts import (
     BOOK_CHAPTERS_JS, IMAGE_RESULTS_JS, MAIN_TEXT_JS, PAGE_TEXT_JS, PDF_VIEWER_TEXT_JS, RESULTS_JS,
     WIKISOURCE_LINKS_JS, WIKISOURCE_RESULT_JS,
@@ -120,15 +122,25 @@ class TestPdf:
         assert "Tikhon" in asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page))
         assert "notes.pdf: страниц 1" in capsys.readouterr().out
 
-    def test_broken_file_is_reported(self, capsys: pytest.CaptureFixture) -> None:
+    def test_broken_file_is_reported(self) -> None:
         page = FakePage("https://site.test/notes.pdf")
         FakeChrome(tabs=[page])
-        assert asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page)) == ""
-        assert "сайт ответил 404" in capsys.readouterr().out
+        with pytest.raises(UnreadablePdf, match="сайт ответил 404"):
+            asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page))
+
+    def test_scan_is_reported(self) -> None:
+        page = FakePage("https://site.test/scan.pdf", file=make_pdf(["1"], ["2"]))
+        FakeChrome(tabs=[page])
+        with pytest.raises(UnreadablePdf, match="почти нет текста.*скан"):
+            asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page))
 
     def test_viewer_on_page(self) -> None:
         page = FakePage("https://site.test/book", scripts={PDF_VIEWER_TEXT_JS: {"pages": 2, "text": "푎11 " + FILLER}})
         assert asyncio.run(PdfReader(Settings(), EventPrinter().tell).read(page)).startswith("a11 ")
+
+
+def chosen(chrome: FakeChrome) -> list[ChromeTab]:
+    return [ChromeTab(page.id, page._title, page.url) for page in chrome.pages]
 
 
 class TestNotes:
@@ -137,8 +149,38 @@ class TestNotes:
         chrome = install(monkeypatch, FakeChrome(tabs=[FakePage(title=f"Лекция {i}", scripts={PAGE_TEXT_JS: text})
                                                        for i, text in enumerate(texts, 1)]))
         library = ReferenceLibrary(Settings())
-        ids = [page.id for page in chrome.pages]
-        return asyncio.run(NotesReader("ws://chrome", PdfReader(Settings(), EventPrinter().tell), library, Settings(), EventPrinter().tell).read(ids)), library
+        reader = NotesReader("ws://chrome", PdfReader(Settings(), EventPrinter().tell), library, Settings(), EventPrinter().tell)
+        asyncio.run(reader.read(chosen(chrome)))
+        return reader.finish(), library
+
+    def test_one_bad_tab_does_not_spoil_others(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Одна вкладка зависла, одна пуста, одну закрыли, а посторонняя закрылась посреди чтения. Хорошая прочитана."""
+        class Frozen(FakePage):
+            async def evaluate(self, js: str, argument: object = None) -> None:
+                await asyncio.Event().wait()
+
+        good, frozen, empty = FakePage(title="Хорошая", scripts={PAGE_TEXT_JS: LAMP + FILLER}), Frozen(title="Зависла"), FakePage(title="Пустая")
+        closed, stranger = FakePage(title="Закрыта"), FakePage(title="Чужая")
+        chrome = install(monkeypatch, FakeChrome(tabs=[stranger, good, frozen, empty, closed]))
+        tabs = chosen(chrome)[1:]
+        chrome.close_tab(closed.id)
+        real_id = notes_reader.tab_id
+
+        async def tab_id(page: FakePage) -> str:
+            if page is stranger:
+                raise RuntimeError("Target closed")
+            return await real_id(page)
+
+        monkeypatch.setattr(notes_reader, "tab_id", tab_id)
+        monkeypatch.setattr(notes_reader, "_ANSWER_WAIT", 0.1)
+        library = ReferenceLibrary(Settings())
+        reader = NotesReader("ws://chrome", PdfReader(Settings(), EventPrinter().tell), library, Settings(), EventPrinter().tell)
+        troubles = asyncio.run(asyncio.wait_for(reader.read(tabs), 5))
+        assert [(trouble.tab.title, trouble.reason) for trouble in troubles] == [
+            ("Зависла", "страница не отвечает"), ("Пустая", "нет текста"), ("Закрыта", "вкладка закрыта")]
+        empty.scripts[PAGE_TEXT_JS] = "Второй лист. " + FILLER
+        assert asyncio.run(reader.read([troubles[1].tab])) == []    # человек исправил вкладку
+        assert "Мастер Тихон" in reader.finish().text and library.sources == ["Хорошая", "Пустая"]
 
     def test_short_notes_go_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
         notes, library = self.read(monkeypatch, LAMP + FILLER, "")

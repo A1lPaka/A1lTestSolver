@@ -1,4 +1,7 @@
 """Окно хода теста: этап, номер вопроса, последний ответ и «Стоп». После теста остаётся, пока его не закроют."""
+from functools import partial
+from itertools import zip_longest
+
 from PySide6.QtCore import Signal
 
 from ui.area import Area
@@ -7,6 +10,7 @@ from ui.widgets import Label, TextBox, Win98Button
 from ui.window import Win98Window
 
 ANSWER_ROWS = 4
+MAX_CHOICES = 2    # больше кнопок рядом со «Стоп» не помещается
 STOP = "Стоп"
 BACK = "На главную"
 
@@ -14,6 +18,7 @@ BACK = "На главную"
 class RunWindow(Win98Window):
     """Показывает, что ему сказали. Сам тест не останавливает, а сообщает, что кнопку нажали."""
     stop_clicked = Signal()
+    choice_clicked = Signal(int)    # какую из кнопок просьбы нажали, с нуля
     back_clicked = Signal()    # тест завершён, и на той же кнопке написано «На главную»
 
     def __init__(self, theme: Win98Theme) -> None:
@@ -24,6 +29,11 @@ class RunWindow(Win98Window):
         self._answer = TextBox(self, rows=ANSWER_ROWS)
         self._stop = Win98Button(self, STOP)
         self._stop.clicked.connect(self._press_button)
+        self._choices = [Win98Button(self, "") for _ in range(MAX_CHOICES)]    # видны, только пока ждём решения
+        for index, button in enumerate(self._choices):
+            button.hide()
+            button.clicked.connect(partial(self.choice_clicked.emit, index))
+        self._choice_count = 0
         self._is_finished = False
         self.create_extra()
         self.show_start()
@@ -53,12 +63,23 @@ class RunWindow(Win98Window):
         """number — на какой вопрос ответ; пусто — номер неизвестен."""
         self._answer_label.set_text(f"Последний ответ, вопрос {number}" if number else "Последний ответ")
         self._answer.set_text(answer)
+        self._show_choices(())
 
-    def show_request(self, text: str) -> None:
-        """Работа стоит и ждёт человека: что от него нужно — на месте последнего ответа."""
+    def show_request(self, text: str, choices: tuple[str, ...] = ()) -> None:
+        """Работа стоит и ждёт человека: что от него нужно — на месте последнего ответа.
+        choices — надписи на кнопках рядом со «Стоп», если человек должен что-то решить."""
         self.show_stage("жду вас")
         self._answer_label.set_text("Нужна ваша помощь")
         self._answer.set_text(text)
+        self._show_choices(choices)
+
+    def _show_choices(self, names: tuple[str, ...]) -> None:
+        """Пусто — «Стоп» снова один во всю ширину."""
+        for button, name in zip_longest(self._choices, names):
+            button.set_text(name or "")
+            button.setVisible(name is not None)
+        self._choice_count = len(names)
+        self.arrange(self.cells)
 
     def show_work(self, is_on: bool) -> None:
         """Решает ли агент тест. True приходит каждый раз, когда что-то произошло. Видно это только по аватару."""
@@ -76,6 +97,7 @@ class RunWindow(Win98Window):
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")
         self._stop.setEnabled(False)
+        self._show_choices(())
 
     def show_finished(self, heading: str, text: str) -> None:
         """Тест закончился сам или прервался. text — чем кончилось и что теперь делать человеку. Ответы есть в логе."""
@@ -83,6 +105,7 @@ class RunWindow(Win98Window):
         self.show_stage(heading.lower())
         self._answer_label.set_text(heading)
         self._answer.set_text(text)
+        self._show_choices(())
         self._stop.set_text(BACK)
         self._stop.setEnabled(True)    # «Стоп» могли нажать в последний момент
 
@@ -102,4 +125,15 @@ class RunWindow(Win98Window):
 
     def arrange_content(self, area: Area) -> None:
         for part, gap in self._rows():
-            part.place(area.cut_top(part.preferred_size().height, gap))
+            place = area.cut_top(part.preferred_size().height, gap)
+            if part is self._stop:
+                self._place_buttons(place)
+            else:
+                part.place(place)
+
+    def _place_buttons(self, area: Area) -> None:
+        """Кнопки в одну строку: у кого надпись длиннее, та и шире."""
+        buttons = [*self._choices[:self._choice_count], self._stop]
+        widths = [button.preferred_size().width for button in buttons]
+        for button, place in zip(buttons, area.columns(*widths, gap=self.theme.sizes.gap)):
+            button.place(place)

@@ -1,14 +1,19 @@
 """Конспекты из вкладок, которые выбрал пользователь."""
+import asyncio
+import logging
 from dataclasses import dataclass
 
-from playwright.async_api import Page
+from playwright.async_api import Browser, Frame, Page
 
 from ..events import Listener, Note
 from ..run.settings import Settings
 from .chrome import ChromeTab, connected_browser, tab_id
 from .library import ReferenceLibrary
 from .page_scripts import PAGE_TEXT_JS
-from .pdf_reader import PdfReader
+from .pdf_reader import PdfReader, UnreadablePdf
+
+_ANSWER_WAIT = 10   # сек: столько ждём ответа страницы, дальше считаем её зависшей
+_MIN_TEXT = 300     # знаков: меньше — скорее страница входа или ошибка, чем конспект
 
 
 @dataclass(frozen=True)
@@ -19,10 +24,16 @@ class Notes:
 
 
 @dataclass(frozen=True)
+class NoteTrouble:
+    """Конспект, который не прочитался, и почему."""
+    tab: ChromeTab
+    reason: str
+
+
+@dataclass(frozen=True)
 class _TabText:
     name: str
     text: str
-    is_pdf: bool = False
 
     @property
     def one_line(self) -> str:
@@ -31,7 +42,8 @@ class _TabText:
 
 
 class NotesReader:
-    """Читает вкладки с конспектами: целиком в справочный текст, начало (или всё, если коротко) — в задание."""
+    """Читает вкладки с конспектами: целиком в справочный текст, начало (или всё, если коротко) — в задание.
+    Сначала read, сколько угодно раз: неудачные вкладки можно прочитать снова. В конце один раз finish."""
 
     def __init__(self, ws_url: str, pdf: PdfReader, library: ReferenceLibrary, settings: Settings,
                  tell: Listener) -> None:
@@ -40,43 +52,76 @@ class NotesReader:
         self._library = library
         self._settings = settings
         self._tell = tell
+        self._found: dict[ChromeTab, _TabText] = {}   # что прочитано
 
-    async def read(self, tab_ids: list[str]) -> Notes:
-        if not tab_ids:
-            return Notes()
-        found = await self._read_tabs(tab_ids)
-        tabs = [found[wanted] for wanted in tab_ids if wanted in found]
+    async def read(self, tabs: list[ChromeTab]) -> list[NoteTrouble]:
+        """Читает вкладки одновременно и возвращает те, которые не прочитались. Одна другой не мешает."""
         for tab in tabs:
-            if not tab.is_pdf and len(tab.text.strip()) < 300:   # о пустых PDF предупреждает сам PdfReader
-                self._tell(Note(f"⚠️ «{tab.name}»: текста во вкладке почти нет, как конспект она не поможет."))
-        tabs = [tab for tab in tabs if tab.text.strip()]
+            self._found.setdefault(tab, _TabText(tab.name, ""))   # запоминает порядок, в котором их выбрали
+        try:
+            async with connected_browser(self._ws_url) as browser:
+                pages = await self._pages(browser)
+                reasons = await asyncio.gather(*(self._read_tab(tab, pages.get(tab.id)) for tab in tabs))
+        except Exception as error:
+            logging.exception("Конспекты не прочитались")
+            reasons = [f"нет связи с Chrome ({self._in_short(error)})"] * len(tabs)
+        return [NoteTrouble(tab, reason) for tab, reason in zip(tabs, reasons) if reason]
+
+    def finish(self) -> Notes:
+        """Раскладывает всё, что прочиталось."""
+        tabs = [tab for tab in self._found.values() if tab.text.strip()]
         if not tabs:
             return Notes()
         for tab in tabs:   # целиком — в справочный текст: к вопросам пойдут подходящие отрывки
             self._library.add(tab.name, tab.text, is_chosen=True)
         return self._for_task(tabs)
 
-    async def _read_tabs(self, tab_ids: list[str]) -> dict[str, _TabText]:
-        """Узнаёт вкладки по id, а не по порядку."""
-        found = {}
-        async with connected_browser(self._ws_url) as browser:
-            for page in [page for context in browser.contexts for page in context.pages]:
-                current = await tab_id(page)
-                if current in tab_ids:
-                    found[current] = await self._read_tab(page)
-        return found
-
-    async def _read_tab(self, page: Page) -> _TabText:
-        pdf_text = await self._pdf.read(page)   # из PDF на странице — без меню и подвала сайта
-        if pdf_text is not None:
-            return _TabText(ChromeTab("", await page.title(), page.url).name, pdf_text, is_pdf=True)
-        parts = []
-        for frame in page.frames:  # главный фрейм идёт первым
+    @staticmethod
+    async def _pages(browser: Browser) -> dict[str, Page]:
+        """Все открытые вкладки. Узнаёт их по id, а не по порядку. Какая-то закрылась на ходу — её здесь не будет."""
+        async def find_id(page: Page) -> str:
             try:
-                parts.append((await frame.evaluate(PAGE_TEXT_JS)).strip())
+                return await asyncio.wait_for(tab_id(page), _ANSWER_WAIT)
             except Exception:
-                continue
-        return _TabText(await page.title(), "\n".join(part for part in parts if part))
+                return ""
+
+        pages = [page for context in browser.contexts for page in context.pages]
+        return dict(zip(await asyncio.gather(*map(find_id, pages)), pages))
+
+    async def _read_tab(self, tab: ChromeTab, page: Page | None) -> str:
+        """Запоминает текст вкладки. Возвращает, почему её нельзя считать прочитанной, или ''."""
+        if page is None:
+            return "вкладка закрыта"
+        try:
+            await asyncio.wait_for(page.evaluate("1"), _ANSWER_WAIT)   # зависла — узнаём сразу
+            text = await self._pdf.read(page)   # из PDF на странице — без меню и подвала сайта
+            is_pdf = text is not None
+            if not is_pdf:
+                parts = await asyncio.gather(*map(self._frame_text, page.frames))   # главный фрейм идёт первым
+                text = "\n".join(part for part in parts if part)
+        except TimeoutError:
+            return "страница не отвечает"
+        except UnreadablePdf as error:
+            return str(error)
+        except Exception as error:
+            return f"не открылась ({self._in_short(error)})"
+        self._found[tab] = _TabText(tab.name, text)
+        size = len(text.strip())
+        if is_pdf or size >= _MIN_TEXT:
+            return ""
+        return f"почти нет текста (знаков: {size})" if size else "нет текста"
+
+    @staticmethod
+    async def _frame_text(frame: Frame) -> str:
+        """Зависла вставка с рекламой — конспекту это не мешает."""
+        try:
+            return (await asyncio.wait_for(frame.evaluate(PAGE_TEXT_JS), _ANSWER_WAIT)).strip()
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _in_short(error: Exception) -> str:
+        return (str(error) or repr(error)).splitlines()[0][:100]
 
     def _for_task(self, tabs: list[_TabText]) -> Notes:
         """Делит место в задании поровну между вкладками."""

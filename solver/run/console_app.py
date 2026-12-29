@@ -1,6 +1,9 @@
 """Запуск из консоли: вопросы пользователю и вывод."""
 import asyncio
+from collections.abc import Sequence
+from threading import Thread
 
+from ..events import Event, HumanNeeded
 from ..sources import Chrome, ChromeTab
 from .event_printer import EventPrinter
 from .history import RunHistory
@@ -17,6 +20,8 @@ class ConsoleApp:
         self._log = RunLog(settings)
         self._history = RunHistory(settings.history_file)
         self._chrome = Chrome(settings.port)
+        self._printer = EventPrinter()
+        self._run: TestRun | None = None
 
     async def run(self) -> None:
         self._log.start()
@@ -28,9 +33,23 @@ class ConsoleApp:
             return
         test_tab, note_tabs = choice
         self._print_test(test_tab)
-        run = TestRun(self._settings, self._chrome, self._log, self._history, EventPrinter().tell)
-        await run.run(test_tab, note_tabs)
+        self._run = TestRun(self._settings, self._chrome, self._log, self._history, self._tell)
+        await self._run.run(test_tab, note_tabs)
         await asyncio.to_thread(input, "\nПроверьте ответы во вкладке и нажмите Enter в консоли для завершения...")
+
+    # --- вопрос посреди работы ---
+    def _tell(self, event: Event) -> None:
+        self._printer.tell(event)
+        if isinstance(event, HumanNeeded) and event.choices:   # ввод ждём в стороне: программа тем временем не зависает
+            Thread(target=self._ask_choice, args=(event,), daemon=True).start()
+
+    def _ask_choice(self, event: HumanNeeded) -> None:
+        names = ", ".join(f"{number} — {choice.value}" for number, choice in enumerate(event.choices, 1))
+        while True:
+            answer = input(f"{names}. Номер и Enter: ").strip()
+            if self._is_number(answer, event.choices):
+                self._run.choose(event.choices[int(answer) - 1])
+                return
 
     # --- вкладки ---
     def _find_tabs(self) -> list[ChromeTab]:
@@ -74,8 +93,8 @@ class ConsoleApp:
         return chosen
 
     @staticmethod
-    def _is_number(answer: str, tabs: list[ChromeTab]) -> bool:
-        return answer.isdigit() and 1 <= int(answer) <= len(tabs)
+    def _is_number(answer: str, items: Sequence) -> bool:
+        return answer.isdigit() and 1 <= int(answer) <= len(items)
 
     # --- вывод ---
     def _print_test(self, tab: ChromeTab) -> None:

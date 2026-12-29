@@ -79,6 +79,13 @@ class HumanPlace(Enum):
     """Где человеку нужно что-то сделать."""
     TEST = "вкладка с тестом"
     GOOGLE = "вкладка Google"
+    NOTES = "вкладка с конспектом"
+
+
+class HumanChoice(Enum):
+    """Что человек может решить. Значение — надпись на кнопке."""
+    RETRY = "Проверить снова"
+    SKIP = "Без конспекта"
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,7 @@ class HumanNeeded:
     text: str
     place: HumanPlace
     tab_id: str = ""   # эта вкладка в Chrome; пусто — не узнали
+    choices: tuple[HumanChoice, ...] = ()   # кнопки: пока одну не нажмут, работа стоит; пусто — программа поймёт сама
 
 
 @dataclass(frozen=True)

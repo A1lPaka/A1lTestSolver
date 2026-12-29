@@ -9,7 +9,7 @@ from app.run_screens import RunScreens
 from app.run_thread import RunThread
 from app.saved_choice import ChoiceFile, SavedChoice
 from app.watcher import Watcher
-from solver.events import Event, Finished, HumanDone, HumanNeeded, Outcome
+from solver.events import Event, Finished, HumanChoice, HumanDone, HumanNeeded, Outcome
 from solver.model.installed_models import installed_models
 from solver.sources import ChromeLauncher
 from ui.avatar import AvatarFolder
@@ -64,6 +64,7 @@ class Program(QObject):
         self._settings.start_clicked.connect(self._start_run)
         self._screens = RunScreens(theme)
         self._screens.stop_clicked.connect(self._stop_run)
+        self._screens.choice_made.connect(self._choose)
         self._screens.left.connect(self._leave_report)
 
     def start(self) -> None:
@@ -131,6 +132,10 @@ class Program(QObject):
         self._screens.progress.show_stopping()
         if self._run is not None:
             self._run.stop()
+
+    def _choose(self, choice: HumanChoice) -> None:
+        if self._run is not None:
+            self._run.choose(choice)
 
     def _on_event(self, event: Event) -> None:
         self._screens.show_event(event)

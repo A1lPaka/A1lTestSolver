@@ -16,7 +16,9 @@ from browser_use.dom.serializer.serializer import DOMTreeSerializer
 from browser_use.dom.views import NodeType
 
 from fake_chrome import FakeChrome, FakePage, install
-from solver.events import ErrorHappened, Event, Finished, Note, Outcome, Stage, StageStarted
+from solver.events import (
+    ErrorHappened, Event, Finished, HumanChoice, HumanDone, HumanNeeded, HumanPlace, Note, Outcome, Stage, StageStarted,
+)
 from solver.model import QuizModel
 from solver.page import ResultReader
 from solver.questions import Question, QuestionType
@@ -215,7 +217,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_logging: None) 
              "/json": [{"id": page.id, "type": "page", "title": page._title, "url": page.url} for page in chrome.pages]}
     found = SimpleNamespace(settings=Settings(log_dir=tmp_path / "logs", history_file=tmp_path / "history.csv",
                                               report_file=tmp_path / "report.txt"),
-                            folder=tmp_path, unloaded=0)
+                            folder=tmp_path, unloaded=0, notes=chrome.pages[1])
 
     def unload(self: QuizModel) -> None:
         found.unloaded += 1
@@ -224,6 +226,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_logging: None) 
         return "8 из 10"
 
     monkeypatch.setattr(Chrome, "_get", lambda self, path: pages.get(path))
+    monkeypatch.setattr(Chrome, "is_open", lambda self: True)
     monkeypatch.setattr(model_solver, "QuizAgent", FakeAgent)
     monkeypatch.setattr(model_solver, "check_model", lambda model: None)
     monkeypatch.setattr(QuizModel, "unload", unload)
@@ -275,6 +278,39 @@ class TestTestRun:
         events = self.start(world, lambda run, event: run.stop() if event == StageStarted(Stage.PREPARING) else None)
         assert events[-1] == Finished(Outcome.STOPPED) and FakeAgent.last is None
         assert not (world.folder / "report.txt").exists()
+
+    def test_unread_notes_wait_for_human(self, world: SimpleNamespace) -> None:
+        """Конспект пуст: работа стоит. Проверили снова — всё ещё пуст, исправили — прочитан, и решать начали с ним."""
+        text, world.notes.scripts[PAGE_TEXT_JS] = world.notes.scripts[PAGE_TEXT_JS], ""
+        asked = []
+
+        def listen(run: test_run.TestRun, event: Event) -> None:
+            if isinstance(event, HumanNeeded):
+                assert FakeAgent.last is None and event.place is HumanPlace.NOTES and event.tab_id == world.notes.id
+                assert "«Лекция»: нет текста" in event.text
+                asked.append(event.choices)
+                if len(asked) == 2:
+                    world.notes.scripts[PAGE_TEXT_JS] = text
+                Thread(target=run.choose, args=(HumanChoice.RETRY,)).start()    # из потока окна
+
+        events = self.start(world, listen)
+        assert asked == [(HumanChoice.RETRY, HumanChoice.SKIP)] * 2 and events.count(HumanDone()) == 2
+        assert events[-1].outcome is Outcome.DONE and "Мастер Тихон" in FakeAgent.last.task
+
+    def test_human_goes_without_notes(self, world: SimpleNamespace) -> None:
+        world.notes.scripts[PAGE_TEXT_JS] = ""
+        events = self.start(world, lambda run, event: run.choose(HumanChoice.SKIP) if isinstance(event, HumanNeeded) else None)
+        assert events[-1].outcome is Outcome.DONE and FakeAgent.last.session.library.is_empty
+
+    def test_stop_while_notes_wait(self, world: SimpleNamespace) -> None:
+        world.notes.scripts[PAGE_TEXT_JS] = ""
+        events = self.start(world, lambda run, event: run.stop() if isinstance(event, HumanNeeded) else None)
+        assert events[-1] == Finished(Outcome.STOPPED) and FakeAgent.last is None
+
+    def test_chrome_closed_while_notes_wait(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        world.notes.scripts[PAGE_TEXT_JS] = ""
+        monkeypatch.setattr(Chrome, "is_open", lambda self: False)
+        assert ErrorHappened("Не удалось подготовиться к тесту: Chrome закрыт") in self.start(world)
 
     @pytest.mark.parametrize("problem", [RuntimeError("сбой"), asyncio.CancelledError()])
     def test_agent_failed(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, problem: BaseException) -> None:
@@ -390,6 +426,11 @@ class TestConsole:
         self.run(world, monkeypatch, "1", "")
         printed = capsys.readouterr().out
         assert "ОСТАНОВЛЕНО ЗА" in printed and "ОТВЕТ: Рим" in printed and world.unloaded == 1
+
+    def test_unread_notes(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        world.notes.scripts[PAGE_TEXT_JS] = ""
+        self.run(world, monkeypatch, "1", "2", "", "9", "2")    # тест, конспект, хватит, нет такого номера, без конспекта
+        assert FakeAgent.last.is_closed and FakeAgent.last.session.library.is_empty
 
     def test_wrong_number(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
         self.run(world, monkeypatch, "7")
