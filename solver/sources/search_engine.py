@@ -1,6 +1,5 @@
 """Один поисковик: открыть выдачу в фоновой вкладке и прочитать её."""
 import asyncio
-import logging
 import re
 import time
 from typing import Any
@@ -8,6 +7,7 @@ from urllib.parse import quote_plus
 
 from playwright.async_api import Page
 
+from ..action_log import SEARCH
 from ..text import _CAPTCHA_RE
 from .background_tabs import BackgroundTabs
 from .page_scripts import RESULTS_JS
@@ -50,7 +50,7 @@ class SearchEngine:
     def _remember(self, trouble: str) -> None:
         self._fails = self._fails + 1 if trouble else 0
         if not self.is_available:
-            logging.info("🔎 %s: %d неудачи подряд — до конца теста его не спрашиваю.", self.name, _MAX_FAILS)
+            SEARCH.info("🔎 %s: %d неудачи подряд — до конца теста его не спрашиваю.", self.name, _MAX_FAILS)
 
     async def _read(self, page: Page | None, query: str) -> tuple[list[SearchHit], str]:
         """Ждёт выдачу. Возвращает строки или причину, по которой их не будет."""

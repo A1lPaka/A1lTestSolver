@@ -1,10 +1,10 @@
 """Режим ИИ в поиске Google как источник ответа."""
 import asyncio
-import logging
 import time
 
 from playwright.async_api import Browser
 
+from ..action_log import GOOGLE
 from ..run.settings import Settings
 from .ai_mode_page import AiModePage, AiPageState
 from .incognito import IncognitoPage
@@ -27,7 +27,7 @@ class AiMode:
 
     async def ask(self, browser: Browser, prompt: str) -> str:
         """Ответ или '', если его нет."""
-        logging.info("🤖 Режим ИИ, запрос: %s", prompt)
+        GOOGLE.info("🤖 Режим ИИ, запрос: %s", prompt)
         started = time.perf_counter()
         try:
             state = await asyncio.wait_for(self._wait_answer(browser, prompt), self._settings.ai_mode_wait)
@@ -53,9 +53,9 @@ class AiMode:
     def _report(self, state: AiPageState, seconds: float) -> None:
         if state.answer:
             self._fails = 0
-            logging.info("🤖 Режим ИИ ответил за %.1f с: %s", seconds, state.answer)
+            GOOGLE.info("🤖 Режим ИИ ответил за %.1f с: %s", seconds, state.answer)
             return
         self._fails += 1
-        logging.info("🤖 Режим ИИ не ответил за %.1f с (%s).", seconds, state.trouble)
+        GOOGLE.info("🤖 Режим ИИ не ответил за %.1f с (%s).", seconds, state.trouble)
         if self._fails >= _MAX_FAILS:
-            logging.info("🤖 Две неудачи подряд — до конца теста режим ИИ не спрашиваю.")
+            GOOGLE.info("🤖 Две неудачи подряд — до конца теста режим ИИ не спрашиваю.")

@@ -49,10 +49,9 @@ class QuizModel(ChatOllama):
         self._fixer = ReplyFixer(settings, session)
 
     def get_client(self) -> ollama.AsyncClient:
-        """Тот же клиент Ollama, но размышления модели выводятся в лог."""
+        """Тот же клиент Ollama, но размышления и ответы модели выводятся в лог."""
         client = super().get_client()
-        if self._settings.think_mode and self._settings.logged_thinking_chars:   # "auto" тоже истинно
-            client.chat = ThinkingLog(client.chat, self._settings.logged_thinking_chars).chat
+        client.chat = ThinkingLog(client.chat, self._settings.logged_thinking_chars).chat
         return client
 
     async def ainvoke(self, messages: list, output_format: type | None = None, **kwargs: Any) -> Any:
@@ -63,6 +62,8 @@ class QuizModel(ChatOllama):
         if block:
             messages = [*messages, self._message(block)]
         self._set_thinking(messages)
+        logging.info("Спрашиваю модель: сообщений %d, снимков %d, лимит ответа %s токенов.", len(messages),
+                     len(self._session.images) if self._has_images else 0, self.ollama_options["num_predict"])
         with self._session.thinking():
             try:
                 reply = await super().ainvoke(messages, output_format, **kwargs)

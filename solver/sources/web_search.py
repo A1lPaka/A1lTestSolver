@@ -1,9 +1,9 @@
 """Поиск в интернете: три поисковика сразу, при нужде — сами сайты."""
 import asyncio
-import logging
 import time
 from dataclasses import dataclass, field, replace
 
+from ..action_log import SEARCH
 from ..privacy import PrivacyFilter
 from ..questions import SearchEvidence
 from ..run.settings import Settings
@@ -46,7 +46,7 @@ class WebSearch:
         """Записывает начатый поиск."""
         self._total += 1
         self.was_used = True
-        logging.info("🔎 Поиск (%d/%d): %s", self._total, self._settings.max_searches, query)
+        SEARCH.info("🔎 Поиск (%d/%d): %s", self._total, self._settings.max_searches, query)
 
     def answer_given(self) -> None:
         """Ответ дан — по следующему вопросу снова можно искать."""
@@ -84,7 +84,7 @@ class WebSearch:
         answers = [replace(late, engine=engine.name) if task.cancelled() else task.result()
                    for engine, task in zip(engines, tasks)]
         for answer in answers:
-            logging.info("🔎 %s: %s за %.1f с", answer.engine, answer.trouble or f"сайтов {len(answer.hits)}", answer.seconds)
+            SEARCH.info("🔎 %s: %s за %.1f с", answer.engine, answer.trouble or f"сайтов {len(answer.hits)}", answer.seconds)
         return answers
 
     async def _wait_enough(self, tasks: list[asyncio.Task[EngineAnswer]]) -> None:

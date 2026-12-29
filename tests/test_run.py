@@ -3,6 +3,7 @@ import asyncio
 import builtins
 import io
 import logging
+import re
 import signal
 import sys
 from collections.abc import AsyncIterator, Callable
@@ -14,10 +15,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from browser_use import ActionResult
 from browser_use.dom.serializer.serializer import DOMTreeSerializer
 from browser_use.dom.views import NodeType
 
 from fake_chrome import FakeChrome, FakePage, install
+from solver.action_log import MODEL
 from solver.events import (
     ErrorHappened, Event, Finished, HumanChoice, HumanDone, HumanNeeded, HumanPlace, Note, Outcome, Stage, StageStarted,
 )
@@ -163,7 +166,25 @@ def test_log_has_console_and_late_loggers(tmp_path: Path, clean_logging: None) -
     log.attach()
     late.warning("поздняя запись")
     text = log.path.read_text(encoding="utf-8")
-    assert text.startswith("вопрос\n") and "[late] поздняя запись" in text
+    assert re.match(r"\d\d:\d\d:\d\d\.\d{3} \[СКРИПТ\] вопрос\n", text) and "[late] ВНИМАНИЕ: поздняя запись" in text
+
+
+def test_log_shows_who_acts(tmp_path: Path, clean_logging: None) -> None:
+    log = RunLog(Settings(log_dir=tmp_path, registration_name="Иван Петров", registration_school="Школа 5"))
+    log.start()
+    logging.getLogger().setLevel(logging.INFO)
+    logging.info("блок\nвторая строка")
+    MODEL.info("думаю, что меня зовут иван петров")
+    library = logging.LogRecord("Agent", logging.INFO, "site-packages/browser_use/agent/service.py", 1, "%s", ("  🧠 Memory: да",), None)
+    step = logging.LogRecord("Agent", logging.INFO, "site-packages/browser_use/agent/service.py", 1, "%s", ("📍 Step 1:",), None)
+    empty = logging.LogRecord("Agent", logging.INFO, "site-packages/browser_use/agent/service.py", 1, "%s", ("\n",), None)
+    for record in (library, step, empty):
+        logging.getLogger().handle(record)
+    print("Школа 5")
+    log.stop()
+    lines = [re.sub(r"^[\d:.]+ ", "", line) for line in log.path.read_text(encoding="utf-8").splitlines()]
+    assert lines == ["[СКРИПТ] блок", "    вторая строка", "[МОДЕЛЬ] думаю, что меня зовут ***", "[МОДЕЛЬ]   🧠 Memory: да",
+                     "[BROWSER-USE] 📍 Step 1:", "[СКРИПТ] ***"]
 
 
 def test_next_run_does_not_write_to_old_log(tmp_path: Path, clean_logging: None) -> None:
@@ -211,8 +232,9 @@ class TestQuizAgent:
         session.tab.page = SimpleNamespace(is_closed=lambda: is_tab_closed)
         agent = QuizAgent(settings, session, None)
 
-        async def run(max_steps: int, on_step_start: Callable) -> None:
+        async def run(max_steps: int, on_step_start: Callable, on_step_end: Callable) -> None:
             await on_step_start(None)
+            await on_step_end(SimpleNamespace(state=SimpleNamespace(last_result=[ActionResult(error="мимо")])))
 
         agent._agent = SimpleNamespace(run=run, history=SimpleNamespace(is_successful=lambda: is_successful, errors=lambda: errors))
         asyncio.run(agent.run())

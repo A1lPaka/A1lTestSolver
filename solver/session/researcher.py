@@ -1,8 +1,8 @@
 """Поиск по вопросу целиком: поисковики, сайты и запасной источник — режим ИИ Google."""
-import logging
 
 from playwright.async_api import Browser
 
+from ..action_log import SEARCH
 from ..questions import Question, SearchEvidence
 from ..sources import SearchFindings, VoteCounter, WebSearch
 from .ai_adviser import AI_SITE, AiAdviser
@@ -43,7 +43,7 @@ class Researcher:
     @staticmethod
     def _log(findings: SearchFindings) -> None:
         sites = ", ".join(f"{source.site} [{'+'.join(source.engines)}]" for source in findings.sources)
-        logging.info("📚 Источников %d: %s", len(findings.sources), sites or "—")
+        SEARCH.info("📚 Источников %d: %s", len(findings.sources), sites or "—")
         votes = "; ".join(f"«{option}» — {', '.join(source.site for source in voters)}"
                           for option, voters in findings.verdict.votes.items())
-        logging.info("📚 Итог: %s%s", findings.verdict.agreement.value, f". {votes}" if votes else "")
+        SEARCH.info("📚 Итог: %s%s", findings.verdict.agreement.value, f". {votes}" if votes else "")

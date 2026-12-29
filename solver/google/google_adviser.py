@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from playwright.async_api import Browser
 
+from ..action_log import GOOGLE
 from ..questions import Question, QuestionRules
 from .exact_answer import ExactAnswer
 from .forms import AnswerForm
@@ -46,9 +47,11 @@ class GoogleAdviser:
             shot = await self._camera.shoot(question)
         except NoPicture as error:
             return Advice(trouble=str(error))
+        if shot:
+            logging.info("📷 Снял вопрос: %d КБ.", len(shot.jpeg) // 1024)
         memory_key = question.key + (shot.source if shot else "")
         if memory_key in self._answers:
-            logging.info("🌐 Об этом вопросе уже спрашивал, беру прежний ответ.")
+            GOOGLE.info("🌐 Об этом вопросе уже спрашивал, беру прежний ответ.")
             return Advice(self._answers[memory_key])
         advice = await self._ask(browser, question, form, shot)
         if advice.values:
@@ -82,12 +85,13 @@ class GoogleAdviser:
                 return Advice(trouble=f"Google не ответил: {state.trouble}.")
             is_unseen = shot is not None and is_not_seen(state.answer)
             if is_unseen:
-                logging.info("🌐 Google не разглядел условие на снимке.")
+                GOOGLE.info("🌐 Google не разглядел условие на снимке.")
                 continue
             values = form.values(question, verdict(state.answer))
             if values:
+                logging.info("Понял ответ Google так: %s", " | ".join(values))
                 return Advice(self._exact.check(question, values))
-            logging.info("🌐 Ответ не по форме или такого варианта нет.")
+            GOOGLE.info("🌐 Ответ не по форме или такого варианта нет.")
             is_misshapen = True
         if is_unseen:
             return Advice(trouble="Google не видит условие на снимке вопроса.")

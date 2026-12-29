@@ -10,6 +10,8 @@ from ..model import AgentActions, QuizModel
 from ..session import TestSession
 from .settings import Settings
 
+_LOGGED_RESULT = 4000   # знаков: выдача поиска для модели бывает длинной
+
 
 class QuizAgent:
     """Соединяет модель, её действия и браузер. Шаги («посмотрел — подумал — сделал») крутит browser-use."""
@@ -68,7 +70,8 @@ class QuizAgent:
 
     async def run(self) -> None:
         """Решает тест до конца. Не дошёл до конца — будет ошибка: сам browser-use в этом случае просто останавливается."""
-        await self._agent.run(max_steps=self._settings.max_steps, on_step_start=self._check_tab)
+        await self._agent.run(max_steps=self._settings.max_steps, on_step_start=self._check_tab,
+                              on_step_end=self._log_results)
         await self._check_tab()
         if not self._agent.history.is_successful():
             errors = [error for error in self._agent.history.errors() if error]
@@ -79,6 +82,15 @@ class QuizAgent:
         """Перед каждым шагом. Если вкладку закрыли, browser-use переходит на другую и стал бы нажимать там."""
         if self._session.tab.is_closed:
             raise RuntimeError("закрыта вкладка с тестом или сам Chrome")
+
+    @staticmethod
+    async def _log_results(agent: Agent) -> None:
+        """Что скрипт ответил модели на её действия: это она прочитает на следующем шаге."""
+        for result in agent.state.last_result or []:
+            if result.error:
+                logging.info("↩️ Модели: ошибка — %s", result.error[:_LOGGED_RESULT])
+            elif result.extracted_content:
+                logging.info("↩️ Модели: %s", result.extracted_content[:_LOGGED_RESULT])
 
     def stop(self) -> None:
         """Не начинать следующий шаг. Текущий прерывает TestRun."""

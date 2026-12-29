@@ -51,6 +51,8 @@ class TestRun:
         """Весь тест. Один объект — один запуск."""
         report = None
         outcome = Outcome.FAILED
+        logging.info("Решатель: %s, модель: %s, размышления: %s. Вкладка: «%s» %s. Вкладок с конспектами: %d.",
+                     self._settings.solver.name, self._settings.model, self._settings.think, test_tab.title, test_tab.url, len(note_tabs))
         try:
             outcome = await self._do_work(test_tab, note_tabs)
             if self._stage is Stage.SOLVING:   # отчёт нужен, даже если решение прервали

@@ -1,10 +1,10 @@
 """Чат с режимом ИИ: один на весь тест, в окне инкогнито."""
 import asyncio
-import logging
 import time
 
 from playwright.async_api import Browser
 
+from ..action_log import GOOGLE
 from ..events import Listener, thinking
 from ..run.settings import Settings
 from ..sources.ai_mode_page import AiModePage, AiPageState
@@ -41,7 +41,7 @@ class GoogleChat:
             if not state.trouble or state.needs_human or self.is_still_thinking:
                 break   # если уже думает, новый чат только потеряет почти готовый ответ
             if attempt < _ATTEMPTS:
-                logging.info("🌐 Пробую ещё раз в новом чате.")
+                GOOGLE.info("🌐 Пробую ещё раз в новом чате.")
         return state
 
     async def _try(self, browser: Browser, prompt: str, jpeg: bytes | None) -> AiPageState:
@@ -51,7 +51,7 @@ class GoogleChat:
             reason = str(error).splitlines()[0][:100] if str(error) else repr(error)
             state = AiPageState(trouble=f"не открылся ({reason})")
         if state.trouble:
-            logging.info("🌐 Ответа нет: %s.", state.trouble)
+            GOOGLE.info("🌐 Ответа нет: %s.", state.trouble)
             self._page = None   # что теперь в этом чате, неизвестно
         return state
 
@@ -66,7 +66,7 @@ class GoogleChat:
         state = await self._slow.state()
         if state.trouble or not state.answer or not (state.is_done or self._is_settled(state)):
             return ""
-        logging.info("🌐 Google всё-таки ответил: %s", state.answer)
+        GOOGLE.info("🌐 Google всё-таки ответил: %s", state.answer)
         self._page, self._slow = self._slow, None
         return state.answer
 
@@ -93,27 +93,27 @@ class GoogleChat:
     async def _start(self, page: AiModePage) -> AiPageState:
         """Первое сообщение короткое: Google кладёт его в адрес страницы, и длинное туда не помещается."""
         started = time.perf_counter()
-        logging.info("🌐 Новый чат в инкогнито, сообщений до вопросов: %d.", len(self._opening))
+        GOOGLE.info("🌐 Новый чат в инкогнито, сообщений до вопросов: %d.", len(self._opening))
         await page.open(self._opening[0], _OPEN_WAIT)
         state = await self._wait_answer(page)
         for number, message in enumerate(self._opening[1:], 1):
             if state.trouble:
                 break
-            logging.info("🌐 Отправляю конспект: часть %d из %d.", number, len(self._opening) - 1)
+            GOOGLE.info("🌐 Отправляю конспект: часть %d из %d.", number, len(self._opening) - 1)
             await page.say(message, self._wait)
             state = await self._wait_answer(page)
-        logging.info("🌐 Чат %s, %.1f с.", "готов" if not state.trouble else "не начался", time.perf_counter() - started)
+        GOOGLE.info("🌐 Чат %s, %.1f с.", "готов" if not state.trouble else "не начался", time.perf_counter() - started)
         return state
 
     async def _send(self, page: AiModePage, prompt: str, jpeg: bytes | None) -> AiPageState:
-        logging.info("🌐 Запрос в Google%s:\n%s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
+        GOOGLE.info("🌐 Запрос в Google%s:\n%s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
         started = time.perf_counter()
         await page.say(prompt, self._wait, jpeg)
         state = await self._wait_answer(page)
         if state.is_started and state.trouble:
             self._slow = page
         if state.answer:
-            logging.info("🌐 Google, %.1f с: %s", time.perf_counter() - started, state.answer)
+            GOOGLE.info("🌐 Google, %.1f с: %s", time.perf_counter() - started, state.answer)
         return state
 
     async def _wait_answer(self, page: AiModePage) -> AiPageState:

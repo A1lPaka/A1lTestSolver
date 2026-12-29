@@ -1,7 +1,7 @@
 """Подписи к картинкам из поиска по картинке."""
 import asyncio
-import logging
 
+from ..action_log import SEARCH
 from ..questions import Question, QuestionRules
 from ..run.settings import Settings
 from ..sources import ImageLabel, ImageSearch
@@ -35,13 +35,13 @@ class PictureLabels:
         new = [option.image_url for option in unlabeled if option.image_url not in self._labels]
         if new and question.key not in self._searched and self._searches + len(new) <= self._settings.max_image_searches:
             self._searched.add(question.key)
-            logging.info("🔍 В%d: ищу по картинкам в Яндексе (%d шт.)…", number, len(new))
+            SEARCH.info("🔍 В%d: ищу по картинкам в Яндексе (%d шт.)…", number, len(new))
             await self._search_all(new)
         found = [option for option in unlabeled if self._labels.get(option.image_url)]
         for option in found:
             option.hint = "Яндекс: " + self._labels[option.image_url]
         if found:
-            logging.info("🔍 В%d: подписал %d из %d картинок.", number, len(found), len(unlabeled))
+            SEARCH.info("🔍 В%d: подписал %d из %d картинок.", number, len(found), len(unlabeled))
 
     async def label_question(self, number: int, question: Question) -> None:
         """Подписывает картинку самого вопроса, только когда вопрос про неё (ребус, схема, портрет):
@@ -51,7 +51,7 @@ class PictureLabels:
                 and self._searches < self._settings.max_image_searches):
             return
         if url not in self._labels:
-            logging.info("🔍 В%d: ищу картинку из вопроса в Яндексе…", number)
+            SEARCH.info("🔍 В%d: ищу картинку из вопроса в Яндексе…", number)
             self._labels[url] = (await self._find(url)).text
         if self._labels[url]:
             question.picture.search_hint = self._labels[url]
@@ -68,11 +68,11 @@ class PictureLabels:
                 self._labels[url] = label.text
                 self._fails = 0 if label.text else self._fails + 1
                 if label.is_captcha:
-                    logging.info("🔍 Яндекс показал капчу — пройдите её один раз на yandex.ru/images.")
+                    SEARCH.info("🔍 Яндекс показал капчу — пройдите её один раз на yandex.ru/images.")
 
         await asyncio.gather(*(search_one(url) for url in dict.fromkeys(urls)))
         if self._fails >= _MAX_FAILS:
-            logging.info("🔍 Поиск по картинке не даёт результатов — дальше отвечаю по снимку.")
+            SEARCH.info("🔍 Поиск по картинке не даёт результатов — дальше отвечаю по снимку.")
 
     async def _find(self, url: str) -> ImageLabel:
         self._searches += 1

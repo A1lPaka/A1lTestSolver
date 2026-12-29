@@ -1,8 +1,8 @@
 """Глубокий поиск: читает сами сайты из выдачи."""
 import asyncio
-import logging
 import re
 
+from ..action_log import SEARCH
 from ..questions import SearchEvidence
 from .background_tabs import BackgroundTabs
 from .page_scripts import PAGE_TEXT_JS
@@ -27,7 +27,7 @@ class SiteReader:
         # return_exceptions: и при «Стоп» ждём, пока закроются обе вкладки
         await asyncio.gather(*(self._read_site(tabs, source, evidence) for source in chosen), return_exceptions=True)
         read = [source.site for source in chosen if source.was_read]
-        logging.info("🔍 Глубокий поиск (%s): %s", ", ".join(source.site for source in chosen),
+        SEARCH.info("🔍 Глубокий поиск (%s): %s", ", ".join(source.site for source in chosen),
                      f"абзацы по вопросу есть на {', '.join(read)}" if read else "абзацев по вопросу нет")
 
     @staticmethod

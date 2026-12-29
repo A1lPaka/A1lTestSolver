@@ -1,6 +1,5 @@
 """Страница режима ИИ в поиске Google. Google меняет её без предупреждения: всё, что зависит от её устройства,
 лежит только здесь. Проверено на настоящей странице 2026-12-26, её пример — tests/pages_google/ai_mode.html."""
-import logging
 import re
 import time
 from base64 import b64encode
@@ -9,6 +8,7 @@ from urllib.parse import quote, urlparse
 
 from playwright.async_api import Page
 
+from ..action_log import GOOGLE
 from ..text import _CAPTCHA_RE
 from .chrome import tab_id
 
@@ -115,7 +115,7 @@ class AiModePage:
         started = time.perf_counter()
         await self._page.locator(_QUESTION_BOX).last.evaluate(_PASTE_JS, b64encode(jpeg).decode())
         await self._page.locator(_SEND_BUTTON).last.wait_for(timeout=timeout * 1000)
-        logging.info("🌐 Снимок загружен за %.1f с.", time.perf_counter() - started)
+        GOOGLE.info("🌐 Снимок загружен за %.1f с.", time.perf_counter() - started)
 
     def is_in(self, page: Page) -> bool:
         """Чат всё ещё в этом окне. Окно могли закрыть, тогда откроется другое."""

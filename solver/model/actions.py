@@ -73,6 +73,7 @@ class AgentActions:
         if refusal:
             self._session.book.last_action_failed = False
             return ActionResult(error=refusal)
+        logging.info("🖱️ Клик по просьбе модели: [%s] «%s»", params.index, params.text)
         result = await self._click_by_index(params, browser_session)
         self._session.book.last_action_failed = bool(result.error)
         if not result.error and not _is_nav_text(params.text):
@@ -131,6 +132,7 @@ class AgentActions:
             return ActionResult(error=f"Не перетаскиваю: [{params.from_index}] — это не «{params.from_text}».")
         if params.to_text.strip() and not is_same_element(params.to_text, target):
             return ActionResult(error=f"Не перетаскиваю: [{params.to_index}] — это не «{params.to_text}».")
+        logging.info("🤏 Тащу по просьбе модели: «%s» → [%s] «%s»", params.from_text, params.to_index, params.to_text)
         if not await ElementDragger(browser_session).drag(source, target):
             return ActionResult(error="Не удалось определить положение элементов на экране.")
         return ActionResult(extracted_content=f"Перетащил «{params.from_text}» на [{params.to_index}]. Проверь результат.")
