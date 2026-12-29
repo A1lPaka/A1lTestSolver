@@ -36,7 +36,8 @@ def test_every_picture_is_used() -> None:
 
 
 def test_lists_have_only_real_pages() -> None:
-    manual = (PAGES.parent / "MANUAL_CHECK.md").read_text(encoding="utf-8")
+    memo = PAGES.parent / "MANUAL_CHECK.md"    # личная памятка, в git её нет: у других этого файла не будет
+    manual = memo.read_text(encoding="utf-8") if memo.is_file() else ""
     named = {*QUICK, *QUICK_SKIP, *PAUSES, *DONE_PAGES, *FILLED_CARDS_PAGES, *NO_ANSWERS, *NOT_TESTS, *WHOLE,
              *re.findall(r"`(\d\d[a-z]_\w+?)(?:\.html)?`", manual)}
     assert named <= {*NAMES}, "в списках есть страницы, которых уже нет"

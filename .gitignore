@@ -12,6 +12,7 @@ logs/
 report.txt
 tests_history.csv
 window_settings.json
+tests/MANUAL_CHECK.md
 avatars/chosen.txt
 _result/
 
