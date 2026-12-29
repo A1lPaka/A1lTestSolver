@@ -14,8 +14,10 @@ _PAGE_JS = """() => {
   return {text: document.body ? document.body.innerText : '', hasFields: seen(FIELD).length > 0,
     cards: seen('[draggable=true]').map(e => e.innerText || '')};
 }"""
-_NUMBERED_LINE_RE = re.compile(r"^\s*(\d{1,3})[.)]\s+(\S.{8,})$", re.M)
-_NUMBER_RE = re.compile(r"^\W*(\d{1,3})[.)]\s")
+# «11. …», «Задание 11. …», «Вопрос №11: …». Слово перед номером важно: «Задание 2» бывает разделом с вопросами «1.», «2.»
+_NUMBER = r"(?:(вопрос|задание|задача)\s*№?\s*(?=\d{1,3}[.):])|(?=\d{1,3}[.)]))(\d{1,3})[.):]\s"
+_NUMBERED_LINE_RE = re.compile(rf"^\s*{_NUMBER}+(\S.{{8,}})$", re.M | re.I)
+_NUMBER_RE = re.compile(rf"^\W*{_NUMBER}", re.I)
 _TAIL = 25   # знаков: по концу строки узнаём вопрос, даже если его начало обрезано
 UNKNOWN = "без номера"
 
@@ -45,16 +47,20 @@ class MissedQuestion:
     @classmethod
     def _next_number(cls, page_text: str, questions: list[Question], answered: list[str]) -> str:
         """На странице есть «3. …», а программа знает только первый и второй."""
-        known = {int(found[1]) for text in [*answered, *(q.text for q in questions)] if (found := _NUMBER_RE.match(text))}
+        known: dict[str, set[int]] = {}   # слово перед номером («», «задание») → номера
+        for text in [*answered, *(question.text for question in questions)]:
+            if found := _NUMBER_RE.match(text):
+                known.setdefault((found[1] or "").lower(), set()).add(int(found[2]))
         if not known:
             return ""   # сайт вопросы не нумерует, и строка с номером может быть чем угодно
         texts = _norm(" ".join(part for question in questions for part in cls._own_texts(question)))
-        for number, line in sorted((int(number), line) for number, line in _NUMBERED_LINE_RE.findall(page_text)):
-            if number in known or number > max(known) + 1:
+        for number, word, line in sorted((int(number), word.lower(), line) for word, number, line in _NUMBERED_LINE_RE.findall(page_text)):
+            numbers = known.get(word, set())
+            if not numbers or number in numbers or number > max(numbers) + 1:
                 continue
             if _norm(line)[-_TAIL:] not in texts:
                 return str(number)
-            known.add(number)
+            numbers.add(number)
         return ""
 
     @staticmethod
