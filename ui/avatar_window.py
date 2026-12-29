@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
 from ui.area import Area
-from ui.avatar import Avatar, AvatarView
+from ui.avatar import Avatar, AvatarView, WorkRhythm
 from ui.pictures import BUBBLE_TAIL, picture_from_rows
 from ui.pixel_widget import PixelWidget
 from ui.run_window import RunWindow
@@ -62,6 +62,7 @@ class AvatarWindow(RunWindow):
         self._stage.hide()
         self._question.hide()
         self._avatar = AvatarView(self, None)
+        self._rhythm = WorkRhythm(self, self._avatar.show_action)
         self._tail = BubbleTail(self)
 
     def show_avatar(self, avatar: Avatar | None) -> None:
@@ -69,13 +70,14 @@ class AvatarWindow(RunWindow):
 
     def show_start(self) -> None:
         super().show_start()
+        self._rhythm.stop()
         self._avatar.wake_up()
 
-    def show_search(self, is_on: bool) -> None:
-        self._avatar.show_action("search", is_on)
-
-    def show_thinking(self, is_on: bool) -> None:
-        self._avatar.show_action("think", is_on)
+    def show_work(self, is_on: bool) -> None:
+        if is_on:
+            self._rhythm.hear_news()
+        else:
+            self._rhythm.stop()
 
     def show_call(self, is_on: bool) -> None:
         self._avatar.show_action("call", is_on)

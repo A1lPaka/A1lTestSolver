@@ -360,14 +360,18 @@ def test_avatar_replaces_answers(program):
     assert not avatar.isVisible() and not avatar._timer.isActive()
 
 
-def test_avatar_shows_search(running, monkeypatch):
-    """Лупа, пока ищет. Ждём человека — убирает, помог — достаёт снова."""
+def test_avatar_hears_news(running, monkeypatch):
+    """Каждое событие решения — новость для аватара. Ждём человека — работа стоит, помог — идёт дальше."""
     seen = []
-    monkeypatch.setattr(running._screens.progress, "show_search", seen.append)
-    for event in (SearchStarted(), HumanNeeded("Проверка", HumanPlace.GOOGLE, "g"), HumanDone(), SearchDone(),
-                  HumanNeeded("Ответьте", HumanPlace.TEST, "t"), HumanDone()):
+    monkeypatch.setattr(running._screens.progress, "show_work", seen.append)
+    for event, expected in (
+            (StageStarted(Stage.CONNECTING), [False]), (SearchStarted(), []), (StageStarted(Stage.SOLVING), [True]),
+            (QuestionShown("1", "Столица?"), [True]), (ThinkingStarted(), [True]), (ThinkingDone(), [True]),
+            (HumanNeeded("Проверка", HumanPlace.GOOGLE, "g"), [False]), (SearchDone(), []), (HumanDone(), [True]),
+            (AnswerGiven("Столица?", ["Рим"]), [True]), (Finished(Outcome.DONE, "1. Рим"), [False])):
+        seen.clear()
         FakeRun.last.happened.emit(event)
-    assert seen == [True, False, True, False, False, False]
+        assert seen == expected, event
 
 
 def test_avatar_calls_human(running, monkeypatch):
@@ -375,14 +379,6 @@ def test_avatar_calls_human(running, monkeypatch):
     seen = []
     monkeypatch.setattr(running._screens.progress, "show_call", seen.append)
     for event in (HelpNeeded("Проверьте"), HumanNeeded("Проверка", HumanPlace.GOOGLE, "g"), HumanDone()):
-        FakeRun.last.happened.emit(event)
-    assert seen == [True, False]
-
-
-def test_avatar_shows_thinking(running, monkeypatch):
-    seen = []
-    monkeypatch.setattr(running._screens.progress, "show_thinking", seen.append)
-    for event in (SearchStarted(), ThinkingStarted(), ThinkingDone(), SearchDone()):
         FakeRun.last.happened.emit(event)
     assert seen == [True, False]
 

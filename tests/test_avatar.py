@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit
 from app.background import Background
 from avatar_editor.editor_window import EditorWindow
 from qt_wait import wait_for
-from ui.avatar import AvatarFolder, AvatarSettings, Step
+from ui.avatar import AvatarFolder, AvatarSettings, Step, WorkRhythm
 from ui.avatar.avatar_files import AVATARS_DIR
 from ui.avatar.avatar_view import READY_LIMIT
 from ui.avatar.dots import with_dots
@@ -623,3 +623,27 @@ def test_warns_before_losing_changes(editor):
     assert editor.isVisible()
     click(editor._close)
     assert not editor.isVisible()
+
+
+def test_thinks_only_when_quiet(application):
+    """Лупа, пока что-то происходит. Две секунды тишины — раздумье, и длится оно не меньше положенного."""
+    seen = []
+    rhythm = WorkRhythm(application, lambda action, is_on: seen.append((action, is_on)))
+    rhythm.hear_news()
+    rhythm.hear_news()
+    assert seen == [("search", True)] and rhythm._quiet.isActive()
+    rhythm._quiet.timeout.emit()
+    rhythm.hear_news()    # ответ пришёл сразу: руку не дёргает, додумывает
+    assert seen[1:] == [("think", True)] and rhythm._min_think.isActive()
+    rhythm._min_think.stop()
+    rhythm._min_think.timeout.emit()
+    assert seen[2:] == [("think", False)] and rhythm._quiet.isActive()
+    rhythm._quiet.timeout.emit()
+    rhythm._min_think.stop()
+    rhythm._min_think.timeout.emit()    # новостей нет — думает дальше
+    assert seen[3:] == [("think", True)]
+    rhythm.hear_news()
+    assert seen[4:] == [("think", False)]
+    rhythm.stop()
+    rhythm.stop()
+    assert seen[5:] == [("search", False)] and not rhythm._quiet.isActive()

@@ -3,7 +3,7 @@ from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
     AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, SearchDone,
-    SearchStarted, StageStarted, ThinkingDone, ThinkingStarted,
+    SearchStarted, Stage, StageStarted, ThinkingDone, ThinkingStarted,
 )
 from ui.avatar import Avatar
 from ui.avatar_window import AvatarWindow
@@ -57,24 +57,24 @@ class RunScreens(QObject):
             case StageStarted(stage):
                 self._stage = stage.value
                 self.progress.show_stage(self._stage)
+                self._set_working(stage is Stage.SOLVING)
             case QuestionShown(number, text):
                 self._numbers[text] = number
                 self.progress.show_question(number)
+                self._tell_news()
             case AnswerGiven(question, values):
                 self._answer = self._numbers.get(question, ""), "\n".join(values)
                 self.progress.show_answer(*self._answer)
-            case SearchStarted() | SearchDone():
-                self._is_searching = isinstance(event, SearchStarted)
-                self.progress.show_search(self._is_searching)
-            case ThinkingStarted() | ThinkingDone():
-                self.progress.show_thinking(isinstance(event, ThinkingStarted))
+                self._tell_news()
+            case SearchStarted() | SearchDone() | ThinkingStarted() | ThinkingDone():
+                self._tell_news()
             case HumanNeeded(text):
                 self.progress.show_request(text)
-                self.progress.show_search(False)    # пока ждём человека, поиск стоит
+                self._set_working(False)    # пока ждём человека, работа стоит
                 self.progress.show_call(True)
             case HumanDone():
                 self.progress.show_call(False)
-                self.progress.show_search(self._is_searching)
+                self._set_working(True)
                 self.progress.show_stage(self._stage)
                 self.progress.show_answer(*self._answer)
             case HelpNeeded(text):
@@ -82,13 +82,23 @@ class RunScreens(QObject):
             case ErrorHappened(text):
                 self._errors.append(text)
             case Finished():
+                self._set_working(False)
                 self._show_report(event)
+
+    def _set_working(self, is_on: bool) -> None:
+        self._is_working = is_on
+        self.progress.show_work(is_on)
+
+    def _tell_news(self) -> None:
+        """Что-то произошло. Аватар по этому видит, что работа движется, а долгая тишина для него — раздумье."""
+        if self._is_working:
+            self.progress.show_work(True)
 
     def _forget(self) -> None:
         """Новый тест: от прошлого ничего не остаётся."""
         self._numbers: dict[str, str] = {}    # номер вопроса по его тексту: в событии с ответом номера нет
         self._stage = ""
-        self._is_searching = False
+        self._is_working = False
         self._answer = "", ""               # номер вопроса и последний ответ: вернуть их после просьбы о помощи
         self._warnings: list[str] = []
         self._errors: list[str] = []

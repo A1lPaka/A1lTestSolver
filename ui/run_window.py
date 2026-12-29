@@ -60,11 +60,8 @@ class RunWindow(Win98Window):
         self._answer_label.set_text("Нужна ваша помощь")
         self._answer.set_text(text)
 
-    def show_search(self, is_on: bool) -> None:
-        """Идёт ли поиск в интернете. В обычном окне этого не видно, показывает аватар."""
-
-    def show_thinking(self, is_on: bool) -> None:
-        """Думает ли ИИ над ответом. Тоже видно только по аватару."""
+    def show_work(self, is_on: bool) -> None:
+        """Решает ли агент тест. True приходит каждый раз, когда что-то произошло. Видно это только по аватару."""
 
     def show_call(self, is_on: bool) -> None:
         """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
