@@ -99,6 +99,7 @@ class RunScreens(QObject):
             self.progress.show_broken()
         elif event.outcome is Outcome.DONE:
             self._show_end("Готово", "Тест завершён", [*self._warnings, f"{REMINDER}."])
+            self.progress.show_done()
         elif event.summary:
             self.answers.show_text("\n\n".join(self._answer_parts(event)))
             self._current = self.answers

@@ -80,6 +80,9 @@ class AvatarWindow(RunWindow):
     def show_call(self, is_on: bool) -> None:
         self._avatar.show_action("call", is_on)
 
+    def show_done(self) -> None:
+        self._avatar.show_action("done", True)
+
     def show_broken(self) -> None:
         self._avatar.show_action("error", True)
 

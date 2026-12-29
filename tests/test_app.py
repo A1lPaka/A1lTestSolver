@@ -387,13 +387,14 @@ def test_avatar_shows_thinking(running, monkeypatch):
     assert seen == [True, False]
 
 
-def test_avatar_breaks_only_on_error(running, monkeypatch):
+def test_avatar_shows_how_it_ended(running, monkeypatch):
     seen = []
+    monkeypatch.setattr(running._screens.progress, "show_done", lambda: seen.append("готово"))
     monkeypatch.setattr(running._screens.progress, "show_broken", lambda: seen.append("ошибка"))
     FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
-    assert not seen
+    assert seen == ["готово"]
     FakeRun.last.happened.emit(Finished(Outcome.FAILED))
-    assert seen == ["ошибка"]
+    assert seen == ["готово", "ошибка"]
 
 
 @pytest.mark.parametrize("has_avatar", [False, True])

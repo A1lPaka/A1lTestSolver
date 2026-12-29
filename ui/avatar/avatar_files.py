@@ -18,10 +18,10 @@ USUAL_MS = 83                 # 12 кадров в секунду, как в Pix
 LIMITS = {"size": (0.25, 6.0), "shift_x": (-200, 200), "shift_y": (-200, 200), "repeats_from": (0, 6), "repeats_to": (0, 6)}
 MS_LIMITS = (10, 60_000)
 
-ACTIONS = ("error", "call", "think", "search")    # чем аватар бывает занят: если сразу несколькими делами, показывается первое
+ACTIONS = ("error", "done", "call", "think", "search")    # чем аватар бывает занят: если сразу несколькими делами, показывается первое
 # ленты кадров в настройках
 ANIMATIONS = ("wake", "idle", "search_start", "search", "think_start", "think", "call_start", "call",
-              "error")
+              "error", "done_start")
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class AvatarSettings:
     call_start: Steps = ()              # поднимает руку, чтобы позвать человека; в конце задом наперёд
     call: Steps = ()                    # ждёт с поднятой рукой и иногда машет: по кругу
     error: Steps = ()                   # тест прервался ошибкой: по кругу, пока окно не закроют
+    done_start: Steps = ()              # тест завершён: один раз, и остаётся на последнем кадре
     repeats_from: int = 3                # сколько повторов сыграть за круг: каждый раз случайно, от и до
     repeats_to: int = 6
     # Кадр, который может повторяться, например моргание, и чем его заменить. Лишний повтор показывается заменой,
@@ -71,7 +72,7 @@ class AvatarSettings:
 
     def loop_of(self, action: str) -> Steps:
         """По кругу нечего — стоит на последнем кадре начала. Пусто — этого действия у аватара нет."""
-        return getattr(self, action) or self.start_of(action)[-1:]
+        return getattr(self, action, ()) or self.start_of(action)[-1:]
 
     def skipped_repeats(self, steps: Steps) -> dict[int, int]:
         """Решает, сколько повторов будет на этом круге. Лишние: место на ленте — кадр, который показать вместо."""

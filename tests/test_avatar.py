@@ -275,6 +275,17 @@ def test_mine_breaks(folder):
     assert {sum(frame in closed for frame in one) for one in rounds} == {3, 4, 5, 6}
 
 
+def test_mine_freezes_when_done(folder):
+    """Тест завершён: поднимает палец, подмигивает один раз и больше не двигается."""
+    _, view = view_of(folder.load(MINE))
+    view.play_action("think")
+    life(view, 7)
+    view.show_action("done", True)
+    seen = [frame for frame, _ in life(view, 40)]
+    start = seen.index(296)
+    assert start <= 7 and seen[start:start + 3] == [296, 297, 298] and set(seen[start + 3:]) == {299}
+
+
 def test_undrawn_thinking_stays_search(folder):
     """Раздумья ещё не нарисованы: остаётся лупа, как раньше."""
     folder.save("Кот", AvatarSettings(idle=(Step(1),), search=(Step(3),)))

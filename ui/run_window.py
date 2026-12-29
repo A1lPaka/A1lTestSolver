@@ -69,6 +69,9 @@ class RunWindow(Win98Window):
     def show_call(self, is_on: bool) -> None:
         """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
 
+    def show_done(self) -> None:
+        """Тест завершён. Это тоже видно только по аватару."""
+
     def show_broken(self) -> None:
         """Тест прервался ошибкой. Аватар показывает это сам, а что случилось, написано в окне: см. show_finished."""
 
