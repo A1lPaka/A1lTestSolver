@@ -326,6 +326,7 @@ def test_long_strip_is_one_line(editor):
     editor._names.select(0)
     editor._animations.select(0)
     strip, zoom = editor._strip, editor.theme.zoom
+    wake = frames_of(editor.avatar.settings.wake)
     assert len({strip._cell(index).y for index in range(22)}) == 1 and list(strip._shown())[0] == 0
     strip.select(21)
     assert strip._shown()[-1] == 21
@@ -338,7 +339,7 @@ def test_long_strip_is_one_line(editor):
     QTest.mouseMove(strip, QPoint(4 * zoom, 20 * zoom))
     assert wait_for(lambda: strip._scroll.position == 0, seconds=5)
     QTest.mouseRelease(strip, LEFT, pos=QPoint(4 * zoom, 20 * zoom))
-    assert frames_of(editor.avatar.settings.wake)[:3] == [21, 1, 2] and strip.current == 0
+    assert frames_of(editor.avatar.settings.wake)[:3] == [wake[20], *wake[:2]] and strip.current == 0
     assert not strip._edge_scroll.isActive()
 
 
