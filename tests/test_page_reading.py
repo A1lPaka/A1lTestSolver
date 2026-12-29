@@ -8,7 +8,9 @@ from solver.page import (
     PageButton, PageDescriber, PageSnapshot, PageView, PassagePicker, ProgressCounter, QuestionDescriber, QuestionReader,
     QuestionWaiter,
 )
+from solver.page.question_lines import QuestionLines
 from solver.page.result import ScoreText
+from solver.page_phrases import RESULT_PAGE_RE
 from solver.questions import Question, QuestionRules
 from solver.run.settings import Settings
 
@@ -177,3 +179,19 @@ class TestPassages:
 ])
 def test_score_text(text: str, score: str) -> None:
     assert ScoreText(text).find() == score
+
+
+@pytest.mark.parametrize("line, is_result", [
+    ("8. Как верно сравнить дроби 5/6 и 4/5?*", False),
+    ("набрано 40 тонн", False),
+    ("Верно: 5/6", True),
+    ("Верно 5 из 6", True),
+    ("Ваш балл: 8 баллов из 10", True),
+    ("Правильных ответов: 7 из 10", True),   # экран результата тоже может прочитаться как вопрос
+])
+def test_question_is_not_result(line: str, is_result: bool) -> None:
+    """Слова о результате внутри самого вопроса — не результат, а рядом с ним — результат."""
+    lines = QuestionLines()
+    lines.remember(question(text="Как верно сравнить дроби 5/6 и 4/5? *", options=options("5/6 больше 4/5", "набрано 40 тонн")))
+    lines.remember(question(text="Правильных ответов: 7 из 10. Оцените тест", options=options("1", "2")))
+    assert bool(RESULT_PAGE_RE.search(lines.drop_from(f"Далее\n{line}\n35 %"))) is is_result

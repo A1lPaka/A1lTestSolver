@@ -6,6 +6,7 @@ import time
 
 from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
 from ..page_phrases import RESULT_PAGE_RE, SCORE_RE
+from .question_lines import QuestionLines
 from .test_page import TestPage
 
 _COUNTING_RE = re.compile(r"(?:ид[её]т|выполняется)\s+(?:подсч[её]т|обработк|проверк)\w*\s+(?:результат|ответ)", re.I)
@@ -113,8 +114,9 @@ class ScoreText:
 class ResultReader:
     """Узнаёт страницу результата и читает с неё балл. Помнит балл, замеченный раньше: страница может перезагрузиться."""
 
-    def __init__(self, tab: TestPage) -> None:
+    def __init__(self, tab: TestPage, question_lines: QuestionLines) -> None:
         self._tab = tab
+        self._question_lines = question_lines
         self._noticed = ""
 
     async def is_result_page(self) -> bool:
@@ -124,7 +126,7 @@ class ResultReader:
                 text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 6000), 3)
             except Exception:
                 continue
-            if RESULT_PAGE_RE.search(text):
+            if RESULT_PAGE_RE.search(self._question_lines.drop_from(text)):
                 return True
         return False
 
@@ -165,7 +167,7 @@ class ResultReader:
                     text += "\n" + await asyncio.wait_for(frame.evaluate(_DEEP_ALLTEXT_JS, 40000), 3)
             except Exception:
                 continue
-            score = ScoreText(text).find()
+            score = ScoreText(self._question_lines.drop_from(text)).find()
             if score:
                 return score
         return ""

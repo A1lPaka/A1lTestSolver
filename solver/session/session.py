@@ -50,8 +50,8 @@ class TestSession:
         self.planner = SearchPlanner(self.subject, self.rules, self.library, settings)
         self._researcher = Researcher(self.search, AiAdviser(self.planner, AiMode(settings), settings), self.hints,
                                       SearchReport(settings.search_result_chars))
-        self.result = ResultReader(self.tab)
         self._reader = QuestionReader(self.tab)
+        self.result = ResultReader(self.tab, self._reader.question_lines)
         self._waiter = QuestionWaiter(self.tab, self._reader, self.book.is_answered, settings)
         self._pictures = PictureReader(PictureLabels(self.tab, self.rules, ImageSearch(settings), settings), settings)
         self._passages = PassagePicker(self.library, self.rules)

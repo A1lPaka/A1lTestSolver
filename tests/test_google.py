@@ -598,6 +598,18 @@ def test_result_page_is_not_touched(tmp_path: Path) -> None:
     assert done.error is None and done.answers == [["Две"], ["Четыре"]] and len(done.prompts) == 2
 
 
+FRACTIONS = RESULT.replace("'Сколько ног у зверя номер ' + (n + 1) + '?'", "TEXTS[n]").replace("n < 2", "n < 4").replace(
+    "let n = 0;", "let n = 0; const TEXTS = ['Сколько ног у зверя?', 'Сколько ног у птицы?', 'Как верно сравнить дроби 5/6 и 4/5?', 'Сколько ног у рыбы?'];")
+
+
+def test_question_like_result_is_answered(tmp_path: Path) -> None:
+    """«Как верно сравнить дроби 5/6 и 4/5?» похоже на «верно 5/6», но это вопрос: тест идёт дальше до настоящего результата."""
+    page = tmp_path / "fractions.html"
+    page.write_text(FRACTIONS, encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 1", "ОТВЕТ: 2", "ОТВЕТ: 1", "ОТВЕТ: 2")))
+    assert done.error is None and done.answers == [["Две"], ["Четыре"], ["Две"], ["Четыре"]] and len(done.prompts) == 4
+
+
 LATE_SITE = """<!DOCTYPE html><meta charset="utf-8"><main><button onclick="this.remove(); draw()">Начать</button><p id="head"></p><p id="old"></p><div id="quiz"></div></main><script>
 let n = 0, left = [];
 const old = text => { document.getElementById('old').innerText = text; };
