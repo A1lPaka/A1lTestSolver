@@ -35,12 +35,11 @@ class ImageSearch:
 
     async def find(self, browser: Browser, image_url: str) -> ImageLabel:
         tabs = await BackgroundTabs.create(browser)
-        tab_id = await tabs.open(self._settings.image_search_url.format(url=quote(image_url, safe="")))
         try:
-            page = await tabs.page(tab_id)
-            return ImageLabel() if page is None else await self._read(page)
+            async with tabs.opened(self._settings.image_search_url.format(url=quote(image_url, safe=""))) as tab_id:
+                page = await tabs.page(tab_id)
+                return ImageLabel() if page is None else await self._read(page)
         finally:
-            await tabs.close(tab_id)
             await tabs.disconnect()
 
     async def _read(self, page: Page) -> ImageLabel:

@@ -159,8 +159,7 @@ class BookFinder:
 
     async def _run(self, url: str, js: str, argument: Any = None, wait_for: str | None = None, limit: float = 10) -> Any:
         """Открывает страницу в фоновой вкладке, выполняет js и закрывает вкладку."""
-        tab_id = await self._tabs.open(url)
-        try:
+        async with self._tabs.opened(url) as tab_id:
             page = await self._tabs.page(tab_id, 12)
             if page is None:
                 return None
@@ -170,8 +169,6 @@ class BookFinder:
                 await self._wait_for(page, wait_for)
             self._addresses[url] = page.url
             return await asyncio.wait_for(page.evaluate(js, argument), limit)
-        finally:
-            await self._tabs.close(tab_id)
 
     @staticmethod
     async def _wait_for(page: Any, selector: str) -> None:

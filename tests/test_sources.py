@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from fake_chrome import FakeChrome, FakePage, install
+from fake_chrome import FakeChrome, FakePage, FakeSession, install
 from solver.run.event_printer import EventPrinter
 from solver.run.settings import Settings
 from solver.page import PassagePicker
@@ -181,6 +181,32 @@ class TestImageSearch:
     def test_captcha(self) -> None:
         label, _ = self.find("Подтвердите, что вы не робот")
         assert label.is_captcha and not label.text
+
+
+@pytest.mark.parametrize("search", ["книга", "картинка"])
+def test_stop_while_tab_is_opening_leaves_nothing(monkeypatch: pytest.MonkeyPatch, search: str) -> None:
+    """«Стоп», когда вкладка в Chrome уже есть, а её id программа ещё не знает."""
+    real_sleep, send = asyncio.sleep, FakeSession.send
+    chrome = install(monkeypatch, FakeChrome())
+
+    async def slow_send(self: FakeSession, command: str, params: dict | None = None) -> dict:
+        answer = await send(self, command, params)
+        if command == "Target.createTarget":
+            await real_sleep(0.1)
+        return answer
+
+    async def run() -> None:
+        find = (BookFinder("ws://chrome", TestBookFinder.WORK, Settings(), lambda event: None).find() if search == "книга"
+                else ImageSearch(Settings()).find(chrome, "https://site.test/1.png"))
+        work = asyncio.create_task(find)
+        while not chrome.pages:
+            await real_sleep(0.01)
+        work.cancel()
+        await asyncio.wait({work})
+        assert work.cancelled() and not chrome.pages
+
+    monkeypatch.setattr(FakeSession, "send", slow_send)
+    asyncio.run(run())
 
 
 class TestBookFinder:
