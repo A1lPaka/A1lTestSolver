@@ -32,6 +32,35 @@ ARROW_UP: Rows = (
 )
 
 ARROW_DOWN: Rows = tuple(reversed(ARROW_UP))
+ARROW_LEFT: Rows = tuple("".join(column) for column in zip(*ARROW_UP))    # та же стрелка, положенная набок
+ARROW_RIGHT: Rows = tuple(row[::-1] for row in ARROW_LEFT)
+
+DOT: Rows = (
+    ".##.",
+    "####",
+    "####",
+    ".##.",
+)
+
+# Хвостик облачка, как в комиксах: первые две строки лежат на рамке поля с текстом.
+# Контур двойной, как рамки: «#» — наружная линия, «+» — внутренняя, «w» — белое внутри.
+BUBBLE_TAIL: Rows = (
+    "wwwwwwwwwwww..",
+    "+wwwwwwwwwww+.",
+    "#+wwwwwwwwww+#",
+    ".#+wwwwwwwww+#",
+    "..#+wwwwwwww+#",
+    "...#+wwwwwww+#",
+    "....#+wwwwww+#",
+    ".....#+wwwww+#",
+    "......#+wwww+#",
+    ".......#+www+#",
+    "........#+ww+#",
+    ".........#+w+#",
+    "..........#++#",
+    "...........#+#",
+    "............##",
+)
 
 # Заглушка: настоящую иконку браузера нарисует A1lPaka.
 BROWSER_STUB: Rows = (

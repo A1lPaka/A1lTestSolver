@@ -63,10 +63,11 @@ class QuizModel(ChatOllama):
         if block:
             messages = [*messages, self._message(block)]
         self._set_thinking(messages)
-        try:
-            reply = await super().ainvoke(messages, output_format, **kwargs)
-        except Exception as error:
-            reply = await self._try_again(error, messages, block, output_format, **kwargs)
+        with self._session.thinking():
+            try:
+                reply = await super().ainvoke(messages, output_format, **kwargs)
+            except Exception as error:
+                reply = await self._try_again(error, messages, block, output_format, **kwargs)
         reply.completion = self._fixer.fix(reply.completion, output_format)
         return reply
 

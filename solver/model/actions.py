@@ -147,7 +147,8 @@ class AgentActions:
             return ActionResult(error="Пустой запрос: напиши суть вопроса и варианты.")
         session.search.count(query)
         try:
-            found = await session.research(browser_session.cdp_url, query)
+            with session.searching():
+                found = await session.research(browser_session.cdp_url, query)
         except Exception as error:
             return ActionResult(error=f"Поиск не удался ({error}). Отвечай сам.")
         if not found:

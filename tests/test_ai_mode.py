@@ -8,6 +8,9 @@ import pytest
 from browser_use.llm.messages import UserMessage
 from playwright.async_api import async_playwright
 
+from solver.events import SearchDone, SearchStarted
+from solver.model import AgentActions
+from solver.model.action_params import WebSearchAction
 from solver.model.thinking import ThinkingPolicy
 from solver.page import QuestionDescriber
 from solver.questions import Question, QuestionRules
@@ -191,3 +194,20 @@ def test_ai_is_not_asked_before_search() -> None:
     thinking = ThinkingPolicy(Settings(), session).decide([UserMessage(content="шаг")])
     assert not thinking.mode and "сначала поиск" in thinking.reason
     assert session.planner.required_query(question) and "ИИ" not in QuestionDescriber(QuestionRules()).describe(1, question, False, False)
+
+
+@pytest.mark.parametrize("trouble", [None, RuntimeError("Chrome закрыт")], ids=["нашёл", "поиск сломался"])
+def test_search_is_reported(trouble: Exception | None) -> None:
+    """Окно узнаёт, когда модель ищет. Сломался поиск — конец всё равно придёт, иначе аватар искал бы вечно."""
+    events: list[Any] = []
+    session = TestSession(Settings(), TestSubject(), ReferenceLibrary(Settings()), events.append)
+
+    async def research(ws_url: str, query: str) -> str:
+        events.append("запрос")
+        if trouble:
+            raise trouble
+        return "Результаты поиска"
+
+    session.research = research
+    asyncio.run(AgentActions(Settings(), session).web_search(WebSearchAction(query="чей храм"), SimpleNamespace(cdp_url="")))
+    assert events == [SearchStarted(), "запрос", SearchDone()]

@@ -14,7 +14,9 @@ from playwright.async_api import Page, async_playwright
 
 from drag_page import KEY, LEFT, RIGHT, drag_page
 from page_player import PagePlayer
-from solver.events import AnswerGiven, Event, HelpNeeded, HumanDone, HumanNeeded, HumanPlace
+from solver.events import (
+    AnswerGiven, Event, HelpNeeded, HumanDone, HumanNeeded, HumanPlace, ThinkingDone, ThinkingStarted,
+)
 from solver.google import GoogleSolver
 from solver.google.exact_answer import ExactAnswer
 from solver.google.forms_list import form_for
@@ -439,6 +441,21 @@ def chat_with(page: FakeChatPage, monkeypatch: pytest.MonkeyPatch) -> tuple[Goog
     return solver._chat, events
 
 
+def test_thinking_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Окно узнаёт, когда Google думает. Страница сломалась — конец всё равно придёт, иначе аватар думал бы вечно."""
+    page = FakeChatPage()
+    chat, events = chat_with(page, monkeypatch)
+    asyncio.run(ask_all(chat, "первый"))
+    assert events == [ThinkingStarted(), ThinkingDone()] * 3   # привет, конспект, вопрос
+
+    async def broken() -> AiPageState:
+        raise RuntimeError("вкладку закрыли")
+    page.state = broken
+    events.clear()
+    assert asyncio.run(chat.ask(None, "второй")).trouble
+    assert events and events[-1] == ThinkingDone() and events.count(ThinkingStarted()) == events.count(ThinkingDone())
+
+
 async def ask_all(chat: GoogleChat, *prompts: str) -> list[AiPageState]:
     return [await chat.ask(None, prompt) for prompt in prompts]
 
@@ -485,6 +502,7 @@ def test_captcha_waits_for_human(monkeypatch: pytest.MonkeyPatch) -> None:
     chat, events = chat_with(page, monkeypatch)
     state, = asyncio.run(ask_all(chat, "вопрос"))
     assert state.answer == "ОТВЕТ: 2" and page.chats == 2   # после капчи чат начат заново, вместе с конспектом
+    events = [event for event in events if not isinstance(event, ThinkingStarted | ThinkingDone)]
     assert [type(event) for event in events] == [HumanNeeded, HumanDone] and events[0].place is HumanPlace.GOOGLE
     assert events[0].tab_id == "вкладка Google"   # её откроет щелчок по уведомлению
 

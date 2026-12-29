@@ -1,10 +1,11 @@
 """Прохождение теста: кто и в каком порядке работает."""
 import logging
+from contextlib import AbstractContextManager
 
 from browser_use import ActionResult
 
 from ..answers import WRITER_CLASSES, DropdownWriter, Mouse
-from ..events import HelpNeeded, Listener, QuestionShown
+from ..events import HelpNeeded, Listener, QuestionShown, searching, thinking
 from ..page import (
     PageDescriber, PageSnapshot, PageView, PassagePicker, PictureLabels, PictureReader, QuestionDescriber, QuestionReader,
     QuestionWaiter, ResultReader, TestPage,
@@ -69,6 +70,14 @@ class TestSession:
     @property
     def ready(self) -> bool:
         return self.tab.is_ready
+
+    def searching(self) -> AbstractContextManager[None]:
+        """Сообщает, что модель ищет в интернете: with session.searching()."""
+        return searching(self._tell)
+
+    def thinking(self) -> AbstractContextManager[None]:
+        """Сообщает, что модель думает над ответом: with session.thinking()."""
+        return thinking(self._tell)
 
     # --- вопросы на экране ---
     def question(self, number: int) -> Question | None:

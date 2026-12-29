@@ -2,8 +2,11 @@
 from PySide6.QtCore import QObject, Signal
 
 from solver.events import (
-    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, StageStarted,
+    AnswerGiven, ErrorHappened, Event, Finished, HelpNeeded, HumanDone, HumanNeeded, Outcome, QuestionShown, SearchDone,
+    SearchStarted, StageStarted, ThinkingDone, ThinkingStarted,
 )
+from ui.avatar import Avatar
+from ui.avatar_window import AvatarWindow
 from ui.report_window import ReportWindow
 from ui.run_window import RunWindow
 from ui.theme import Win98Theme
@@ -15,12 +18,17 @@ UNKNOWN_ERROR = "Неизвестная ошибка, подробности в 
 
 class RunScreens(QObject):
     """Переводит события агента в то, что видит человек, и решает, какое из этих окон сейчас нужно."""
+    stop_clicked = Signal()
     left = Signal()    # итог посмотрели, можно вернуться к настройкам
 
     def __init__(self, theme: Win98Theme) -> None:
         super().__init__()
-        self.progress = RunWindow(theme)
-        self.progress.back_clicked.connect(self.left)
+        self._plain = RunWindow(theme)
+        self._with_avatar = AvatarWindow(theme)
+        for window in (self._plain, self._with_avatar):
+            window.stop_clicked.connect(self.stop_clicked)
+            window.back_clicked.connect(self.left)
+        self.progress: RunWindow = self._plain    # какое из двух показываем, решает галочка «Аватар»
         self.answers = ReportWindow(theme, REMINDER)
         self.answers.back_clicked.connect(self.left)
         self.notice = "", ""    # чем кончился тест: заголовок и текст, одинаковые в окне и в уведомлении Windows
@@ -32,8 +40,12 @@ class RunScreens(QObject):
         """Окно, которое сейчас нужно. None — теста нет, и показывать здесь нечего."""
         return self._current
 
-    def begin(self) -> None:
+    def begin(self, avatar: Avatar | None) -> None:
+        """None — без аватара, обычное окно хода."""
         self._forget()
+        self.progress = self._with_avatar if avatar else self._plain
+        if avatar:
+            self._with_avatar.show_avatar(avatar)
         self.progress.show_start()
         self._current = self.progress
 
@@ -51,9 +63,18 @@ class RunScreens(QObject):
             case AnswerGiven(question, values):
                 self._answer = self._numbers.get(question, ""), "\n".join(values)
                 self.progress.show_answer(*self._answer)
+            case SearchStarted() | SearchDone():
+                self._is_searching = isinstance(event, SearchStarted)
+                self.progress.show_search(self._is_searching)
+            case ThinkingStarted() | ThinkingDone():
+                self.progress.show_thinking(isinstance(event, ThinkingStarted))
             case HumanNeeded(text):
                 self.progress.show_request(text)
+                self.progress.show_search(False)    # пока ждём человека, поиск стоит
+                self.progress.show_call(True)
             case HumanDone():
+                self.progress.show_call(False)
+                self.progress.show_search(self._is_searching)
                 self.progress.show_stage(self._stage)
                 self.progress.show_answer(*self._answer)
             case HelpNeeded(text):
@@ -67,6 +88,7 @@ class RunScreens(QObject):
         """Новый тест: от прошлого ничего не остаётся."""
         self._numbers: dict[str, str] = {}    # номер вопроса по его тексту: в событии с ответом номера нет
         self._stage = ""
+        self._is_searching = False
         self._answer = "", ""               # номер вопроса и последний ответ: вернуть их после просьбы о помощи
         self._warnings: list[str] = []
         self._errors: list[str] = []
@@ -74,8 +96,10 @@ class RunScreens(QObject):
     def _show_report(self, event: Finished) -> None:
         if event.outcome is Outcome.FAILED:
             self._show_end("Ошибка", "Тест прерван ошибкой", self._errors or [UNKNOWN_ERROR])
+            self.progress.show_broken()
         elif event.outcome is Outcome.DONE:
             self._show_end("Готово", "Тест завершён", [*self._warnings, f"{REMINDER}."])
+            self.progress.show_done()
         elif event.summary:
             self.answers.show_text("\n\n".join(self._answer_parts(event)))
             self._current = self.answers

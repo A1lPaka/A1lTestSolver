@@ -14,6 +14,7 @@ NOTHING_SELECTED = -1
 class ListBox(PixelWidget):
     """Белое вдавленное поле со строками. Полоса прокрутки появляется, когда строки не помещаются."""
     selected = Signal(int)
+    pressed_again = Signal()    # щёлкнули по строке, которая уже выбрана
 
     def __init__(self, parent: PixelWidget, items: list[str] | None = None, rows: int = 5,
                  can_clear: bool = False) -> None:
@@ -31,6 +32,10 @@ class ListBox(PixelWidget):
     def current(self) -> int:
         """Номер выбранной строки с нуля, -1 — ничего не выбрано."""
         return self._current
+
+    @property
+    def items(self) -> list[str]:
+        return list(self._items)
 
     def set_items(self, items: list[str], current: int | None = None) -> None:
         """Заменяет строки. Выбор остаётся на той же надписи, если она никуда не делась.
@@ -127,6 +132,8 @@ class ListBox(PixelWidget):
         """Что делает щелчок по строке. Ниже последней строки index больше числа строк."""
         if self._can_clear and index == self._current:
             self.clear()
+        elif index == self._current:
+            self.pressed_again.emit()
         else:
             self.select(index)
 

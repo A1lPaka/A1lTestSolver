@@ -5,6 +5,7 @@ import time
 
 from playwright.async_api import Browser
 
+from ..events import Listener, thinking
 from ..run.settings import Settings
 from ..sources.ai_mode_page import AiModePage, AiPageState
 from ..sources.incognito import IncognitoPage
@@ -19,10 +20,11 @@ _ATTEMPTS = 2         # завис или не открылся — ещё ра�
 class GoogleChat:
     """Капчу не проходит и не обходит: ждёт, пока её пройдёт человек. После капчи или сбоя начинает чат заново."""
 
-    def __init__(self, settings: Settings, human: HumanHelp) -> None:
+    def __init__(self, settings: Settings, human: HumanHelp, tell: Listener) -> None:
         self._wait = settings.google_wait
         self._long_wait = settings.google_long_wait
         self._human = human
+        self._tell = tell
         self._window = IncognitoPage()
         self._opening: list[str] = []          # с чего начинается чат: просьба и конспект по частям
         self._page: AiModePage | None = None   # пусто — чат ещё не начат
@@ -115,6 +117,12 @@ class GoogleChat:
         return state
 
     async def _wait_answer(self, page: AiModePage) -> AiPageState:
+        """Сообщение отправлено, ответ ещё не дописан — значит, Google думает. На надпись «Думаю» на странице
+        не смотрим: она бывает не всегда, и слова в ней разные."""
+        with thinking(self._tell):
+            return await self._watch_answer(page)
+
+    async def _watch_answer(self, page: AiModePage) -> AiPageState:
         started, state = time.perf_counter(), AiPageState()
         self._text = ""
         while time.perf_counter() - started < (self._long_wait if state.is_started else self._wait):

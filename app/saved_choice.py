@@ -1,4 +1,4 @@
-"""Выбор, который программа помнит между запусками: кто отвечает, модель и образ."""
+"""Выбор, который программа помнит между запусками: кто отвечает, модель, образ и аватар."""
 import json
 import logging
 from dataclasses import dataclass, field
@@ -12,6 +12,7 @@ class SavedChoice:
     model: str
     persona: Persona = field(default_factory=Persona)
     solver: SolverChoice = SolverChoice.MODEL
+    has_avatar: bool = False
 
 
 class ChoiceFile:
@@ -26,7 +27,7 @@ class ChoiceFile:
             saved = json.loads(self._path.read_text(encoding="utf-8"))
             persona = Persona(PersonaMode[saved["persona_mode"]], str(saved["character"]))
             solver = SolverChoice[saved.get("solver", SolverChoice.MODEL.name)]   # в старых файлах этой строки нет
-            return SavedChoice(str(saved["model"]), persona, solver)
+            return SavedChoice(str(saved["model"]), persona, solver, saved.get("avatar") is True)
         except FileNotFoundError:
             return self._default
         except (OSError, ValueError, KeyError, TypeError):
@@ -35,7 +36,7 @@ class ChoiceFile:
 
     def save(self, choice: SavedChoice) -> None:
         saved = {"solver": choice.solver.name, "model": choice.model, "persona_mode": choice.persona.mode.name,
-                 "character": choice.persona.character}
+                 "character": choice.persona.character, "avatar": choice.has_avatar}
         try:
             self._path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:

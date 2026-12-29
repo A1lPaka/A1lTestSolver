@@ -25,8 +25,12 @@ class RunWindow(Win98Window):
         self._stop = Win98Button(self, STOP)
         self._stop.clicked.connect(self._press_button)
         self._is_finished = False
+        self.create_extra()
         self.show_start()
         self.fit_to_content()
+
+    def create_extra(self) -> None:
+        """Наследник создаёт здесь свои детали: до того, как окно посчитает размер."""
 
     # --- что происходит ---
 
@@ -55,6 +59,21 @@ class RunWindow(Win98Window):
         self.show_stage("жду вас")
         self._answer_label.set_text("Нужна ваша помощь")
         self._answer.set_text(text)
+
+    def show_search(self, is_on: bool) -> None:
+        """Идёт ли поиск в интернете. В обычном окне этого не видно, показывает аватар."""
+
+    def show_thinking(self, is_on: bool) -> None:
+        """Думает ли ИИ над ответом. Тоже видно только по аватару."""
+
+    def show_call(self, is_on: bool) -> None:
+        """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
+
+    def show_done(self) -> None:
+        """Тест завершён. Это тоже видно только по аватару."""
+
+    def show_broken(self) -> None:
+        """Тест прервался ошибкой. Аватар показывает это сам, а что случилось, написано в окне: см. show_finished."""
 
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""

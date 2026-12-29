@@ -12,6 +12,7 @@ from app.watcher import Watcher
 from solver.events import Event, Finished, HumanDone, HumanNeeded, Outcome
 from solver.model.installed_models import installed_models
 from solver.sources import ChromeLauncher
+from ui.avatar import AvatarFolder
 from ui.choices import StartChoice, TabRow
 from ui.settings_window import SettingsWindow
 from ui.start_window import StartWindow
@@ -30,12 +31,13 @@ class Program(QObject):
     quit_asked = Signal()
 
     def __init__(self, theme: Win98Theme, launcher: ChromeLauncher, tabs: BrowserTabs, choice_file: ChoiceFile,
-                 create_run: Callable[[StartChoice], RunThread]) -> None:
+                 create_run: Callable[[StartChoice], RunThread], avatars: AvatarFolder | None = None) -> None:
         super().__init__()
         self._launcher = launcher
         self._tabs = tabs
         self._choice_file = choice_file
         self._create_run = create_run
+        self._avatars = avatars or AvatarFolder()
         self._run: RunThread | None = None           # тест, который идёт сейчас
         self._human_tab = ""                         # вкладка, где ждут человека; пусто — не ждут
         self._is_quitting = False
@@ -57,11 +59,11 @@ class Program(QObject):
         self._start = StartWindow(theme)
         self._start.launch_clicked.connect(self._launch_browser)
         saved = self._choice_file.load()
-        self._settings = SettingsWindow(theme, saved.model, saved.persona, saved.solver)
+        self._settings = SettingsWindow(theme, saved.model, saved.persona, saved.solver, saved.has_avatar)
         self._settings.remembered_changed.connect(self._save_choice)
         self._settings.start_clicked.connect(self._start_run)
         self._screens = RunScreens(theme)
-        self._screens.progress.stop_clicked.connect(self._stop_run)
+        self._screens.stop_clicked.connect(self._stop_run)
         self._screens.left.connect(self._leave_report)
 
     def start(self) -> None:
@@ -118,7 +120,8 @@ class Program(QObject):
     # --- тест ---
 
     def _start_run(self, choice: StartChoice) -> None:
-        self._screens.begin()
+        # Папка читается перед каждым тестом: аватара могли настроить, пока программа работает.
+        self._screens.begin(self._avatars.load_chosen() if self._settings.has_avatar else None)
         self._replace(self._settings)
         self._run = self._create_run(choice)
         self._run.happened.connect(self._on_event)
@@ -192,5 +195,6 @@ class Program(QObject):
         self._start.show_failed("Не открылся. Ещё раз?")
 
     def _save_choice(self) -> None:
-        choice = SavedChoice(self._settings.model, self._settings.persona, self._settings.solver)
+        choice = SavedChoice(self._settings.model, self._settings.persona, self._settings.solver,
+                             self._settings.has_avatar)
         self._background.do(lambda: self._choice_file.save(choice))

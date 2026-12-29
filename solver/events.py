@@ -2,7 +2,8 @@
 
 Агент не знает, кто его слушает: консоль печатает события словами, окно показывает по-своему.
 """
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 
@@ -54,6 +55,26 @@ class HelpNeeded:
     text: str
 
 
+@dataclass(frozen=True)
+class SearchStarted:
+    """Программа ищет ответ в интернете. Закончит — придёт SearchDone."""
+
+
+@dataclass(frozen=True)
+class SearchDone:
+    """Поиск закончен, чем бы он ни кончился."""
+
+
+@dataclass(frozen=True)
+class ThinkingStarted:
+    """ИИ получил вопрос и думает над ответом. Закончит — придёт ThinkingDone. Бывает и внутри поиска."""
+
+
+@dataclass(frozen=True)
+class ThinkingDone:
+    """Больше не думает: ответил, не смог или его остановили."""
+
+
 class HumanPlace(Enum):
     """Где человеку нужно что-то сделать."""
     TEST = "вкладка с тестом"
@@ -88,5 +109,26 @@ class Finished:
     seconds: float = 0.0
 
 
-Event = StageStarted | Note | QuestionShown | AnswerGiven | HelpNeeded | HumanNeeded | HumanDone | ErrorHappened | Finished
+Event = (StageStarted | Note | QuestionShown | AnswerGiven | HelpNeeded | SearchStarted | SearchDone | ThinkingStarted
+         | ThinkingDone | HumanNeeded | HumanDone | ErrorHappened | Finished)
 Listener = Callable[[Event], None]   # кому сообщать; вызывается в том же потоке, где работает агент
+
+
+@contextmanager
+def searching(tell: Listener) -> Iterator[None]:
+    """Пока выполняется то, что внутри with, идёт поиск. SearchDone придёт и после ошибки, и после «Стоп»."""
+    tell(SearchStarted())
+    try:
+        yield
+    finally:
+        tell(SearchDone())
+
+
+@contextmanager
+def thinking(tell: Listener) -> Iterator[None]:
+    """Пока выполняется то, что внутри with, ИИ думает. ThinkingDone придёт и после ошибки, и после «Стоп»."""
+    tell(ThinkingStarted())
+    try:
+        yield
+    finally:
+        tell(ThinkingDone())

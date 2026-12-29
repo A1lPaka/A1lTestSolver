@@ -3,3 +3,4 @@ original/** -text
 tests/pages/** -text
 # батники Windows понимает только с её переводами строк
 start_window.bat text eol=crlf
+start_avatar_editor.bat text eol=crlf
