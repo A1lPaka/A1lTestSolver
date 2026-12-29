@@ -3,6 +3,7 @@ from typing import Any
 
 from ..page_js import _ANALYZE_JS
 from ..questions import Question, QuestionCleaner, QuestionType
+from .question_lines import QuestionLines
 from .snapshot import PageButton, PageSnapshot
 from .test_page import TestPage
 
@@ -15,6 +16,7 @@ class QuestionReader:
         self._cleaner = QuestionCleaner()
         self._picture_texts: dict[str, str] = {}                      # ключ вопроса → текст, прочитанный с картинки
         self._joined_pairs: list[tuple[list[str], list[str]]] = []    # пары, которые уже соединяли: исходные тексты
+        self.question_lines = QuestionLines()   # тексты всех увиденных вопросов: по ним результат отличают от условия
         self.reading_number = 0   # какой это по счёту взгляд: из него делаются метки элементов, чтобы не повторялись
 
     async def read(self) -> PageSnapshot:
@@ -60,6 +62,7 @@ class QuestionReader:
             self._restore_pair_texts(question)
             question.key = question.make_key()   # до текста с картинки: иначе ключ одного вопроса менялся бы
             self._use_picture_text(question)
+            self.question_lines.remember(question)
         return questions
 
     def _use_picture_text(self, question: Question) -> None:

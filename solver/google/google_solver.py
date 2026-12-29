@@ -41,7 +41,7 @@ class GoogleSolver(TestSolver):
         self._writers = {question_type: writer for writer_class in WRITER_CLASSES
                          for writer in [writer_class(self._tab, self._reader, mouse)] for question_type in writer.types}
         self._navigator = ForwardNavigator(self._tab, self._reader, self._waiter, mouse, self._book, settings)
-        self._result = ResultReader(self._tab)
+        self._result = ResultReader(self._tab, self._reader.question_lines)
         self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, self._book)
         self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, self._book)
         self._human = HumanHelp(self._tab, self._reader, settings, tell)

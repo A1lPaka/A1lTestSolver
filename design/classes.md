@@ -69,6 +69,7 @@ flowchart TD
 | `QuestionDescriber` | объясняет модели один вопрос | `describer.py` |
 | `QuestionBody` и наследники | часть описания, своя для каждого вида вопроса | `bodies.py` |
 | `PageDescriber`, `PageView` | собирает весь блок «ВОПРОСЫ НА СТРАНИЦЕ» | `describer.py` |
+| `QuestionLines` | помнит тексты вопросов, чтобы условие задачи не сошло за результат теста | `question_lines.py` |
 | `ResultReader`, `ScoreText` | узнаёт страницу результата и находит в тексте балл | `result.py` |
 
 ### Ход теста: `solver/session/` (этап 5.4, готово)
