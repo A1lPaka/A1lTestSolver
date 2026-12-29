@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from qt_wait import wait_for
 from ui.area import Area
 from ui.avatar_window import AvatarWindow
-from ui.choices import Persona
+from ui.choices import Persona, PersonaMode
 from ui.report_window import ReportWindow
 from ui.run_window import RunWindow
 from ui.screen_fit import fit_to_screen, fit_to_text
@@ -280,7 +280,9 @@ def test_windows_fit_into_screen(application, percent, height, zoom):
 def test_tallest_window_is_known(application):
     """По этой высоте подбирается размер сразу для всех окон."""
     theme = Win98Theme(zoom=PIXEL)
-    windows = [SettingsWindow(theme, "модель", Persona()), AvatarWindow(theme), ReportWindow(theme, "Ответы"), RunWindow(theme)]
+    settings = SettingsWindow(theme, "модель", Persona(PersonaMode.ON), has_avatar=True)
+    settings.set_avatars(["Кот", "Пёс"], "Кот")
+    windows = [settings, AvatarWindow(theme), ReportWindow(theme, "Ответы"), RunWindow(theme)]
     assert max(window.preferred_size().height for window in windows) == theme.sizes.tallest_window
 
 

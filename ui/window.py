@@ -60,6 +60,18 @@ class Win98Window(PixelWidget):
         super().apply_theme(theme)
         self.fit_to_content()
 
+    def change_height(self) -> None:
+        """Содержимого стало больше или меньше: открытое окно плавно растёт вверх или опускается, низ на месте."""
+        if not self.isVisible():
+            self.fit_to_content()
+        elif not self._is_collapsing:    # сжимается в трей: размер ему вернёт следующее открытие
+            self._animation.stop()
+            start, end = self.height(), self.preferred_size().height * self.theme.zoom
+            self.setMinimumHeight(min(start, end))
+            self.setMaximumHeight(max(start, end))
+            self.arrange(self.cells)
+            self._animation.play(start, end)
+
     # --- показать ---
 
     def bring_to_front(self) -> None:

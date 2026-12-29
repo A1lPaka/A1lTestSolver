@@ -2,15 +2,15 @@
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from app.background import Background
 from avatar_editor.film_strip import FilmStrip
 from avatar_editor.move_pad import MovePad
 from ui.area import Area
 from ui.avatar import Avatar, AvatarFolder, AvatarSettings, AvatarView, Step
-from ui.avatar.avatar_files import ANIMATIONS, LIMITS, MS_LIMITS, REPEAT_LIMITS, Steps, is_color
+from ui.avatar.avatar_files import ANIMATIONS, LIMITS, MS_LIMITS, REPEAT_LIMITS, Steps, fitted_backdrop, is_color
 from ui.pixel_widget import PixelWidget
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, Label, ListBox, NumberField, Row, TextField, Win98Button
@@ -19,13 +19,14 @@ from ui.window import Win98Window
 WINDOW_WIDTH = 420     # шире окон основной программы: рядом с аватаром стоят настройки, под ним лента
 VIEW_WIDTH = 197       # окошко аватара такое же, как в основной программе: что обрежется здесь, обрежется и там
 AVATAR_ROWS = 2
-ANIMATION_ROWS = 4     # остальные анимации — прокруткой
+ANIMATION_ROWS = 3     # остальные анимации — прокруткой
 MS_STEP = 10
 SIZE_STEP = 0.25
+PICTURES = "Картинки (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
 ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу", "Начало поиска, один раз", "Поиск, по кругу",
                    "Начало раздумий, один раз", "Раздумья, по кругу",
-                   "Начало ожидания, один раз", "Ожидание помощи, по кругу", "Ошибка, по кругу",
-                   "Завершение, один раз"]    # как в ANIMATIONS
+                   "Начало ожидания, один раз", "Ожидание помощи, по кругу",
+                   "Начало ошибки, один раз", "Ошибка, по кругу", "Завершение, один раз"]    # как в ANIMATIONS
 
 
 def _without_missing(settings: AvatarSettings, frames: dict) -> AvatarSettings:
@@ -48,7 +49,8 @@ class EditorWindow(Win98Window):
         self._saved_name = folder.chosen()
         self._avatar: Avatar | None = None
         self._changed: dict[str, AvatarSettings] = {}    # что поменяли и ещё не сохранили
-        self._past: list[AvatarSettings] = []            # какими настройки были раньше, для кнопки «Отменить»
+        self._new_backdrops: dict[str, QImage | None] = {}    # то же про картинку фона; None — её убрали
+        self._past: list[Avatar] = []                    # каким аватар был раньше, для кнопки «Отменить»
         self._last_edit = ""                             # что меняли последним, см. _change
         self._seen_pictures: set = set()                 # какие кадры лежали в папке, когда её читали
         self._is_warned = False                          # уже предупредили, что правки не сохранены
@@ -75,6 +77,10 @@ class EditorWindow(Win98Window):
         self._back = TextField(self._back_row, hint="#707070")
         self._back.edited.connect(self._change_background)
         self._back_row.put(Label(self._back_row, "Цвет фона"), self._back)
+        self._picture_row = Row(self)
+        self._pick = self._button(self._picture_row, "Картинка...", self._pick_backdrop)
+        self._unpick = self._button(self._picture_row, "Убрать", lambda: self._change_backdrop(None))
+        self._picture_row.put(self._pick, self._unpick, shares=(3, 2))
         self._dots = CheckBox(self, "Сеточка")
         self._dots.toggled.connect(lambda is_on: self._change("", has_dots=is_on))
 
@@ -160,12 +166,14 @@ class EditorWindow(Win98Window):
     def _show(self, avatar: Avatar | None) -> None:
         if avatar is not None and avatar.name in self._changed:
             avatar = replace(avatar, settings=_without_missing(self._changed[avatar.name], avatar.frames))
+        if avatar is not None and avatar.name in self._new_backdrops:
+            avatar = replace(avatar, backdrop=self._new_backdrops[avatar.name])
         self._avatar = avatar
         self._past = []
         self._last_edit = ""
         self._view.show_avatar(avatar)
         self._strip.set_images(avatar.frames if avatar else {})
-        for part in (self._size, self._pad, self._back_row, self._dots, self._strip, self._fill_row, self._play):
+        for part in (self._size, self._pad, self._back_row, self._picture_row, self._dots, self._strip, self._fill_row, self._play):
             part.setEnabled(avatar is not None)
         if avatar is not None:
             self._first.show_value(min(avatar.frames))
@@ -177,21 +185,28 @@ class EditorWindow(Win98Window):
             self._view.play()
 
     def _save_all(self) -> None:
-        name, changed = self._avatar.name, dict(self._changed)
+        name, changed, backdrops = self._avatar.name, dict(self._changed), dict(self._new_backdrops)
 
         def write() -> None:
             for changed_name, settings in changed.items():
                 self._folder.save(changed_name, settings)
+            for changed_name, picture in backdrops.items():
+                self._folder.save_backdrop(changed_name, picture)
             self._folder.choose(name)
 
         self._background.do(write, on_error=lambda: self._save.set_text("Не сохранилось"))
         self._changed = {}
+        self._new_backdrops = {}
         self._saved_name = name
         self._refresh_save("Сохранено")
 
+    @property
+    def _has_edits(self) -> bool:
+        return bool(self._changed or self._new_backdrops)
+
     def _refresh_save(self, done: str = "Сохранить") -> None:
         """Сохранять нечего — кнопка серая."""
-        has_news = self._avatar is not None and bool(self._changed or self._avatar.name != self._saved_name)
+        has_news = self._avatar is not None and bool(self._has_edits or self._avatar.name != self._saved_name)
         self._save.setEnabled(has_news)
         self._save.set_text(done)
         self._is_warned = False
@@ -199,7 +214,7 @@ class EditorWindow(Win98Window):
 
     def collapse(self) -> None:
         """Правки не сохранены — первое нажатие только предупреждает, второе закрывает."""
-        if self._changed and not self._is_warned:
+        if self._has_edits and not self._is_warned:
             self._is_warned = True
             self._close.set_text("Не сохранять?")
         else:
@@ -211,6 +226,10 @@ class EditorWindow(Win98Window):
         settings = self._avatar.settings if self._avatar else AvatarSettings()
         self._size.show_value(settings.size)
         self._back.set_text(settings.background)
+        has_picture = self._avatar is not None and self._avatar.backdrop is not None
+        self._back.setEnabled(not has_picture)    # картинка закрывает цвет
+        self._pick.set_text("Картинка...")
+        self._unpick.setEnabled(has_picture)
         self._dots.set_checked(settings.has_dots)
 
     def _change(self, what: str, **values: object) -> None:
@@ -223,7 +242,7 @@ class EditorWindow(Win98Window):
         settings = replace(self._avatar.settings, **values)
         if settings != self._avatar.settings:
             if not what or what != self._last_edit:
-                self._past.append(self._avatar.settings)
+                self._past.append(self._avatar)
             self._last_edit = what
             self._use(settings)
 
@@ -237,6 +256,30 @@ class EditorWindow(Win98Window):
         if is_color(text):
             self._change("background", background=text)
 
+    def _pick_backdrop(self) -> None:
+        file, _ = QFileDialog.getOpenFileName(self, "Картинка для фона", "", PICTURES)
+        if not file:
+            return    # передумали
+        picture = QImage(file)
+        if picture.isNull():
+            self._pick.set_text("Не открылась")
+        else:
+            self._change_backdrop(fitted_backdrop(picture))
+
+    def _change_backdrop(self, picture: QImage | None) -> None:
+        """В папку картинка попадёт вместе с остальными правками, по кнопке «Сохранить»."""
+        self._past.append(self._avatar)
+        self._last_edit = ""
+        self._use_backdrop(picture)
+        self._undo.setEnabled(True)
+
+    def _use_backdrop(self, picture: QImage | None) -> None:
+        self._avatar = replace(self._avatar, backdrop=picture)
+        self._new_backdrops[self._avatar.name] = picture
+        self._view.change_backdrop(picture)
+        self._show_look()
+        self._refresh_save()
+
     def _use(self, settings: AvatarSettings) -> None:
         self._avatar = replace(self._avatar, settings=settings)
         self._changed[self._avatar.name] = settings
@@ -247,7 +290,11 @@ class EditorWindow(Win98Window):
     def _go_back(self) -> None:
         if self._past:
             self._last_edit = ""
-            self._use(self._past.pop())
+            past = self._past.pop()
+            if past.backdrop is not self._avatar.backdrop:
+                self._use_backdrop(past.backdrop)
+            if past.settings != self._avatar.settings:
+                self._use(past.settings)
             self._show_look()
             self._show_strip(self._strip.current)
 
@@ -368,6 +415,7 @@ class EditorWindow(Win98Window):
         if self._folder.pictures() != self._seen_pictures:
             names = self._folder.names()
             self._changed = {name: settings for name, settings in self._changed.items() if name in names}
+            self._new_backdrops = {name: picture for name, picture in self._new_backdrops.items() if name in names}
             self._open_folder(self._avatar.name if self._avatar else "")
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -381,7 +429,7 @@ class EditorWindow(Win98Window):
     def _side(self) -> list[tuple[PixelWidget, int]]:
         """Детали слева от креста, сверху вниз, и пустота под каждой."""
         gap = self.theme.sizes.gap
-        return [(self._size, gap), (self._back_row, gap), (self._dots, 0)]
+        return [(self._size, gap), (self._back_row, gap), (self._picture_row, gap), (self._dots, 0)]
 
     def _bottom(self) -> list[tuple[PixelWidget, int]]:
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap

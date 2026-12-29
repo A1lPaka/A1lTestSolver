@@ -11,13 +11,14 @@ from ui.window import Win98Window
 
 TAB_ROWS = 4
 MODEL_ROWS = 3
-MODES = list(PersonaMode)
+AVATAR_ROWS = 3
 
 
 class SettingsWindow(Win98Window):
     """Показывает списки, которые ему дали, и помнит выбор. Откуда вкладки и модели, не знает."""
     start_clicked = Signal(StartChoice)
-    remembered_changed = Signal()    # сменили решателя, модель, образ или аватара: их программа запоминает до следующего раза
+    remembered_changed = Signal()    # сменили решателя, модель, образ или галочку аватара: их программа запоминает
+    avatar_chosen = Signal(str)      # выбрали другого аватара: его имя
 
     def __init__(self, theme: Win98Theme, model: str, persona: Persona,
                  solver: SolverChoice = SolverChoice.MODEL, has_avatar: bool = False) -> None:
@@ -31,11 +32,11 @@ class SettingsWindow(Win98Window):
         self._create_tab_lists()
         self._create_model_list()
         self._create_persona(persona)
+        self._create_avatars(has_avatar)
         self._start = Win98Button(self, "Старт")
         self._start.clicked.connect(lambda: self.start_clicked.emit(self.choice))
-        self._avatar = CheckBox(self, "Аватар", is_checked=has_avatar)
-        self._avatar.toggled.connect(self.remembered_changed)
         self._refresh_buttons()
+        self._show_needed()
         self.fit_to_content()
 
     def _create_tab_lists(self) -> None:
@@ -53,12 +54,16 @@ class SettingsWindow(Win98Window):
         self._model_list.selected.connect(self._choose_model)
 
     def _create_persona(self, persona: Persona) -> None:
-        self._persona_label = Label(self, "Режим «в образе»")
-        self._persona_list = ListBox(self, [mode.value for mode in MODES], rows=len(MODES))
-        self._persona_list.select(MODES.index(persona.mode))
-        self._persona_list.selected.connect(self._change_persona)
+        self._persona = CheckBox(self, "Режим «в образе»", is_checked=persona.mode is PersonaMode.ON)
+        self._persona.toggled.connect(self._toggle_persona)
         self._character = TextField(self, persona.character, hint="Пусто — обычная личность ИИ")
-        self._character.edited.connect(self._change_persona)
+        self._character.edited.connect(self.remembered_changed)
+
+    def _create_avatars(self, has_avatar: bool) -> None:
+        self._avatar = CheckBox(self, "Аватар", is_checked=has_avatar)
+        self._avatar.toggled.connect(self._toggle_avatar)
+        self._avatar_list = ListBox(self, rows=AVATAR_ROWS)
+        self._avatar_list.selected.connect(lambda _: self.avatar_chosen.emit(self.avatar))
 
     # --- что выбрано ---
 
@@ -72,12 +77,18 @@ class SettingsWindow(Win98Window):
 
     @property
     def persona(self) -> Persona:
-        return Persona(MODES[self._persona_list.current], self._character.text)
+        return Persona(PersonaMode.ON if self._persona.is_checked else PersonaMode.OFF, self._character.text)
 
     @property
     def has_avatar(self) -> bool:
         """Показывать во время теста аватара вместо окна с ответами."""
         return self._avatar.is_checked
+
+    @property
+    def avatar(self) -> str:
+        """Имя выбранного аватара. Пусто — список ещё не пришёл или аватаров нет."""
+        index = self._avatar_list.current
+        return "" if index == NOTHING_SELECTED else self._avatar_list.items[index]
 
     @property
     def choice(self) -> StartChoice:
@@ -104,6 +115,10 @@ class SettingsWindow(Win98Window):
         self._model_label.set_text(self._model_title(models))
         self._show_models()
         self._refresh_buttons()
+
+    def set_avatars(self, names: list[str], chosen: str) -> None:
+        self._avatar_list.set_items(names, names.index(chosen) if chosen in names else NOTHING_SELECTED)
+        self._refresh_height()
 
     def _show_models(self) -> None:
         """Google всегда первый: ему Ollama не нужна."""
@@ -139,9 +154,14 @@ class SettingsWindow(Win98Window):
         self._refresh_buttons()
         self.remembered_changed.emit()
 
-    def _change_persona(self) -> None:
-        """Образ описывают в поле, поэтому без образа оно неактивно."""
-        self._refresh_buttons()
+    def _toggle_persona(self, is_on: bool) -> None:
+        self._refresh_height()
+        if is_on:
+            self._character.setFocus()    # сразу можно печатать
+        self.remembered_changed.emit()
+
+    def _toggle_avatar(self) -> None:
+        self._refresh_height()
         self.remembered_changed.emit()
 
     def _note_tabs(self) -> list[TabRow]:
@@ -155,20 +175,30 @@ class SettingsWindow(Win98Window):
         self._choose_notes()    # вкладку выбрали тестом — галочка с неё снимается
 
     def _refresh_buttons(self) -> None:
-        self._character.setEnabled(self.persona.mode is PersonaMode.ON)
         is_solver_ready = self._solver is SolverChoice.GOOGLE or self._model in self._models
         self._start.setEnabled(bool(self._test_id) and is_solver_ready)
 
     # --- расстановка ---
 
+    def _show_needed(self) -> None:
+        """Образ описывают, только когда он включён. Выбирать аватара нужно, только когда их несколько."""
+        self._character.setVisible(self._persona.is_checked)
+        self._avatar_list.setVisible(self._avatar.is_checked and len(self._avatar_list.items) > 1)
+
+    def _refresh_height(self) -> None:
+        """Под галочкой что-то появилось или спряталось."""
+        self._show_needed()
+        self.change_height()
+
     def _rows(self) -> list[tuple[PixelWidget, int]]:
-        """Детали сверху вниз и пустота под каждой. Надпись стоит ближе к своему списку."""
+        """Детали сверху вниз и пустота под каждой, без спрятанных. Надпись и галочка стоят ближе к своему списку."""
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
-        return [(self._test_label, near), (self._test_list, gap),
+        rows = [(self._test_label, near), (self._test_list, gap),
                 (self._notes_label, near), (self._notes_list, gap),
                 (self._model_label, near), (self._model_list, gap),
-                (self._persona_label, near), (self._persona_list, near), (self._character, gap),
-                (self._avatar, gap), (self._start, 0)]
+                (self._persona, near if self._persona.is_checked else gap), (self._character, gap),
+                (self._avatar, gap if self._avatar_list.isHidden() else near), (self._avatar_list, gap), (self._start, 0)]
+        return [(part, space) for part, space in rows if not part.isHidden()]
 
     def content_height(self) -> int:
         return sum(part.preferred_size().height + gap for part, gap in self._rows())

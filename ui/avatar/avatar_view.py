@@ -1,11 +1,12 @@
 """Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет, ИИ думает,
 нужен человек или случилась ошибка — это видно по нему."""
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import replace
 from functools import partial
+from itertools import takewhile
 
 from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QHideEvent, QPainter, QPaintEvent, QPixmap, QShowEvent
+from PySide6.QtGui import QHideEvent, QImage, QPainter, QPaintEvent, QPixmap, QShowEvent
 
 from ui.area import Size
 from ui.avatar.avatar_files import ACTIONS, Avatar, AvatarSettings, Step
@@ -17,12 +18,14 @@ from ui.theme import Win98Theme
 
 RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
-# Занятие кончилось: сколько ещё ждать нового такого же. Сколько думать, решает WorkRhythm. Человек помог — руку опускает сразу.
+# Занятие кончилось: сколько ещё ждать нового такого же. Сколько думать, решает work_rhythm.py. Человек помог — руку опускает сразу.
 ACTION_END_MS = {"error": 0, "done": 0, "call": 0, "think": 0, "search": 2000}
 LONG_MS = 500      # такой долгий кадр посреди занятия — пауза: на нём можно остановиться, если пора заняться другим
 HURRY = 2          # во сколько раз быстрее доигрывает прежнее, если ждёт новое занятие
 URGENT = ("error", "call")    # это человеку надо увидеть поскорее
 URGENT_HURRY = 4
+SETTLE_MS = 100    # из покоя пора за дело: дольше этого ни один кадр прерванного движения не виден
+SETTLE_STEPS = 20  # если до спокойной позы дальше, движение просто обрывается
 REST_MS = 500      # сколько спокойно стоит между двумя занятиями
 URGENT_REST_MS = 100
 READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
@@ -56,7 +59,7 @@ class AvatarView(PixelWidget):
         self._rise = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=RISE_MS)
         self._rise.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._rise.valueChanged.connect(self._show_risen)
-        self._rise.finished.connect(self._timer.start)    # шевелиться начинает, когда выехал
+        self._rise.finished.connect(self._start_moving)
         self.show_avatar(avatar)
 
     # --- кого и как показывать ---
@@ -72,6 +75,10 @@ class AvatarView(PixelWidget):
         old, self._avatar = self._avatar.settings, replace(self._avatar, settings=settings)
         if (old.size, old.has_dots) != (settings.size, settings.has_dots):
             self._ready = {}
+        self.update()
+
+    def change_backdrop(self, picture: QImage | None) -> None:
+        self._avatar = replace(self._avatar, backdrop=picture)
         self.update()
 
     def apply_theme(self, theme: Win98Theme) -> None:
@@ -106,8 +113,18 @@ class AvatarView(PixelWidget):
         self._timer.stop()
         self._forget_actions()
         self.wake_up()
+        self._start_rising()
+
+    def _start_rising(self) -> None:
         self._show_risen(1.0)
         self._rise.start()
+        if self._avatar and self._avatar.settings.wakes_rising:
+            self._start_moving()
+
+    def _start_moving(self) -> None:
+        """Обычно зовётся, когда выехал. Если уже шевелится, время кадра не сбивается."""
+        if not self._timer.isActive():
+            self._timer.start()
 
     def play_idle(self) -> None:
         """Сразу покой, без пробуждения."""
@@ -197,7 +214,9 @@ class AvatarView(PixelWidget):
         place = 0
         while self._avatar:
             if self._action:
-                yield from self._act(self._action)
+                place = yield from self._settle(place)
+                if self._action:    # пока успокаивался, дело могло кончиться
+                    yield from self._act(self._action)
                 continue
             self._is_calm = True
             idle = self._avatar.settings.idle
@@ -209,6 +228,28 @@ class AvatarView(PixelWidget):
                 yield self._frame if self._frame in self._avatar.frames else next(iter(self._avatar.frames)), WAIT_MS
         while True:
             yield 0, WAIT_MS    # аватаров нет
+
+    def _settle(self, place: int) -> Generator[tuple[int, int], None, int]:
+        """Почёсывался, а пора за дело: возвращается в спокойную позу, вперёд или назад по ленте, куда ближе.
+
+        Спокойная поза — первый кадр покоя. place — место на ленте, которое показалось бы следующим.
+        Возвращает место, с которого покой потом продолжится: это снова спокойная поза.
+        """
+        idle = self._avatar.settings.idle
+        if not idle or place == 0:
+            return place
+        calm, shown = idle[0].frame, (place - 1) % len(idle)
+        if self._frame == calm or self._frame != idle[shown].frame:
+            return shown if idle[shown].frame == calm else place
+        ways = [[(shown + step * side) % len(idle) for step in range(1, len(idle) + 1)] for side in (1, -1)]
+        way = min(([*takewhile(lambda index: idle[index].frame != calm, way)] for way in ways), key=len)
+        if len(way) > SETTLE_STEPS:
+            return place
+        self._is_calm = False
+        for index in way:
+            yield idle[index].frame, round(min(idle[index].duration(), SETTLE_MS) / self._hurry)
+        side = 1 if way == ways[0][:len(way)] else -1
+        return (shown + side * (len(way) + 1)) % len(idle)
 
     def _act(self, action: str) -> Iterator[tuple[int, int]]:
         """Достал лупу, задумался, поднял руку или сломался. Занят, пока это не кончится, потом возвращается обратно и отдыхает."""
@@ -275,22 +316,28 @@ class AvatarView(PixelWidget):
             return
         border = self.theme.sizes.border * self.theme.zoom
         inside: QRect = self.rect().adjusted(border, border, -border, -border)
+        painter = QPainter(self)
+        painter.setClipRect(inside)
+        if self._avatar.backdrop is not None:
+            backdrop = self._avatar.backdrop
+            # Пиксельный рисунок увеличивается ровно в целое число раз и остаётся чётким, остальное сглаживается.
+            is_even = inside.width() % backdrop.width() == 0 and inside.height() % backdrop.height() == 0
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, not is_even)
+            painter.drawImage(inside, backdrop)
         picture = self._picture()
         height = picture.height()
         settings, zoom = self._avatar.settings, self.theme.zoom
         left = (self.width() - picture.width()) // 2 + settings.shift_x * zoom
         top = inside.bottom() + 1 - height + settings.shift_y * zoom
-        painter = QPainter(self)
-        painter.setClipRect(inside)
-        painter.drawPixmap(left, top + round(self._hidden_part * height), picture)
+        rise = inside.bottom() + 1 - top    # от нижнего края окошка, куда бы аватара ни сдвинули
+        painter.drawPixmap(left, top + round(self._hidden_part * rise), picture)
         painter.end()
 
     # --- события Qt ---
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self._show_risen(1.0)
-        self._rise.start()
+        self._start_rising()
 
     def hideEvent(self, event: QHideEvent) -> None:
         super().hideEvent(event)

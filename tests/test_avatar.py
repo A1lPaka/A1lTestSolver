@@ -9,12 +9,12 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit
 
 from app.background import Background
 from avatar_editor.editor_window import EditorWindow
 from qt_wait import wait_for
-from ui.avatar import AvatarFolder, AvatarSettings, Step, WorkRhythm
+from ui.avatar import AvatarFolder, AvatarSettings, GoogleRhythm, ModelRhythm, Step
 from ui.avatar.avatar_files import AVATARS_DIR
 from ui.avatar.avatar_view import READY_LIMIT
 from ui.avatar.dots import with_dots
@@ -86,6 +86,17 @@ def test_no_avatars_is_not_an_error(application, tmp_path):
     window.grab()
     window.close()
     EditorWindow(Win98Theme(), folder, Background()).grab()
+
+
+def test_backdrop_is_not_a_frame(folder):
+    """background.png — фон на всё окошко, а не кадр."""
+    draw_frames(folder._path / "Кот", "background")
+    cat = folder.load("Кот")
+    assert list(cat.frames) == [1, 2, 3, 4] and folder.load(MINE).backdrop is None
+    window, view = view_of(cat)
+    view._show_risen(1.0)    # аватар ещё не выехал
+    assert view.grab().toImage().pixelColor(20, 20) == QColor("red")
+    window.close()
 
 
 def test_settings_are_saved(folder):
@@ -168,6 +179,24 @@ def test_search_interrupts_calm(folder):
     assert [frame for frame, _ in life(view, 4)] == [1, 3, 2, 1] and view._timer.interval() == 5000
     view.show_action("search", True)
     assert [frame for frame, _ in life(view, 3)] == [2, 3, 3]
+
+
+def test_calm_move_is_not_cut(folder):
+    """Посреди покоя пора искать: быстро возвращается в спокойную позу короткой дорогой, а потом покой начинает с неё."""
+    folder.save("Кот", AvatarSettings(idle=(Step(1, 900), Step(2, 300), Step(3, 300), Step(4, 300), Step(3, 60)), search=(Step(4, 100),)))
+    _, view = view_of(folder.load("Кот"))
+    assert [frame for frame, _ in life(view, 2)] == [1, 2] and view._frame == 3
+    view.show_action("search", True)
+    assert life(view, 2) == [(2, 50), (4, 100)]
+    view._end_action("search")
+    assert [frame for frame, _ in life(view, 4)] == [4, 1, 1, 2]
+
+
+def test_error_has_beginning(folder):
+    folder.save("Кот", AvatarSettings(idle=(Step(1),), error_start=(Step(2),), error=(Step(3), Step(4))))
+    _, view = view_of(folder.load("Кот"))
+    view.show_action("error", True)
+    assert [frame for frame, _ in life(view, 5)] == [2, 3, 4, 3, 4]
 
 
 def test_no_search_frames_stays_calm(folder):
@@ -387,6 +416,17 @@ def test_rises_from_below(folder):
     assert not view._timer.isActive()
 
 
+def test_wakes_while_rising(folder):
+    """Аватар появляется из ничего: ждать на первом кадре, пока выедет, ему незачем."""
+    folder.save("Кот", AvatarSettings(wakes_rising=True, wake=(Step(1, 60), Step(2, 60), Step(3, 5000)), idle=(Step(4),)))
+    window, view = view_of(folder.load("Кот"))
+    window.bring_to_front()
+    assert view._hidden_part > 0 and view._timer.isActive()
+    assert wait_for(lambda: view._frame == 3) and view._hidden_part > 0
+    assert wait_for(lambda: view._hidden_part == 0) and view._timer.remainingTime() < 4900    # кадр не начался заново
+    window.close()
+
+
 # --- программа с лентой ---
 
 @pytest.fixture
@@ -491,7 +531,7 @@ def test_repeats_are_set(editor, folder):
     """Поля работают только там, где есть что повторять. Число можно отменить и сохранить."""
     assert not editor._repeats_row.isEnabled()
     editor._names.select(0)
-    editor._animations.select(8)
+    editor._animations.select(9)
     assert editor._repeats_row.isEnabled() and editor._view._frame == 255
     type_text(editor._repeats_from, "1")
     type_text(editor._repeats_to, "2")
@@ -617,6 +657,34 @@ def test_looking_changes_nothing(editor):
     assert not editor._changed and not editor._save.isEnabled()
 
 
+def test_backdrop_is_picked(editor, folder, tmp_path, monkeypatch):
+    """Картинка видна сразу, а в папку попадает по «Сохранить». Её можно отменить и убрать."""
+    picture = QImage(400, 170, QImage.Format.Format_RGB32)    # шире окошка: берётся середина, а не сплющенная вся
+    picture.fill(QColor("red"))
+    for x in range(110, 290):
+        for y in range(170):
+            picture.setPixelColor(x, y, QColor("blue"))
+    file = str(tmp_path / "моя.png")
+    picture.save(file)
+    saved = tmp_path / "Кот" / "background.png"
+    corner = lambda: editor._view.grab().toImage().pixelColor(30, 30)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (file, ""))
+    click(editor._pick)
+    assert corner() == QColor("blue") and not saved.exists() and not editor._back.isEnabled()
+    click(editor._undo)
+    assert corner() == QColor("#707070") and editor._back.isEnabled() and not editor._unpick.isEnabled()
+    click(editor._pick)
+    click(editor._save)
+    assert wait_for(saved.exists) and folder.load("Кот").backdrop.width() == 193
+    click(editor._unpick)
+    click(editor._save)
+    assert wait_for(lambda: not saved.exists())
+    (tmp_path / "плохая.png").write_text("не картинка")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_: (str(tmp_path / "плохая.png"), ""))
+    click(editor._pick)
+    assert editor.avatar.backdrop is None and not editor._has_edits
+
+
 def test_warns_before_losing_changes(editor):
     editor._dots.set_checked(False)
     click(editor._close)
@@ -625,10 +693,29 @@ def test_warns_before_losing_changes(editor):
     assert not editor.isVisible()
 
 
+def test_model_searches_only_for_real():
+    """Считает — думает, сколько бы новостей ни было. Лупа только на время поиска, и помощь человека её не сбивает."""
+    seen = []
+    rhythm = ModelRhythm(lambda action, is_on: seen.append((action, is_on)))
+    rhythm.hear_news()
+    rhythm.hear_news()
+    assert seen == [("think", True)]
+    rhythm.set_searching(True)
+    rhythm.hear_news()
+    assert seen[1:] == [("think", False), ("search", True)]
+    rhythm.stop()
+    rhythm.hear_news()
+    assert seen[3:] == [("search", False), ("search", True)]
+    rhythm.set_searching(False)
+    rhythm.hear_news()
+    rhythm.stop()
+    assert seen[5:] == [("search", False), ("think", True), ("think", False)]
+
+
 def test_thinks_only_when_quiet(application):
     """Лупа, пока что-то происходит. Две секунды тишины — раздумье, и длится оно не меньше положенного."""
     seen = []
-    rhythm = WorkRhythm(application, lambda action, is_on: seen.append((action, is_on)))
+    rhythm = GoogleRhythm(application, lambda action, is_on: seen.append((action, is_on)))
     rhythm.hear_news()
     rhythm.hear_news()
     assert seen == [("search", True)] and rhythm._quiet.isActive()

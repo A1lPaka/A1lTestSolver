@@ -84,6 +84,9 @@ class RunWindow(Win98Window):
     def show_work(self, is_on: bool) -> None:
         """Решает ли агент тест. True приходит каждый раз, когда что-то произошло. Видно это только по аватару."""
 
+    def show_search(self, is_on: bool) -> None:
+        """Ищет ли агент сейчас в интернете. Видно по аватару."""
+
     def show_call(self, is_on: bool) -> None:
         """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
 

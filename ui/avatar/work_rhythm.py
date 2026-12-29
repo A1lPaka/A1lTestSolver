@@ -1,4 +1,8 @@
-"""Ритм аватара, пока агент работает: сначала лупа, а если долго ничего не происходит — раздумье."""
+"""Ритм аватара, пока агент работает. Сам ничего не рисует, только говорит, что показать: лупу или раздумье.
+
+Google ищет всё время, поэтому там раздумье бывает, когда долго ничего не происходит. Модель думает всё время,
+а лупу достаёт, только пока и правда ищет в интернете.
+"""
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer
@@ -7,8 +11,8 @@ QUIET_MS = 2000        # столько ничего не происходит �
 MIN_THINK_MS = 3000    # раз уж задумался, думает не меньше: иначе рука дёргалась бы вверх и сразу вниз
 
 
-class WorkRhythm(QObject):
-    """Модель и Google работают по-разному, а выглядит это одинаково. Сам ничего не рисует, только говорит, что показать."""
+class GoogleRhythm(QObject):
+    """Лупа, а после двух секунд тишины раздумье."""
 
     def __init__(self, parent: QObject, show_action: Callable[[str, bool], None]) -> None:
         super().__init__(parent)
@@ -33,6 +37,9 @@ class WorkRhythm(QObject):
         if not self._min_think.isActive():
             self._finish_thinking()
 
+    def set_searching(self, is_on: bool) -> None:
+        """Google ищет всё время, пока решает: нового здесь ничего."""
+
     def stop(self) -> None:
         """Работа кончилась или ждёт человека."""
         self._quiet.stop()
@@ -54,3 +61,31 @@ class WorkRhythm(QObject):
             self._is_thinking = False
             self._show_action("think", False)
             self._quiet.start()
+
+
+class ModelRhythm:
+    """Раздумье, а во время настоящего поиска лупа. Задачи модель считает сама, и лупы там быть не должно."""
+
+    def __init__(self, show_action: Callable[[str, bool], None]) -> None:
+        self._show_action = show_action
+        self._is_searching = False
+        self._shown = ""    # что показывает сейчас; пусто — работа стоит
+
+    def hear_news(self) -> None:
+        self._show("search" if self._is_searching else "think")
+
+    def set_searching(self, is_on: bool) -> None:
+        """Помнится и пока работа стоит. Сама лупа появится или исчезнет со следующей новостью."""
+        self._is_searching = is_on
+
+    def stop(self) -> None:
+        self._show("")
+
+    def _show(self, action: str) -> None:
+        if action == self._shown:
+            return
+        old, self._shown = self._shown, action
+        if old:
+            self._show_action(old, False)
+        if action:
+            self._show_action(action, True)

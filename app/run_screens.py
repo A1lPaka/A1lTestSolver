@@ -42,12 +42,12 @@ class RunScreens(QObject):
         """Окно, которое сейчас нужно. None — теста нет, и показывать здесь нечего."""
         return self._current
 
-    def begin(self, avatar: Avatar | None) -> None:
-        """None — без аватара, обычное окно хода."""
+    def begin(self, avatar: Avatar | None, is_google: bool = False) -> None:
+        """avatar: None — без аватара, обычное окно хода. is_google — отвечает Google, а не модель."""
         self._forget()
         self.progress = self._with_avatar if avatar else self._plain
         if avatar:
-            self._with_avatar.show_avatar(avatar)
+            self._with_avatar.show_avatar(avatar, is_google)
         self.progress.show_start()
         self._current = self.progress
 
@@ -68,7 +68,10 @@ class RunScreens(QObject):
                 self._answer = self._numbers.get(question, ""), "\n".join(values)
                 self.progress.show_answer(*self._answer)
                 self._tell_news()
-            case SearchStarted() | SearchDone() | ThinkingStarted() | ThinkingDone():
+            case SearchStarted() | SearchDone():
+                self.progress.show_search(isinstance(event, SearchStarted))
+                self._tell_news()
+            case ThinkingStarted() | ThinkingDone():
                 self._tell_news()
             case HumanNeeded(text):
                 self._choices = event.choices

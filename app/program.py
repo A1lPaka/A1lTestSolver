@@ -15,7 +15,7 @@ from solver.model.installed_models import installed_models
 from solver.run.score_watch import ScoreWatch
 from solver.sources import ChromeLauncher
 from ui.avatar import AvatarFolder
-from ui.choices import StartChoice, TabRow
+from ui.choices import SolverChoice, StartChoice, TabRow
 from ui.settings_window import SettingsWindow
 from ui.start_window import StartWindow
 from ui.theme import Win98Theme
@@ -24,6 +24,7 @@ from ui.window import Win98Window
 
 TABS_PERIOD = 1.0       # сек
 MODELS_PERIOD = 3.0
+AVATARS_PERIOD = 3.0
 LAUNCH_TIMEOUT = 15     # сек: сколько ждать, пока браузер откроется
 
 
@@ -56,6 +57,8 @@ class Program(QObject):
         self._tabs_watcher.changed.connect(self.show_tabs)
         self._models_watcher = Watcher(installed_models, MODELS_PERIOD)
         self._models_watcher.changed.connect(self._settings.set_models)
+        self._avatars_watcher = Watcher(self._avatars.choices, AVATARS_PERIOD)
+        self._avatars_watcher.changed.connect(self._show_avatars)
         self._launch_timer = QTimer(self, singleShot=True, interval=LAUNCH_TIMEOUT * 1000)
         self._launch_timer.timeout.connect(self._on_launch_timeout)
 
@@ -65,6 +68,7 @@ class Program(QObject):
         saved = self._choice_file.load()
         self._settings = SettingsWindow(theme, saved.model, saved.persona, saved.solver, saved.has_avatar)
         self._settings.remembered_changed.connect(self._save_choice)
+        self._settings.avatar_chosen.connect(lambda name: self._background.do(lambda: self._avatars.choose(name)))
         self._settings.start_clicked.connect(self._start_run)
         self._screens = RunScreens(theme)
         self._screens.stop_clicked.connect(self._stop_run)
@@ -76,6 +80,7 @@ class Program(QObject):
         self._tray.show()
         self._tabs_watcher.start()
         self._models_watcher.start()
+        self._avatars_watcher.start()
 
     def stop(self) -> None:
         """Перед выходом. Тест ещё идёт — ждёт, пока модель выгрузится."""
@@ -88,6 +93,7 @@ class Program(QObject):
         self._background.stop()
         self._tabs_watcher.stop()
         self._models_watcher.stop()
+        self._avatars_watcher.stop()
         self._tray.hide()
 
     # --- какое окно видно ---
@@ -106,6 +112,11 @@ class Program(QObject):
         if tabs is not None:
             self._settings.set_tabs(tabs)
         self._switch_window(tabs is not None)
+
+    def _show_avatars(self, seen: tuple[list[str], str] | None) -> None:
+        """Папку avatars поменяли или в редакторе выбрали другого. None — она не прочиталась."""
+        if seen is not None:
+            self._settings.set_avatars(*seen)
 
     def _switch_window(self, is_browser_open: bool) -> None:
         if is_browser_open == self._is_browser_open:
@@ -130,7 +141,9 @@ class Program(QObject):
     def _start_run(self, choice: StartChoice) -> None:
         self._stop_score()
         # Папка читается перед каждым тестом: аватара могли настроить, пока программа работает.
-        self._screens.begin(self._avatars.load_chosen() if self._settings.has_avatar else None)
+        name = self._settings.avatar or self._avatars.chosen()
+        self._screens.begin(self._avatars.load(name) if self._settings.has_avatar else None,
+                            is_google=choice.solver is SolverChoice.GOOGLE)
         self._replace(self._settings)
         self._run = self._create_run(choice)
         self._run.happened.connect(self._on_event)

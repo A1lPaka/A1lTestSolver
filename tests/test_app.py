@@ -28,7 +28,7 @@ from ui.avatar_window import AvatarWindow
 from ui.choices import Persona, PersonaMode, SolverChoice, TabRow
 from ui.settings_window import SettingsWindow
 from ui.theme import Win98Theme
-from ui.widgets import CheckBox, CheckList, ListBox, Win98Button
+from ui.widgets import CheckList, ListBox, Win98Button
 
 LEFT = Qt.MouseButton.LeftButton
 PIXEL = 2
@@ -52,13 +52,17 @@ def window(application):
 
 
 def lists(window):
-    """Списки сверху вниз: тест, конспекты, модели, образ."""
-    return sorted(window.findChildren(ListBox), key=lambda box: box.y())
+    """Списки сверху вниз: тест, конспекты, модели. Аватары, если их список виден, в конце."""
+    return sorted((box for box in window.findChildren(ListBox) if not box.isHidden()), key=lambda box: box.y())
 
 
 def click_row(box, row):
     height = 13 if isinstance(box, CheckList) else 11
     QTest.mouseClick(box, LEFT, pos=QPoint(20 * PIXEL, (2 + height * row + 5) * PIXEL))
+
+
+def tick(box):
+    QTest.mouseClick(box, LEFT, pos=QPoint(10, 10))
 
 
 def start_button(window):
@@ -68,7 +72,7 @@ def start_button(window):
 # --- окно настроек ---
 
 def test_choice_has_everything(window):
-    tests, notes, models, _ = lists(window)
+    tests, notes, models = lists(window)
     assert not start_button(window).isEnabled()    # тест ещё не выбран
     click_row(tests, 0)
     click_row(notes, 1)
@@ -81,7 +85,7 @@ def test_choice_has_everything(window):
 
 
 def test_google_does_not_need_ollama(window):
-    tests, _, models, _ = lists(window)
+    tests, _, models = lists(window)
     click_row(tests, 0)
     for found in (None, [], ["другая:4b"]):    # Ollama не отвечает, пустая, нет нужной модели
         window.set_models(found)
@@ -132,15 +136,35 @@ def test_model_survives_silent_ollama(window):
 
 
 def test_character_is_optional(window):
-    tests, _, _, modes = lists(window)
-    edit = window.findChild(QLineEdit)
-    click_row(tests, 0)
-    assert not edit.isEnabled()
-    click_row(modes, 1)
-    assert edit.isEnabled() and start_button(window).isEnabled()
+    """Поле образа появляется вместе с галочкой, а написанное помнится и без неё."""
+    edit, low = window.findChild(QLineEdit), window.preferred_size().height
+    click_row(lists(window)[0], 0)
+    assert not edit.isVisible()
+    tick(window._persona)
+    assert edit.isVisible() and start_button(window).isEnabled() and window.preferred_size().height > low
     assert window.persona == Persona(PersonaMode.ON, "")
     QTest.keyClicks(edit, "pirate")
     assert window.choice.persona == Persona(PersonaMode.ON, "pirate")
+    tick(window._persona)
+    assert not edit.isVisible() and window.persona == Persona(PersonaMode.OFF, "pirate")
+    assert wait_for(lambda: window.height() == low * PIXEL)
+
+
+def test_avatar_list_is_for_several(window):
+    """Один аватар — только галочка. Несколько — под галочкой список, но лишь пока она стоит."""
+    box = window._avatar_list
+    window.set_avatars(["Кот"], "Кот")
+    tick(window._avatar)
+    assert not box.isVisible() and window.avatar == "Кот"
+    window.set_avatars(["Кот", "Маг", "Пёс", "Скрепка"], "Пёс")    # папку добавили, пока окно открыто
+    assert box.isVisible() and window.avatar == "Пёс"
+    chosen = []
+    window.avatar_chosen.connect(chosen.append)
+    assert wait_for(lambda: window.height() == window.preferred_size().height * PIXEL)
+    click_row(box, 0)
+    assert chosen == [window.avatar]
+    tick(window._avatar)
+    assert not box.isVisible()
 
 
 def test_check_list_by_keyboard(window):
@@ -304,7 +328,7 @@ def test_missing_chrome_can_be_retried(program, launcher):
 
 def test_persona_is_remembered(program):
     program.show_tabs(TABS)
-    click_row(lists(program._settings)[3], 1)
+    tick(program._settings._persona)
     assert wait_for(lambda: program._choice_file.load().persona.mode is PersonaMode.ON)
 
 
@@ -344,7 +368,7 @@ def test_avatar_replaces_answers(program):
     program._settings.set_models([MODEL])
     program.show_tabs(TABS)
     click_row(lists(program._settings)[0], 0)
-    QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+    tick(program._settings._avatar)
     assert wait_for(lambda: program._choice_file.load().has_avatar)
     QTest.mouseClick(start_button(program._settings), LEFT)
     window = program._screens.progress
@@ -379,6 +403,20 @@ def test_avatar_hears_news(running, monkeypatch):
         assert seen == expected, event
 
 
+@pytest.mark.parametrize("solver, expected", [
+    (SolverChoice.MODEL, ["think", "think", "search", "think"]), (SolverChoice.GOOGLE, ["search"] * 4)])
+def test_magnifier_is_for_search(program, solver, expected):
+    """Модель считает сама — раздумье, ищет в интернете — лупа. Google ищет всегда."""
+    screens, seen = program._screens, []
+    screens.begin(program._avatars.load("Agent_Avatar"), is_google=solver is SolverChoice.GOOGLE)
+    view = screens.progress._avatar
+    for event in (StageStarted(Stage.SOLVING), QuestionShown("1", "36 × 25"), SearchStarted(), SearchDone()):
+        screens.show_event(event)
+        seen.append(view._action)
+    screens.progress.close()
+    assert seen == expected
+
+
 def test_avatar_calls_human(running, monkeypatch):
     """Машет, когда нужна помощь, но не из-за вопроса, на который можно ответить в конце."""
     seen = []
@@ -407,7 +445,7 @@ def test_done_stays_on_screen(program, monkeypatch, has_avatar):
     program.show_tabs(TABS)
     click_row(lists(program._settings)[0], 0)
     if has_avatar:
-        QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+        tick(program._settings._avatar)
     QTest.mouseClick(start_button(program._settings), LEFT)
     window = program._screens.progress
     FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим", "8 из 10"))
@@ -500,7 +538,7 @@ def test_human_chooses_what_to_do_with_notes(program, monkeypatch, has_avatar):
     program.show_tabs(TABS)
     click_row(lists(program._settings)[0], 0)
     if has_avatar:
-        QTest.mouseClick(program._settings.findChild(CheckBox), LEFT, pos=QPoint(10, 10))
+        tick(program._settings._avatar)
     QTest.mouseClick(start_button(program._settings), LEFT)
     window, called, worked = program._screens.progress, [], []
     monkeypatch.setattr(window, "show_call", called.append)

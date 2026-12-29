@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent
 from PySide6.QtWidgets import QWidget
 
 from ui.area import Area
-from ui.avatar import Avatar, AvatarView, WorkRhythm
+from ui.avatar import Avatar, AvatarView, GoogleRhythm, ModelRhythm
 from ui.pictures import BUBBLE_TAIL, picture_from_rows
 from ui.pixel_widget import PixelWidget
 from ui.run_window import RunWindow
@@ -62,10 +62,16 @@ class AvatarWindow(RunWindow):
         self._stage.hide()
         self._question.hide()
         self._avatar = AvatarView(self, None)
-        self._rhythm = WorkRhythm(self, self._avatar.show_action)
+        self._google_rhythm = GoogleRhythm(self, self._avatar.show_action)
+        self._model_rhythm = ModelRhythm(self._avatar.show_action)
+        self._rhythm: GoogleRhythm | ModelRhythm = self._model_rhythm
         self._tail = BubbleTail(self)
 
-    def show_avatar(self, avatar: Avatar | None) -> None:
+    def show_avatar(self, avatar: Avatar | None, is_google: bool = False) -> None:
+        """is_google — отвечает Google, а не модель: работают они по-разному, и аватар тоже."""
+        self._rhythm.stop()
+        self._rhythm = self._google_rhythm if is_google else self._model_rhythm
+        self._rhythm.set_searching(False)
         self._avatar.show_avatar(avatar)
 
     def show_start(self) -> None:
@@ -78,6 +84,9 @@ class AvatarWindow(RunWindow):
             self._rhythm.hear_news()
         else:
             self._rhythm.stop()
+
+    def show_search(self, is_on: bool) -> None:
+        self._rhythm.set_searching(is_on)
 
     def show_call(self, is_on: bool) -> None:
         self._avatar.show_action("call", is_on)
