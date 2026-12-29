@@ -31,6 +31,10 @@ FINAL_BUTTON = re.compile(r"сдать|завершить|закончить|г�
 # Здесь «Готово» сдаёт весь тест. Старый агент её нажимал, новый оставляет человеку: остальное одинаково.
 # Нарочное отличие: системы уравнений новый агент считает сам, а в original/agent.py этого нет.
 SYSTEM_HINT = re.compile(r"\n   🧮 [^\n]*?: система: [^\n]*")
+# Последний вопрос — карточки. Когда все лежат на местах, старый агент переставал видеть вопрос, а новый видит нарочно:
+# так он проверяет и поправляет разложенное. Поэтому в самом конце новый пишет на одну строку больше.
+FILLED_CARDS_PAGES = "16a_smeshannyy_legkiy 22a_angliyskiy_slozhnyy".split()
+FILLED_CARDS_LINE = "\nУже отвечено на странице: 1 (их не трогай)."
 DONE_PAGES = "01c_odin_vopros 04c_pary_drag 13a_polzunok 13e_slovo_v_tekste 14a_nevernoe".split()
 
 
@@ -51,6 +55,9 @@ def _check_page(original: ModuleType, name: str, steps: int) -> Playthrough:
         old.seen.pop()   # старый увидел результат, новый — вопросы и финальную кнопку
         assert "видна финальная кнопка «Готово»" in new.seen.pop()
     new.seen = [SYSTEM_HINT.sub("", text) for text in new.seen]
+    if name in FILLED_CARDS_PAGES and steps == FULL_STEPS:
+        assert FILLED_CARDS_LINE in new.seen[-1], "разложенные карточки больше не видны"
+        new.seen[-1] = new.seen[-1].replace(FILLED_CARDS_LINE, "")
     assert new.seen == old.seen, "по-разному увидел страницу"
     assert new.replies == old.replies, "по-разному поставил ответы"
     assert new.pages == old.pages, "после ответов страница выглядит по-разному"
