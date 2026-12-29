@@ -96,6 +96,7 @@ class RunScreens(QObject):
     def _show_report(self, event: Finished) -> None:
         if event.outcome is Outcome.FAILED:
             self._show_end("Ошибка", "Тест прерван ошибкой", self._errors or [UNKNOWN_ERROR])
+            self.progress.show_broken()
         elif event.outcome is Outcome.DONE:
             self._show_end("Готово", "Тест завершён", [*self._warnings, f"{REMINDER}."])
         elif event.summary:

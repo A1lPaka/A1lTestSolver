@@ -24,12 +24,13 @@ MS_STEP = 10
 SIZE_STEP = 0.25
 ANIMATION_NAMES = ["Пробуждение, один раз", "Покой, по кругу", "Начало поиска, один раз", "Поиск, по кругу",
                    "Начало раздумий, один раз", "Раздумья, по кругу",
-                   "Поднимает руку, один раз", "Зовёт человека, по кругу"]    # как в ANIMATIONS
+                   "Начало ожидания, один раз", "Ожидание помощи, по кругу", "Ошибка, по кругу"]    # как в ANIMATIONS
 
 
 def _without_missing(settings: AvatarSettings, frames: dict) -> AvatarSettings:
     """Кадр могли удалить из папки, пока он стоял на ленте."""
-    return replace(settings, **{animation: tuple(step for step in getattr(settings, animation) if step.frame in frames)
+    pairs = tuple(pair for pair in settings.replacements if all(frame in frames for frame in pair))
+    return replace(settings, replacements=pairs, **{animation: tuple(step for step in getattr(settings, animation) if step.frame in frames)
                                 for animation in ANIMATIONS})
 
 
@@ -93,6 +94,12 @@ class EditorWindow(Win98Window):
         self._ms_to = NumberField(self._time_row, "Случайно до, мс", (0, MS_LIMITS[1]), MS_STEP)
         self._ms_to.changed.connect(lambda ms: self._change_step(ms_to=round(ms)))
         self._time_row.put(self._ms, self._ms_to)
+        self._repeats_row = Row(self)
+        self._repeats_from = NumberField(self._repeats_row, "Повторов, от", LIMITS["repeats_from"])
+        self._repeats_from.changed.connect(lambda count: self._change("repeats_from", repeats_from=round(count)))
+        self._repeats_to = NumberField(self._repeats_row, "Случайно до", LIMITS["repeats_to"])
+        self._repeats_to.changed.connect(lambda count: self._change("repeats_to", repeats_to=round(count)))
+        self._repeats_row.put(self._repeats_from, self._repeats_to)
         self._fill_row = Row(self)
         numbers = Row(self._fill_row)
         self._first = NumberField(numbers, "Кадры с", (0, 9999))
@@ -201,6 +208,8 @@ class EditorWindow(Win98Window):
         self._size.show_value(settings.size)
         self._back.set_text(settings.background)
         self._dots.set_checked(settings.has_dots)
+        self._repeats_from.show_value(settings.repeats_from)
+        self._repeats_to.show_value(settings.repeats_to)
 
     def _change(self, what: str, **values: object) -> None:
         """what — что меняют. Несколько правок подряд с одним what отменяются разом: удержанная стрелка, набор числа.
@@ -258,6 +267,8 @@ class EditorWindow(Win98Window):
         is_chosen = current >= 0
         for part in (self._time_row, self._copy, self._delete):
             part.setEnabled(is_chosen)
+        repeated = dict(settings.replacements)    # без таких кадров на ленте повторять нечего
+        self._repeats_row.setEnabled(any(step.frame in repeated for step in self._steps))
         self._undo.setEnabled(bool(self._past))
         if is_chosen:
             step = self._steps[current]
@@ -359,8 +370,8 @@ class EditorWindow(Win98Window):
 
     def _bottom(self) -> list[tuple[PixelWidget, int]]:
         gap, near = self.theme.sizes.gap, self.theme.sizes.label_gap
-        return [(self._strip_label, near), (self._strip, gap), (self._time_row, gap), (self._step_row, gap),
-                (self._fill_row, 2 * gap), (self._end_row, 0)]
+        return [(self._strip_label, near), (self._strip, gap), (self._time_row, gap), (self._repeats_row, gap),
+                (self._step_row, gap), (self._fill_row, 2 * gap), (self._end_row, 0)]
 
     def content_height(self) -> int:
         return (self.theme.sizes.avatar_height + self.theme.sizes.gap

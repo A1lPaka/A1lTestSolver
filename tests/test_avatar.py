@@ -120,7 +120,9 @@ def test_frame_saved_twice(folder):
 
 def test_nothing_above_hair(folder):
     """Кисти, которые уходят за низ холста, не должны вылезать наверху: над волосами пусто."""
-    for image in folder.load(MINE).frames.values():
+    avatar = folder.load(MINE)
+    bolts = {step.frame for step in avatar.settings.error} | {opened for _, opened in avatar.settings.replacements}    # молнии, наоборот, улетают вверх
+    for image in (image for frame, image in avatar.frames.items() if frame not in bolts):
         assert not any(image.pixelColor(x, y).alpha() for y in range(15) for x in range(image.width()))
 
 
@@ -245,6 +247,32 @@ def test_mine_waves(folder):
     view.show_action("call", False)
     view._end_action("call")
     assert [frame for frame, _ in life(view, 6)][-5:] == [241, 240, 239, 238, 23]
+
+
+def test_error_blinks_differently(folder):
+    """Моргает каждый круг случайное число раз. Лишние моргания заменяются открытыми глазами, длина круга та же."""
+    folder.save("Кот", AvatarSettings(idle=(Step(1),), error=(Step(2), Step(3), Step(2), Step(3), Step(2), Step(3)),
+                                      repeats_from=1, repeats_to=2, replacements=((3, 4),)))
+    _, view = view_of(folder.load("Кот"))
+    view.play_action("error")
+    seen = [frame for frame, _ in life(view, 6 * 50)]
+    assert {tuple(seen[start:start + 6]) for start in range(0, len(seen), 6)} == {(2, 3, 2, 4, 2, 4), (2, 3, 2, 3, 2, 4)}
+
+
+def test_mine_breaks(folder):
+    """Ошибка важнее всего, даже просьбы о помощи. Зрачки кружатся, потом он моргает от 3 до 6 раз."""
+    avatar = folder.load(MINE)
+    _, view = view_of(avatar)
+    view.play_action("call")
+    life(view, 5)
+    view.show_action("error", True)
+    seen = [frame for frame, _ in life(view, 6 + 36 * 60)]
+    start = seen.index(255)
+    assert start <= 6 and 242 not in seen[start:]
+    closed = dict(avatar.settings.replacements)
+    rounds = [seen[place:place + 36] for place in range(start, len(seen) - 35, 36)]
+    assert all(one[:3] == [255, 256, 257] for one in rounds)
+    assert {sum(frame in closed for frame in one) for one in rounds} == {3, 4, 5, 6}
 
 
 def test_undrawn_thinking_stays_search(folder):
@@ -375,6 +403,22 @@ def test_time_of_one_place(editor):
     assert editor.avatar.settings.idle[:2] == (Step(1), Step(1, 200, 400))
     type_text(editor._ms, "5")    # слишком мало: остаётся последнее подходящее
     assert editor.avatar.settings.idle[1].ms == 200
+
+
+def test_repeats_are_set(editor, folder):
+    """Поля работают только там, где есть что повторять. Число можно отменить и сохранить."""
+    assert not editor._repeats_row.isEnabled()
+    editor._names.select(0)
+    editor._animations.select(8)
+    assert editor._repeats_row.isEnabled() and editor._view._frame == 255
+    type_text(editor._repeats_from, "1")
+    type_text(editor._repeats_to, "2")
+    assert (editor.avatar.settings.repeats_from, editor.avatar.settings.repeats_to) == (1, 2)
+    click(editor._undo)
+    assert editor.avatar.settings.repeats_to == 6 and editor._repeats_to.value == 6
+    click(editor._save)
+    assert wait_for(lambda: folder.load(MINE).settings.repeats_from == 1)
+    assert folder.load(MINE).settings == editor.avatar.settings
 
 
 def test_fill_from_range(editor):

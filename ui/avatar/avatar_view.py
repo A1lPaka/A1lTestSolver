@@ -1,4 +1,5 @@
-"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет, ИИ думает или нужен человек — это видно по нему."""
+"""Окошко с аватаром: он выезжает снизу, просыпается, потом покой по кругу. Программа ищет, ИИ думает,
+нужен человек или случилась ошибка — это видно по нему."""
 from collections.abc import Iterator
 from dataclasses import replace
 from functools import partial
@@ -17,7 +18,7 @@ from ui.theme import Win98Theme
 RISE_MS = 700      # сколько выезжает снизу
 WAIT_MS = 1000     # показывать нечего: как часто проверять, не появилось ли
 # Занятие кончилось: сколько ещё ждать нового такого же, иначе аватар дёргался бы на каждом вопросе. Человек помог — руку опускает сразу.
-ACTION_END_MS = {"call": 0, "think": 2000, "search": 2000}
+ACTION_END_MS = {"error": 0, "call": 0, "think": 2000, "search": 2000}
 LONG_MS = 500      # такой долгий кадр посреди занятия не досматривает, если пора заняться другим
 READY_LIMIT = 80   # сколько готовых кадров помнить: в поиске их сотни, а новый готовится за пару миллисекунд
 USUAL_ZOOM = 2     # точка окна при масштабе Windows 100 %: для него указан размер в настройках аватара
@@ -191,7 +192,7 @@ class AvatarView(PixelWidget):
             yield 0, WAIT_MS    # аватаров нет
 
     def _act(self, action: str) -> Iterator[tuple[int, int]]:
-        """Достал лупу, задумался или поднял руку, занят, пока это не кончится, и вернулся обратно."""
+        """Достал лупу, задумался, поднял руку или сломался. Занят, пока это не кончится, потом возвращается обратно."""
         self._is_calm = False
         start = self._avatar.settings.start_of(action)
         for step in start:
@@ -199,11 +200,15 @@ class AvatarView(PixelWidget):
         if action != "search":    # строка в лупе бежит дальше с того же места, остальное каждый раз сначала
             self._places[action] = 0
         self._doing = action
+        skipped: dict[int, int] = {}
         while self._action == action:
             steps = self._avatar.settings.loop_of(action)
-            step = steps[self._places[action] % len(steps)]
+            place = self._places[action] % len(steps)
+            if place == 0:
+                skipped = self._avatar.settings.skipped_repeats(steps)
+            step = steps[place]
             self._places[action] += 1
-            yield step.frame, step.duration()
+            yield skipped.get(place, step.frame), step.duration()
         self._doing = ""
         for step in reversed(start):
             yield step.frame, step.duration()

@@ -69,6 +69,9 @@ class RunWindow(Win98Window):
     def show_call(self, is_on: bool) -> None:
         """Ждём ли человека. Аватар машет ему рукой, а что нужно сделать, написано в окне: см. show_request."""
 
+    def show_broken(self) -> None:
+        """Тест прервался ошибкой. Аватар показывает это сам, а что случилось, написано в окне: см. show_finished."""
+
     def show_stopping(self) -> None:
         """Остановка занимает до 20 секунд: надо выгрузить модель. Второй раз нажимать незачем."""
         self._stop.set_text("Останавливаю...")
