@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from playwright.async_api import async_playwright
 
 from solver.answers import WRITER_CLASSES, AnswerError
 from solver.events import AnswerGiven, HelpNeeded, Listener
@@ -11,6 +12,7 @@ from solver.page import PageButton, PageSnapshot, TestPage
 from solver.page_js import _PROGRESS_JS
 from solver.questions import Question, QuestionRules, QuestionType
 from solver.run.settings import Settings
+from solver.session import TestSession
 from solver.session.answer_book import AnswerBook
 from solver.session.answerer import Answerer
 from solver.session.navigator import Navigator
@@ -198,11 +200,41 @@ class FakeNavigator:
         return ""
 
 
+class FakeMissed:
+    async def check(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("second, warnings", [
+    ("<p>2. Нажмите на рисунке на хвост кота.</p><svg width=50 height=50></svg>", ["2"]),
+    ("<p>2. Сколько хвостов у кота?</p><label><input type=radio name=b>1</label><label><input type=radio name=b>2</label>", []),
+    ("", []),
+])
+def test_model_warns_about_missed_question_once(second: str, warnings: list[str]) -> None:
+    events: list[HelpNeeded] = []
+
+    async def play() -> None:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            session = TestSession(Settings(ai_mode=False), TestSubject(), ReferenceLibrary(Settings()), events.append)
+            session.tab.browser, session.tab.page = browser, await browser.new_page()
+            await session.tab.page.set_content(
+                "<main><section><p>1. Сколько ног у кота?</p><label><input type=radio name=a>3</label>"
+                f"<label><input type=radio name=a>4</label></section><section>{second}</section><button>Сдать тест</button></main>")
+            await session.observe()
+            result = await session.answer(1, ["4"])
+            assert "ответ поставлен" in result.extracted_content
+            await session.observe()
+            await browser.close()
+    asyncio.run(play())
+    assert [event.text.split()[1] for event in events if isinstance(event, HelpNeeded)] == warnings
+
+
 class TestAnswerer:
     @staticmethod
     def answerer(question: Question, book: AnswerBook, *accepted: str, tell: Listener = lambda event: None) -> Answerer:
         return Answerer(TestPage(), FakeReader(PageSnapshot([question])), FakeWaiter(), [FakeWriter(*accepted)],
-                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch(Settings()), tell)
+                        FakeNavigator(), book, SearchHints(QuestionRules()), WebSearch(Settings()), FakeMissed(), tell)
 
     @pytest.mark.parametrize("value", ["Аполлона", "Аполона", "]}**Аполлона**"])
     def test_forgives_typo_and_broken_json(self, value: str) -> None:

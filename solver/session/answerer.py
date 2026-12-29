@@ -11,6 +11,7 @@ from ..questions import OptionMatcher, Question
 from ..sources import WebSearch
 from ..text import clean, short
 from .answer_book import AnswerBook, AnswerRecord
+from .missed_question import MissedWarning
 from .navigator import Navigator
 from .search_hints import SearchHints
 
@@ -24,7 +25,7 @@ class Answerer:
 
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, writers: list[AnswerWriter],
                  navigator: Navigator, book: AnswerBook, hints: SearchHints, search: WebSearch,
-                 tell: Listener) -> None:
+                 missed: MissedWarning, tell: Listener) -> None:
         self._tab = tab
         self._reader = reader
         self._waiter = waiter
@@ -33,6 +34,7 @@ class Answerer:
         self._book = book
         self._hints = hints
         self._search = search
+        self._missed = missed
         self._tell = tell
         self._inexact: dict[str, int] = {}   # сколько раз модель написала вариант неточно
 
@@ -62,6 +64,7 @@ class Answerer:
             values = nearest   # ответ стоит: дальше всё как после обычного ответа
             self._book.last_action_failed = False
         record = self._record(number, question, values)
+        await self._missed.check()   # до «Далее»: потом вопроса уже не увидеть
         record.after = await self._navigator.go_on(question, before)
         return ActionResult(
             extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {record.after}".strip(),

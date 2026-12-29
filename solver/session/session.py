@@ -17,6 +17,7 @@ from .ai_adviser import AiAdviser
 from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
+from .missed_question import MissedWarning
 from .navigator import Navigator
 from .numbering import find_by_number
 from .page_look import PageLook
@@ -63,8 +64,9 @@ class TestSession:
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book, settings)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
         self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, self.book)
+        self._missed = MissedWarning(self.tab, self._reader, self.result, self.book, tell)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
-                                  self.search, tell)
+                                  self.search, self._missed, tell)
         self._unknown_number = ""         # о каком нераспознанном вопросе уже сообщили
 
     @property
@@ -163,6 +165,8 @@ class TestSession:
             self.all_done = False
             self._tell_unknown(unseen_number)
             return self._describer.describe_unknown_question(unseen_number)
+        if not unanswered:
+            await self._missed.check()   # вопрос мог оказаться один на своей странице
         for question in self.shown:
             if question.has_lists and not question.rows[0].choices:
                 await self._dropdowns.look_inside(question)

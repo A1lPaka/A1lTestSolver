@@ -1,9 +1,14 @@
 """Вопросы, которых чтение страницы не заметило: самодельная ручка, поле с датой."""
+import asyncio
+import logging
 import re
 
-from ..page import PageSnapshot, TestPage
+from ..action_log import why
+from ..events import HelpNeeded, Listener
+from ..page import PageSnapshot, QuestionReader, ResultReader, TestPage
 from ..questions import Question
 from ..text import _norm
+from .answer_book import AnswerBook
 
 _PAGE_JS = """() => {
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=search]';
@@ -20,6 +25,7 @@ _NUMBERED_LINE_RE = re.compile(rf"^\s*{_NUMBER}+(\S.{{8,}})$", re.M | re.I)
 _NUMBER_RE = re.compile(rf"^\W*{_NUMBER}", re.I)
 _TAIL = 25   # знаков: по концу строки узнаём вопрос, даже если его начало обрезано
 UNKNOWN = "без номера"
+_LOOK_AGAIN = 1.0   # сек: вопрос мог ещё дорисовываться
 
 
 class MissedQuestion:
@@ -69,3 +75,38 @@ class MissedQuestion:
         return [question.text, *question.option_texts, *question.row_labels, *(field.label for field in question.fields),
                 *(card.text for card in question.cards), *(place.text for place in question.places),
                 *question.pairs.left, *question.pairs.right, *question.table.rows]
+
+
+class MissedWarning:
+    """Решатель с моделью человека не ждёт, поэтому только предупреждает: о каждом незамеченном вопросе один раз."""
+
+    def __init__(self, tab: TestPage, reader: QuestionReader, result: ResultReader, book: AnswerBook, tell: Listener) -> None:
+        self._missed = MissedQuestion(tab)
+        self._reader = reader
+        self._result = result
+        self._book = book
+        self._tell = tell
+        self._warned: set[str] = set()
+
+    async def check(self) -> None:
+        """Всё известное на странице отвечено — не остался ли на ней вопрос, которого программа не видит."""
+        try:
+            number = await self._find()
+            if not number or number in self._warned:
+                return
+            await asyncio.sleep(_LOOK_AGAIN)
+            if await self._find() != number or await self._result.is_result_page():
+                return
+        except Exception as error:   # страница как раз сменилась: из-за предупреждения ответ терять нельзя
+            logging.info("👁️ Проверить, нет ли незамеченных вопросов, не вышло: %s", why(error))
+            return
+        self._warned.add(number)
+        logging.info("👁️ Вопрос %s есть на странице, но не распознан — предупреждаю человека.", number)
+        self._tell(HelpNeeded(f"Вопрос {number} не распознан, программа на него не ответит. Ответьте на него сами перед сдачей теста."))
+
+    async def _find(self) -> str:
+        snapshot = await self._reader.read()
+        if not self._book.answers or self._book.unanswered(snapshot):
+            return ""
+        log = self._book.log
+        return await self._missed.find(snapshot, [record.question for record in log], [value for record in log for value in record.values])

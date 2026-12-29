@@ -12,6 +12,7 @@ from ..run.test_solver import TestSolver
 from ..session import AnswerRecord
 from ..session.answer_book import AnswerBook
 from ..session.finish_guard import FinishGuard
+from ..session.missed_question import MissedQuestion
 from ..session.page_look import PageLook
 from ..sources import ChromeTab
 from ..text import short
@@ -20,7 +21,6 @@ from .google_adviser import Advice, GoogleAdviser
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
 from .human_help import HumanHelp
-from .missed_question import MissedQuestion
 from .question_camera import QuestionCamera
 from .steady_reader import SteadyReader
 

@@ -22,7 +22,7 @@ from solver.google.exact_answer import ExactAnswer
 from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
-from solver.google.missed_question import MissedQuestion
+from solver.session.missed_question import MissedQuestion
 from solver.google.question_camera import QuestionCamera
 from solver.page import PageSnapshot
 from solver.page_js import _ANALYZE_JS
