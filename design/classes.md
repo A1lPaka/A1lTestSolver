@@ -71,6 +71,7 @@ flowchart TD
 | `PageDescriber`, `PageView` | собирает весь блок «ВОПРОСЫ НА СТРАНИЦЕ» | `describer.py` |
 | `QuestionLines` | помнит тексты вопросов, чтобы условие задачи не сошло за результат теста | `question_lines.py` |
 | `ResultReader`, `ScoreText` | узнаёт страницу результата и находит в тексте балл | `result.py` |
+| `ResultPlace` | где искать балл, когда от Chrome уже отключились: фрейм и тексты вопросов | `result.py` |
 
 ### Ход теста: `solver/session/` (этап 5.4, готово)
 
@@ -160,7 +161,9 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Settings` | все настройки одним объектом | `settings.py` |
 | `ConsoleApp` | спрашивает в консоли, какие вкладки взять | `console_app.py` |
 | `EventPrinter` | печатает события словами; всё напечатанное попадает в лог | `event_printer.py` |
-| `TestRun` | один запуск от подготовки до отчёта: `run` и `stop` | `test_run.py` |
+| `TestRun` | один запуск от подготовки до отчёта: `run`, `stop` и `choose` — что решил человек | `test_run.py` |
+| `HumanQuestion` | вопрос с кнопками: работа стоит, пока человек не выберет | `human_question.py` |
+| `ScoreWatch` | после теста тихо ждёт балла: человек сдаёт тест сам, программа только читает | `score_watch.py` |
 | `TestSolver` | общее для решателей: проверить, подключиться, решить, остановить, отпустить | `test_solver.py` |
 | `ModelSolver` | решатель на модели из Ollama: browser-use и `TestSession` | `model_solver.py` |
 | `TestPreparation` | до первого вопроса: конспекты, тема, текст произведения | `preparation.py` |
@@ -215,11 +218,11 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `HelpNeeded` | вопрос стоит проверить самому: пропущен, отвечен догадкой или не распознан |
 | `ThinkingStarted`, `ThinkingDone` | ИИ думает над ответом; больше не думает. Сообщают `GoogleChat` и `QuizModel` |
 | `SearchStarted`, `SearchDone` | программа ищет в интернете; поиск кончился. Google ищет всё решение, модель — только когда ей нужно |
-| `HumanNeeded`, `HumanDone` | работа стоит и ждёт человека (где — `HumanPlace`); человек справился |
+| `HumanNeeded`, `HumanDone` | работа стоит и ждёт человека (где — `HumanPlace`, какие кнопки — `HumanChoice`); человек справился |
 | `ErrorHappened` | работа прервана ошибкой |
 | `Finished` | всегда последнее: чем кончилось (`Outcome`), ответы, результат, время |
 
-Рядом с `ConsoleApp` встанет окно: оно будет пользоваться тем же `TestRun`.
+Консоль (`ConsoleApp`) и окно (`RunThread`) пользуются одним и тем же `TestRun`.
 
 ## Что останется функциями
 
@@ -245,7 +248,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 |---|---|---|
 | `Win98Theme` | весь вид: цвета, размеры, шрифт, увеличение точки | `theme.py` |
 | `SmoothFont` | шрифт MS W98 UI из `ui/fonts`: обычный для текста, жирный для заголовка | `smooth_font.py` |
-| `fit_to_screen()` | размер точки под масштаб Windows | `screen_fit.py` |
+| `fit_to_screen()` | размер точки под масштаб Windows и высоту экрана | `screen_fit.py` |
 | `Area` | движок расстановки: от свободного места отрезают куски под детали | `area.py` |
 | `Canvas` | рисует рамки, текст и значки | `canvas.py` |
 | `PixelWidget` | основа деталей: крупные точки, расстановка, смена вида | `pixel_widget.py` |
@@ -264,6 +267,7 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `FilmStrip` | лента кадров в ней, одной строкой: выбрать, перетащить | `avatar_editor/film_strip.py` |
 | `MovePad` | крест из стрелок: сдвигает аватара в окошке | `avatar_editor/move_pad.py` |
 | `ReportWindow` | ответы, если тест остановили | `report_window.py` |
+| `QuestionWindow` | вопрос и одна-две кнопки | `question_window.py` |
 | `TabRow`, `SolverChoice`, `Persona`, `StartChoice` | что показано и что выбрано в настройках, только данные | `choices.py` |
 | `TrayIcon` | значок возле часов и его меню | `tray_icon.py` |
 | `Showcase`, `ShowcaseWindow` | витрина деталей | `showcase.py` |
@@ -277,6 +281,9 @@ JavaScript для этих страниц лежит рядом, в `page_script
 | `Program` | какое окно сейчас видно и что делать по кнопкам | `program.py` |
 | `RunThread` | один тест в своём потоке: выбор из окна отдаёт агенту, события агента — окну | `run_thread.py` |
 | `RunScreens` | окна одного теста: что показать по каждому событию | `run_screens.py` |
+| `ScoreThread` | ждёт балла в своём потоке, пока открыт итог | `score_thread.py` |
+| `SingleCopy` | программа открыта в одном экземпляре: замок и разговор двух копий | `single_copy.py` |
+| `SecondStart` | второй запуск: закрыть прежнюю копию, а посреди теста сначала спросить | `second_start.py` |
 | `Background` | мелкие дела вне потока окна: сохранить настройки, открыть Chrome | `background.py` |
 | `Watcher` | в своём потоке смотрит, что изменилось, и сообщает окну | `watcher.py` |
 | `BrowserTabs` | вкладки Chrome в том виде, в каком их показывает окно; вывести вкладку вперёд | `browser_tabs.py` |
