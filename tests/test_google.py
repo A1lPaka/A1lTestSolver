@@ -507,6 +507,13 @@ def test_captcha_waits_for_human(monkeypatch: pytest.MonkeyPatch) -> None:
     assert events[0].tab_id == "вкладка Google"   # её откроет щелчок по уведомлению
 
 
+def test_closed_captcha_window_is_not_waited_for() -> None:
+    """Человек закрыл окно с капчей: адрес у закрытой страницы прежний, но ждать в ней уже нечего."""
+    page = SimpleNamespace(url="https://www.google.com/sorry/index", is_closed=lambda: True)
+    state = asyncio.run(AiModePage(page).state())
+    assert state.trouble and not state.is_captcha and not state.needs_human   # значит, чат начнётся в новом окне
+
+
 # --- вопросы картинками ---
 def test_pictures_in_options() -> None:
     """Отмеченный вариант на этой странице выглядит иначе: программа не должна спрашивать о вопросе второй раз."""

@@ -61,6 +61,7 @@ _CAPTCHA_PATH = "/sorry/"
 _SIGN_IN_HOST = "accounts.google."
 _CAPTCHA = "капча"
 _SIGN_IN = "просит вход"
+_CLOSED = "окно закрыли"
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class AiPageState:
     answer: str = ""
     is_done: bool = False
     is_started: bool = False   # на последнее сообщение уже отвечает, пусть и думает
-    trouble: str = ""   # почему ответа не будет: «капча», «просит вход»; пусто — всё в порядке
+    trouble: str = ""   # почему ответа не будет: «капча», «просит вход», «окно закрыли»; пусто — всё в порядке
 
     @property
     def is_captcha(self) -> bool:
@@ -124,6 +125,8 @@ class AiModePage:
         return await tab_id(self._page)
 
     async def state(self) -> AiPageState:
+        if self._page.is_closed():   # адрес у закрытой страницы остаётся прежним, и капчу ждали бы вечно
+            return AiPageState(trouble=_CLOSED)
         address = urlparse(self._page.url)
         if address.path.startswith(_CAPTCHA_PATH):
             return AiPageState(trouble=_CAPTCHA)

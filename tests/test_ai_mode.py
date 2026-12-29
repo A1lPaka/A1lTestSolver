@@ -77,6 +77,9 @@ class FakeGooglePage:
         self._states, self._redirect = list(states), redirect
         self.url, self.opened = "", []
 
+    def is_closed(self) -> bool:
+        return False
+
     async def goto(self, url: str, **_: Any) -> None:
         self.opened.append(url)
         self.url = self._redirect or url
