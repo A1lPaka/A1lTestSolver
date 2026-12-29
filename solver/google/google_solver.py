@@ -3,7 +3,7 @@ import logging
 
 from ..answers import WRITER_CLASSES, AnswerError, Mouse
 from ..events import AnswerGiven, HelpNeeded, Listener, QuestionShown, searching
-from ..page import PageSnapshot, QuestionWaiter, ResultReader, TestPage
+from ..page import PageSnapshot, QuestionWaiter, ResultPlace, ResultReader, TestPage
 from ..privacy import PrivacyFilter
 from ..questions import Question, QuestionRules
 from ..run.preparation import TestPreparation
@@ -88,6 +88,10 @@ class GoogleSolver(TestSolver):
 
     async def read_score(self) -> str:
         return await self._result.final_score()
+
+    @property
+    def result_place(self) -> ResultPlace:
+        return self._result.place
 
     async def release(self) -> None:
         for close in (self._chat.close, self._tab.close):

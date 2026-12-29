@@ -8,9 +8,11 @@ from app.browser_tabs import BrowserTabs
 from app.run_screens import RunScreens
 from app.run_thread import RunThread
 from app.saved_choice import ChoiceFile, SavedChoice
+from app.score_thread import ScoreThread
 from app.watcher import Watcher
 from solver.events import Event, Finished, HumanChoice, HumanDone, HumanNeeded, Outcome
 from solver.model.installed_models import installed_models
+from solver.run.score_watch import ScoreWatch
 from solver.sources import ChromeLauncher
 from ui.avatar import AvatarFolder
 from ui.choices import StartChoice, TabRow
@@ -39,6 +41,8 @@ class Program(QObject):
         self._create_run = create_run
         self._avatars = avatars or AvatarFolder()
         self._run: RunThread | None = None           # тест, который идёт сейчас
+        self._score: ScoreThread | None = None       # ждёт балла после теста, пока открыт его итог
+        self._old_scores: set[ScoreThread] = set()   # уже не нужны, но ещё отключаются от Chrome
         self._human_tab = ""                         # вкладка, где ждут человека; пусто — не ждут
         self._is_quitting = False
         self._background = Background()
@@ -78,6 +82,9 @@ class Program(QObject):
         if self._run is not None:
             self._run.stop()
             self._run.wait()
+        self._stop_score()
+        for thread in self._old_scores:
+            thread.wait()
         self._background.stop()
         self._tabs_watcher.stop()
         self._models_watcher.stop()
@@ -121,6 +128,7 @@ class Program(QObject):
     # --- тест ---
 
     def _start_run(self, choice: StartChoice) -> None:
+        self._stop_score()
         # Папка читается перед каждым тестом: аватара могли настроить, пока программа работает.
         self._screens.begin(self._avatars.load_chosen() if self._settings.has_avatar else None)
         self._replace(self._settings)
@@ -159,7 +167,7 @@ class Program(QObject):
 
     def _finish_run(self, outcome: Outcome) -> None:
         self._run.wait()    # последнее событие уже пришло, потоку осталось доли секунды
-        self._run = None
+        watch, self._run = self._run.score_watch, None
         progress = self._screens.progress
         if self._is_quitting:
             self.quit_asked.emit()
@@ -170,8 +178,31 @@ class Program(QObject):
             self._replace(progress)
         else:    # окно остаётся как было: открытое на экране, спрятанное в трее
             self._tray.notify(*self._screens.notice)
+            if watch is not None:
+                self._wait_score(watch)
+
+    # --- балл после теста ---
+
+    def _wait_score(self, watch: ScoreWatch) -> None:
+        self._score = ScoreThread(watch)
+        self._score.found.connect(self._show_score)
+        self._score.start()
+
+    def _show_score(self, score: str) -> None:
+        if self._score is not None:    # итог уже закрыли — показывать негде, но в журнале балл есть
+            self._screens.show_score(score)
+
+    def _stop_score(self) -> None:
+        """Поток нельзя бросить на ходу: хранится, пока сам не закончит."""
+        for thread in [thread for thread in self._old_scores if thread.isFinished()]:
+            self._old_scores.discard(thread)
+        if self._score is not None:
+            self._score.stop()
+            self._old_scores.add(self._score)
+            self._score = None
 
     def _leave_report(self) -> None:
+        self._stop_score()
         old = self._window
         self._screens.close_report()
         self._replace(old)

@@ -2,6 +2,8 @@
 import asyncio
 import logging
 import time
+from dataclasses import replace
+from functools import partial
 
 from ..events import ErrorHappened, Event, Finished, HumanChoice, Listener, Note, Outcome, Stage, StageStarted
 from ..sources import Chrome, ChromeTab
@@ -10,11 +12,11 @@ from .human_question import HumanQuestion
 from .preparation import TestPreparation
 from .report import Report
 from .run_log import RunLog
+from .score_watch import ScoreWatch
 from .settings import Settings
 from .solvers_list import create_solver
 
-_SCORE_TIMEOUT = 25
-_SCORE_TIMEOUT_STOPPED = 5   # остановили вручную: берём результат, только если он уже на экране
+_SCORE_TIMEOUT = 5   # сек: берём результат, только если он уже на экране; появится позже — заметит ScoreWatch
 _FAILED = {
     Stage.PREPARING: "Не удалось подготовиться к тесту",
     Stage.CONNECTING: "Не удалось подключить агента к вкладке с тестом",
@@ -43,6 +45,7 @@ class TestRun:
         self._work: asyncio.Task | None = None   # подготовка и решение: то, что прерывает stop
         self._loop: asyncio.AbstractEventLoop | None = None
         self._is_stopped = False
+        self.score_watch: ScoreWatch | None = None   # после теста: кто дождётся балла; пусто — ждать нечего
 
     async def run(self, test_tab: ChromeTab, note_tabs: list[ChromeTab]) -> Outcome:
         """Весь тест. Один объект — один запуск."""
@@ -51,7 +54,10 @@ class TestRun:
         try:
             outcome = await self._do_work(test_tab, note_tabs)
             if self._stage is Stage.SOLVING:   # отчёт нужен, даже если решение прервали
-                report = await self._make_report(test_tab, outcome)
+                report = await self._make_report(test_tab)
+                if outcome is Outcome.DONE and not report.score:
+                    self.score_watch = ScoreWatch(self._chrome, test_tab, self._solver.result_place,
+                                                  partial(self._save_late_score, report))
         finally:
             await self._solver.release()
         self._tell(Finished(outcome, report.summary, report.score, report.seconds) if report else Finished(outcome))
@@ -130,17 +136,17 @@ class TestRun:
         self._log.attach()
 
     # --- отчёт ---
-    async def _make_report(self, test_tab: ChromeTab, outcome: Outcome) -> Report:
+    async def _make_report(self, test_tab: ChromeTab) -> Report:
         seconds = time.perf_counter() - self._started_at
         self._tell(StageStarted(Stage.READING_SCORE))
-        score = await self._read_score(_SCORE_TIMEOUT_STOPPED if outcome is Outcome.STOPPED else _SCORE_TIMEOUT)
+        score = await self._read_score()
         report = Report(test_tab, self._solver.answers, self._solver.steps, score, seconds)
         self._save(report)
         return report
 
-    async def _read_score(self, timeout: float) -> str:
+    async def _read_score(self) -> str:
         try:
-            return await asyncio.wait_for(self._solver.read_score(), timeout)
+            return await asyncio.wait_for(self._solver.read_score(), _SCORE_TIMEOUT)
         except Exception:
             return ""
 
@@ -155,6 +161,16 @@ class TestRun:
             self._tell(Note(f"Отчёт сохранён в файл {self._settings.report_file}, полный лог — {self._log.path}"))
         except Exception as error:
             self._tell(Note(f"Не удалось сохранить отчёт ({error})."))
+
+    def _save_late_score(self, report: Report, score: str) -> None:
+        """Балл узнали, когда всё уже записано: вписываем его в журнал, отчёт и лог."""
+        for save in (partial(self._history.set_score, self._log.path.name, score),
+                     partial(replace(report, score=score).save, self._settings.report_file),
+                     partial(self._log.add_line, f"Результат на странице: {score}")):
+            try:
+                save()
+            except Exception:
+                logging.exception("Балл записан не везде")
 
     def _record(self, report: Report) -> RunRecord:
         return RunRecord(

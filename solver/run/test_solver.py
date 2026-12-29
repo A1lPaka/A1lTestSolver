@@ -2,6 +2,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+from ..page import ResultPlace
 from ..session import AnswerRecord
 from ..sources import ChromeTab
 from .preparation import TestPreparation
@@ -39,6 +40,11 @@ class TestSolver(ABC):
     @abstractmethod
     async def read_score(self) -> str:
         """Результат на странице; '' — не найден."""
+
+    @property
+    @abstractmethod
+    def result_place(self) -> ResultPlace:
+        """Где искать результат, когда решатель уже всё освободит."""
 
     @abstractmethod
     async def release(self) -> None:

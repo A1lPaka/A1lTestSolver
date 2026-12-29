@@ -80,6 +80,11 @@ class RunLog:
         self._file.close()
         self._file = self._handler = None
 
+    def add_line(self, text: str) -> None:
+        """Дописывает строку в уже закрытый лог."""
+        with open(self.path, "a", encoding="utf-8") as file:
+            file.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+
     def attach(self) -> None:
         """Подключает файл ко всем логам программы. Повторить после создания агента: browser-use заводит новые."""
         if self._handler is None:

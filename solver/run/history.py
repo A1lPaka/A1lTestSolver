@@ -47,6 +47,26 @@ class RunHistory:
             return []
         return [RunRecord(**{field: row.get(column) for field, column in _COLUMNS.items()}) for row in rows]
 
+    def set_score(self, log_name: str, score: str) -> None:
+        """Вписывает балл в уже готовую строку: его узнали позже. Файл занят (открыт в Excel) — будет ошибка."""
+        with open(self._path, encoding="utf-8-sig", newline="") as file:
+            reader = csv.DictReader(file, delimiter=";")
+            rows, columns = list(reader), reader.fieldnames
+        for row in rows:
+            if row.get(_COLUMNS["log_name"]) == log_name:
+                row[_COLUMNS["score"]] = score
+        # сначала новый файл рядом: если запись прервётся, старый журнал останется целым
+        fresh = self._path.with_name(self._path.name + ".new")
+        with open(fresh, "w", encoding="utf-8-sig", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=columns, delimiter=";")
+            writer.writeheader()
+            writer.writerows(rows)
+        try:
+            fresh.replace(self._path)
+        except OSError:
+            fresh.unlink(missing_ok=True)
+            raise
+
     def add(self, record: RunRecord) -> None:
         """Дописывает прогон. Файл занят (открыт в Excel) — будет ошибка."""
         is_new = not self._path.exists()

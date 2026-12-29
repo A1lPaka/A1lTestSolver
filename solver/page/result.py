@@ -3,6 +3,7 @@ import asyncio
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
 from ..page_phrases import RESULT_PAGE_RE, SCORE_RE
@@ -111,6 +112,13 @@ class ScoreText:
         return f" — {sentence}"
 
 
+@dataclass(frozen=True)
+class ResultPlace:
+    """Что надо знать о тесте, чтобы искать балл уже после отключения от Chrome."""
+    frame_url: str                  # фрейм, в котором был тест; пусто — тест прямо на странице
+    question_lines: QuestionLines   # тексты вопросов: их за балл не принимаем
+
+
 class ResultReader:
     """Узнаёт страницу результата и читает с неё балл. Помнит балл, замеченный раньше: страница может перезагрузиться."""
 
@@ -132,20 +140,22 @@ class ResultReader:
 
     async def notice_score(self) -> None:
         """Если балл сейчас на экране, запоминает его."""
-        self._noticed = await self._score_on_screen() or self._noticed
+        self._noticed = await self.score_now() or self._noticed
 
     async def final_score(self) -> str:
-        """Балл в конце теста или ''. После «Отправить» сайт может считать результат несколько секунд."""
+        """Балл в конце теста или '', если его на экране ещё нет: тогда балла дождётся ScoreWatch."""
         if not self._tab.is_ready:
             return ""
-        for _ in range(6):
-            score = await self._score_on_screen()
-            if score:
-                return score
-            await asyncio.sleep(2)
+        await self.notice_score()
         if not self._noticed:
             await self._log_page_start()
         return self._noticed
+
+    @property
+    def place(self) -> ResultPlace:
+        """Где и как потом искать балл. Спрашивать, пока вкладка подключена."""
+        frame = self._tab.live_test_frame if self._tab.is_ready else None
+        return ResultPlace("" if frame is None or frame is self._tab.page.main_frame else frame.url, self._question_lines)
 
     async def wait_counting(self, limit: float = 20) -> None:
         """«Идёт подсчёт результатов… 9» — результат появится через несколько секунд: ждём его."""
@@ -159,7 +169,8 @@ class ResultReader:
                 return
             await asyncio.sleep(1.5)
 
-    async def _score_on_screen(self) -> str:
+    async def score_now(self) -> str:
+        """Балл, который сейчас на экране, или ''. Только читает текст: не нажимает и не листает."""
         for frame in self._tab.frames_test_first():
             try:
                 text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)

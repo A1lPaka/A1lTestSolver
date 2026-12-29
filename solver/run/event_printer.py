@@ -6,7 +6,7 @@ _STAGES = {
     Stage.PREPARING: "Считываю конспекты и активирую вкладку с тестом...",
     Stage.CONNECTING: "Запускаю агента...",
     Stage.SOLVING: "Решаю тест. Остановить: Ctrl+C.",
-    Stage.READING_SCORE: "Ищу результат на странице, потом покажу отчёт. Не закрывайте окно.",
+    Stage.READING_SCORE: "Смотрю результат на странице, потом покажу отчёт. Не закрывайте окно.",
     Stage.UNLOADING: "Выгружаю модель из памяти...",
 }
 _OUTCOMES = {Outcome.DONE: "ГОТОВО", Outcome.STOPPED: "ОСТАНОВЛЕНО", Outcome.FAILED: "ПРЕРВАНО ОШИБКОЙ"}

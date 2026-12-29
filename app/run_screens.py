@@ -115,13 +115,18 @@ class RunScreens(QObject):
             self._show_end("Ошибка", "Тест прерван ошибкой", self._errors or [UNKNOWN_ERROR])
             self.progress.show_broken()
         elif event.outcome is Outcome.DONE:
-            self._show_end("Готово", "Тест завершён", [*self._warnings, f"{REMINDER}."])
+            score = [f"Результат: {event.score}"] if event.score else []
+            self._show_end("Готово", "Тест завершён", [*score, *self._warnings, f"{REMINDER}."])
             self.progress.show_done()
         elif event.summary:
             self.answers.show_text("\n\n".join(self._answer_parts(event)))
             self._current = self.answers
         else:
             self._current = None    # остановили до первого вопроса: ответов нет, сразу к настройкам
+
+    def show_score(self, score: str) -> None:
+        """Человек сдал тест, и балл стал известен. Просить его сдать больше незачем."""
+        self._show_end("Готово", "Тест завершён", [f"Результат: {score}", *self._warnings])
 
     def _show_end(self, heading: str, title: str, lines: list[str]) -> None:
         """Окно хода остаётся на месте и говорит, чем всё кончилось."""

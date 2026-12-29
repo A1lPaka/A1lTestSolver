@@ -29,13 +29,17 @@ class TestPage:
         self.has_moved_on = False   # за этот шаг страница сменилась: вопросы, которые видела модель, уже не те
 
     # --- подключение ---
-    async def attach(self, ws_url: str, target_id: str) -> None:
+    async def attach(self, ws_url: str, target_id: str, leaves_dialogs: bool = False) -> None:
+        """leaves_dialogs — на окна сайта («Точно завершить?») отвечает человек, программа их не трогает."""
         self._playwright = await async_playwright().start()
         self.browser = await self._playwright.chromium.connect_over_cdp(ws_url)
         self.page = await wait_page(self.browser, target_id)
         if self.page is None:
             raise RuntimeError("Playwright не нашёл вкладку с тестом")
-        self.page.on("dialog", self._accept_dialog)
+        if leaves_dialogs:   # без слушателя Playwright сам нажал бы «Отмена», причём во всех вкладках
+            self.page.context.on("dialog", lambda dialog: None)
+        else:
+            self.page.on("dialog", self._accept_dialog)
 
     @staticmethod
     async def _accept_dialog(dialog: Any) -> None:

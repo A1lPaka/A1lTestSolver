@@ -35,7 +35,18 @@ class ConsoleApp:
         self._print_test(test_tab)
         self._run = TestRun(self._settings, self._chrome, self._log, self._history, self._tell)
         await self._run.run(test_tab, note_tabs)
+        watching = asyncio.create_task(self._wait_score())
         await asyncio.to_thread(input, "\nПроверьте ответы во вкладке и нажмите Enter в консоли для завершения...")
+        if self._run.score_watch is not None:
+            self._run.score_watch.stop()
+        await asyncio.wait({watching})
+
+    async def _wait_score(self) -> None:
+        """Пока консоль открыта, человек может сдать тест: тогда станет известен балл."""
+        if self._run.score_watch is not None:
+            score = await self._run.score_watch.run()
+            if score:
+                print(f"\nРезультат на странице: {score}")
 
     # --- вопрос посреди работы ---
     def _tell(self, event: Event) -> None:

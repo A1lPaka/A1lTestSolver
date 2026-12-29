@@ -6,6 +6,7 @@ import logging
 import signal
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
@@ -76,6 +77,17 @@ def test_report() -> None:
                               "Итог: Тест завершён")
     assert "Результат на странице: не найден" in report.text and report.text.endswith("Шаг 1: мысль")
     assert Report(TAB, [], None, "", 0).summary == "Ответов нет."
+
+
+def test_late_score_is_written_into_history(tmp_path: Path) -> None:
+    history = RunHistory(tmp_path / "history.csv")
+    records = [RunRecord("23.12.2026", "10:00", "Тест; «один»", TAB.url, score, "10", "80", log) for score, log in (("", "1.log"), ("", "2.log"))]
+    for record in records:
+        history.add(record)
+    history.set_score("2.log", "8 из 10")
+    assert history.runs_of(TAB.url) == [records[0], replace(records[1], score="8 из 10")]
+    history.add(records[0])    # дописывать можно и дальше
+    assert len(history.runs_of(TAB.url)) == 3 and [file.name for file in tmp_path.iterdir()] == ["history.csv"]
 
 
 def test_history_knows_same_test(tmp_path: Path) -> None:
@@ -265,6 +277,26 @@ class TestTestRun:
         assert events[-1].score == "8 из 10" and "ОТВЕТ: Рим" in events[-1].summary
         assert world.unloaded == 1 and FakeAgent.last.is_closed
         assert capsys.readouterr().out == ""   # сам запуск ничего не печатает
+
+    def test_late_score_is_saved_everywhere(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Балла в конце нет: есть кому его дождаться, и найденный балл попадёт в журнал, отчёт и лог."""
+        async def nothing(self: ResultReader) -> str:
+            return ""
+
+        monkeypatch.setattr(ResultReader, "final_score", nothing)
+        runs = []
+        events = self.start(world, lambda run, event: runs.append(run))
+        assert events[-1].score == "" and runs[0].score_watch is not None
+        runs[0]._log.path.parent.mkdir()    # здесь лог не ведётся: его начинает окно
+        runs[0].score_watch._save("8 из 10")
+        assert RunHistory(world.settings.history_file).runs_of(TAB.url)[0].score == "8 из 10"
+        assert "Результат на странице: 8 из 10" in (world.folder / "report.txt").read_text(encoding="utf-8")
+        assert "Результат на странице: 8 из 10" in runs[0]._log.path.read_text(encoding="utf-8")
+
+    def test_known_score_is_not_waited_for(self, world: SimpleNamespace) -> None:
+        runs = []
+        self.start(world, lambda run, event: runs.append(run))
+        assert runs[0].score_watch is None
 
     def test_stop_from_other_thread(self, world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
         runs = []

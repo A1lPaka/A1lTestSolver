@@ -3,6 +3,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
 
+import asyncio
 import socket
 import subprocess
 
@@ -230,6 +231,7 @@ class FakeRun(QObject):
     """Вместо потока с тестом: события сообщает сама проверка."""
     happened = Signal(object)
     last = None
+    score_watch = None    # кто дождётся балла
 
     def __init__(self, choice):
         super().__init__()
@@ -419,6 +421,46 @@ def test_done_stays_on_screen(program, monkeypatch, has_avatar):
     QTest.mouseClick(start_button(program._settings), LEFT)
     QTest.mouseClick(start_button(window), LEFT)
     assert window._answer.text == "" and FakeRun.last.is_stopped
+
+
+class FakeWatch:
+    """Вместо ожидания балла в Chrome: ждёт, пока проверка его «сдаст» или пока попросят перестать."""
+
+    def __init__(self):
+        self.score, self.is_stopped, self.is_over = "", False, False
+
+    async def run(self):
+        while not self.score and not self.is_stopped:
+            await asyncio.sleep(0.01)
+        self.is_over = True
+        return self.score
+
+    def stop(self):
+        self.is_stopped = True
+
+
+def test_score_appears_when_human_submits(running):
+    """Итог на экране, человек сдал тест сам: балл появился в том же окне, второго уведомления нет."""
+    watch = FakeRun.last.score_watch = FakeWatch()
+    window = running._screens.progress
+    FakeRun.last.happened.emit(HelpNeeded("Проверьте вопрос 2."))
+    FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
+    assert "Сдать тест" in window._answer.text and not watch.is_over
+    watch.score = "8 из 10"
+    assert wait_for(lambda: "Результат: 8 из 10" in window._answer.text)
+    assert "Сдать тест" not in window._answer.text and "вопрос 2" in window._answer.text and len(running.notices) == 1
+
+
+@pytest.mark.parametrize("leave", ["на главную", "выход"])
+def test_score_is_not_waited_for_after_leaving(running, leave):
+    watch = FakeRun.last.score_watch = FakeWatch()
+    FakeRun.last.happened.emit(Finished(Outcome.DONE, "1. Рим"))
+    if leave == "выход":
+        running.stop()
+        assert watch.is_over    # поток закончился до выхода из программы
+    else:
+        QTest.mouseClick(start_button(running._screens.progress), LEFT)
+        assert running._score is None and wait_for(lambda: watch.is_over)
 
 
 def test_done_in_tray_stays_in_tray(running):

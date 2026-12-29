@@ -4,6 +4,7 @@ from typing import Any
 
 from ..events import Listener, Note, Stage, StageStarted
 from ..model import QuizModel, check_model
+from ..page import ResultPlace
 from ..session import AnswerRecord, TestSession
 from ..sources import ChromeTab
 from .preparation import TestPreparation
@@ -51,6 +52,10 @@ class ModelSolver(TestSolver):
 
     async def read_score(self) -> str:
         return await self._session.result.final_score()
+
+    @property
+    def result_place(self) -> ResultPlace:
+        return self._session.result.place
 
     async def release(self) -> None:
         """Освобождает память видеокарты и отключается от Chrome."""

@@ -9,6 +9,7 @@ from solver.events import ErrorHappened, Event, Finished, HumanChoice, Outcome
 from solver.run.event_printer import EventPrinter
 from solver.run.history import RunHistory
 from solver.run.run_log import RunLog
+from solver.run.score_watch import ScoreWatch
 from solver.run.settings import Settings, SolverKind
 from solver.run.test_run import TestRun
 from solver.sources import Chrome, ChromeTab
@@ -55,6 +56,11 @@ class RunThread(QThread):
     def stop(self) -> None:
         """Просит закончить и не ждёт: в конце, как всегда, придёт Finished."""
         self._test.stop()
+
+    @property
+    def score_watch(self) -> ScoreWatch | None:
+        """Кто дождётся балла. Смотреть после Finished; None — ждать нечего."""
+        return self._test.score_watch
 
     def choose(self, choice: HumanChoice) -> None:
         """Человек нажал кнопку в просьбе о помощи."""
