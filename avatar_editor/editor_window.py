@@ -141,6 +141,9 @@ class EditorWindow(Win98Window):
         free = QApplication.primaryScreen().availableGeometry()
         self.move(free.center().x() - self.width() // 2, max(free.y(), free.center().y() - self.height() // 2))
 
+    def _move_above_tray(self) -> None:
+        """Это окно стоит там, где его поставил человек."""
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """За заголовок окно можно перетащить. Само движение делает Windows."""
         if event.button() == Qt.MouseButton.LeftButton and self.mouse_cell(event)[1] < self.theme.sizes.title_height:

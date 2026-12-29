@@ -4,14 +4,19 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # окна не появляются на экране
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from qt_wait import wait_for
 from ui.area import Area
-from ui.screen_fit import fit_to_text
+from ui.avatar_window import AvatarWindow
+from ui.choices import Persona
+from ui.report_window import ReportWindow
+from ui.run_window import RunWindow
+from ui.screen_fit import fit_to_screen, fit_to_text
+from ui.settings_window import SettingsWindow
 from ui.showcase import Showcase, ShowcaseWindow
 from ui.theme import Win98Theme
 from ui.widgets import CheckBox, ListBox, ProgressBar, ScrollBar, TextBox, TitleBar, TitleButton, Win98Button
@@ -244,9 +249,60 @@ def test_scroll_bar_thumb_drag(window):
 
 # --- остальное ---
 
-@pytest.mark.parametrize("text, zoom", [(12, 2), (18, 3), (24, 4)])
+@pytest.mark.parametrize("text, zoom", [(12, 2), (15, 2), (18, 3), (21, 3), (24, 4)])
 def test_look_follows_system_text(text, zoom):
     assert fit_to_text(Win98Theme(), text).zoom == zoom
+
+
+class FakeScreen(QObject):
+    """Монитор: масштаб Windows в процентах и свободная высота без панели задач."""
+    logicalDotsPerInchChanged = Signal(float)
+    availableGeometryChanged = Signal(QRect)
+
+    def __init__(self, percent, height):
+        super().__init__()
+        self.percent, self.height = percent, height
+
+    def logicalDotsPerInch(self):
+        return 96 * self.percent / 100
+
+    def availableGeometry(self):
+        return QRect(0, 0, 2000, self.height)
+
+
+@pytest.mark.parametrize("percent, height, zoom", [
+    (100, 1032, 2), (150, 1008, 3), (175, 996, 3), (200, 984, 3), (200, 2064, 4), (150, 828, 2), (150, 696, 2), (100, 400, 1)])
+def test_windows_fit_into_screen(application, percent, height, zoom):
+    """Не помещается — точка на ступень мельче, но всегда целая."""
+    assert fit_to_screen(Win98Theme(), FakeScreen(percent, height)).zoom == zoom
+
+
+def test_tallest_window_is_known(application):
+    """По этой высоте подбирается размер сразу для всех окон."""
+    theme = Win98Theme(zoom=PIXEL)
+    windows = [SettingsWindow(theme, "модель", Persona()), AvatarWindow(theme), ReportWindow(theme, "Ответы"), RunWindow(theme)]
+    assert max(window.preferred_size().height for window in windows) == theme.sizes.tallest_window
+
+
+@pytest.mark.parametrize("is_open", [True, False])
+def test_window_follows_windows_scale(application, monkeypatch, is_open):
+    """Масштаб поменяли, пока программа работает: открытое окно меняется сразу, спрятанное — когда откроют."""
+    screen = FakeScreen(100, 2000)
+    monkeypatch.setattr(QApplication, "primaryScreen", lambda: screen)
+    monkeypatch.setattr(Win98Window, "screen", lambda self: screen)
+    window = Win98Window(Win98Theme(zoom=2), "Проверка")
+    window.fit_to_content()
+    open_fully(window)
+    width = window.width()
+    if not is_open:
+        window.close()
+    screen.percent = 150
+    screen.logicalDotsPerInchChanged.emit(144)
+    if not is_open:
+        open_fully(window)
+    assert window.width() * 2 == width * 3 and window.isVisible()
+    assert 2000 - window.geometry().bottom() - 1 == 5 * 3    # стоит на прежнем месте, у трея
+    window.close()
 
 
 def test_progress_stays_in_limits(window):

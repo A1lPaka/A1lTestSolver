@@ -1,6 +1,6 @@
 """Окно без системной рамки: рамку и заголовок рисуем сами."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QHideEvent, QShowEvent
+from PySide6.QtGui import QHideEvent, QScreen, QShowEvent
 from PySide6.QtWidgets import QApplication
 
 from ui.area import Area, Size
@@ -22,7 +22,8 @@ class Win98Window(PixelWidget):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
                             | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle(title)
-        self._zoomed_for = self.screen()    # под какой монитор подобран размер
+        self._zoomed_for = self._look_at_screen()    # под какой экран подобран размер
+        self._watched: QScreen | None = None         # за чьим масштабом следит, пока открыто
         self._animation = HeightAnimation(self)
         self._animation.finished.connect(self._on_animation_end)
         self._is_collapsing = False
@@ -124,11 +125,35 @@ class Win98Window(PixelWidget):
         self.move(free.x() + free.width() - self.width() - margin,
                   max(free.y(), free.y() + free.height() - self.height() - margin))
 
+    def _look_at_screen(self) -> tuple[QScreen, float, int]:
+        """Всё, от чего зависит размер окна: монитор, масштаб Windows и свободная высота."""
+        screen = self.screen()
+        return screen, screen.logicalDotsPerInch(), screen.availableGeometry().height()
+
     def _fit_to_screen(self) -> None:
-        """Окно открылось на другом мониторе: размеры и рамки подбираются заново."""
-        if self.screen() is not self._zoomed_for:
-            self._zoomed_for = self.screen()
-            self.apply_theme(fit_to_screen(self.theme, self.screen()))
+        """Другой монитор, другой масштаб или окно не помещается: размеры и рамки подбираются заново."""
+        now, height = self._look_at_screen(), self.preferred_size().height
+        is_too_tall = (height + self.theme.sizes.screen_margin) * self.theme.zoom > now[2]
+        if now != self._zoomed_for or is_too_tall:
+            self._zoomed_for = now
+            theme = fit_to_screen(self.theme, self.screen(), height)
+            if theme.zoom != self.theme.zoom:
+                self.apply_theme(theme)
+
+    def _watch_screen(self) -> None:
+        """Масштаб Windows могут поменять, пока окно открыто."""
+        screen = self.screen()
+        if screen is not self._watched:
+            self._watched = screen
+            screen.logicalDotsPerInchChanged.connect(self._on_screen_change)
+            screen.availableGeometryChanged.connect(self._on_screen_change)
+
+    def _on_screen_change(self) -> None:
+        """Спрятанное окно подстроится, когда его откроют."""
+        if self.isVisible() and not self._is_collapsing and self._look_at_screen() != self._zoomed_for:
+            self._make_whole()
+            self._fit_to_screen()
+            self._move_above_tray()
 
     # --- вид ---
 
@@ -148,6 +173,7 @@ class Win98Window(PixelWidget):
     def showEvent(self, event: QShowEvent) -> None:
         """Окно могли открыть не на том мониторе, для которого оно создано."""
         super().showEvent(event)
+        self._watch_screen()
         self._fit_to_screen()
 
     def hideEvent(self, event: QHideEvent) -> None:
