@@ -8,6 +8,9 @@ from ..text import short
 from .bodies import ALL_BODIES
 from .snapshot import PageSnapshot
 
+_MAX_TEXT = 400         # знаков: длиннее — в начале, скорее всего, шапка сайта
+_MAX_FULL_TEXT = 2000   # для вопроса, который страница отдала целиком
+
 _BLOCK_TITLE = "=== ВОПРОСЫ НА СТРАНИЦЕ (их нашёл скрипт; отвечай действием answer) ==="
 
 # как вид вопроса объясняем модели
@@ -43,8 +46,11 @@ class QuestionDescriber:
     @staticmethod
     def _title(number: int, question: Question) -> str:
         # у обычного вопроса лишнее стоит в начале (шапка сайта); прочитанный с картинки уже очищен — нужен целиком
-        is_whole = len(question.text) <= 400 or question.picture.was_read
-        text = question.text if is_whole else "…" + question.text[-400:]
+        text, limit = question.text, _MAX_TEXT
+        if question.full_text and not question.picture.was_read:
+            text, limit = question.full_text, _MAX_FULL_TEXT
+        if len(text) > limit and not question.picture.was_read:
+            text = "…" + text[-limit:]
         kind = _TYPE_TITLES[question.type]
         if question.required_count:
             kind = f"нужно выбрать РОВНО {question.required_count} варианта(ов)"

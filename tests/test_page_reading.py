@@ -3,6 +3,7 @@ import asyncio
 from typing import Any
 
 import pytest
+from playwright.async_api import async_playwright
 
 from solver.page import (
     PageButton, PageDescriber, PageSnapshot, PageView, PassagePicker, ProgressCounter, QuestionDescriber, QuestionReader,
@@ -10,6 +11,7 @@ from solver.page import (
 )
 from solver.page.question_lines import QuestionLines
 from solver.page.result import ScoreText
+from solver.page_js import _ANALYZE_JS
 from solver.page_phrases import RESULT_PAGE_RE
 from solver.questions import Question, QuestionRules
 from solver.run.settings import Settings
@@ -116,6 +118,24 @@ def test_progress_keeps_furthest_counter() -> None:
     assert [asyncio.run(progress.update()) for _ in range(3)] == [(7, 10)] * 3
 
 
+def test_page_gives_long_question_whole() -> None:
+    """Страница режет длинный вопрос с начала, но рядом отдаёт его целиком. Шапка сайта в него не попадает."""
+    end = "Отвечайте про своё состояние в целом, без оглядки на событие. " * 8
+    card = (f"<h3>1 Было ли с вами такое событие? {end}</h3>"
+            "<label><input type=radio name=a>Да</label><label><input type=radio name=a>Нет</label>")
+
+    async def read() -> dict:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            tab = await browser.new_page()
+            await tab.set_content(f"<nav>Меню сайта</nav><main><section>{card}</section></main>")
+            found = await tab.evaluate(_ANALYZE_JS, "q")
+            await browser.close()
+            return found["questions"][0]
+    q = Question.from_page(asyncio.run(read()))
+    assert q.text.startswith("…") and q.full_text.startswith("1 Было ли с вами такое событие?")
+
+
 class TestDescriber:
     @staticmethod
     def describe(q: Question, is_stuck: bool = False) -> str:
@@ -124,6 +144,11 @@ class TestDescriber:
     def test_choice(self) -> None:
         assert self.describe(question(options=options("Париж", "Рим"))) == (
             "В1 [один ответ] «Столица Франции?»\n   варианты: «Париж» | «Рим»")
+
+    def test_long_question_keeps_its_beginning(self) -> None:
+        end = "слово " * 60
+        q = question(text="…" + end, fulltext="Было ли с вами такое? " + end, options=options("Да", "Нет"))
+        assert "Было ли с вами такое?" in self.describe(q)
 
     def test_gaps_are_numbered(self) -> None:
         text = self.describe(question("text", "Небо ___, трава ___", fields=[{"id": "1"}, {"id": "2"}]))

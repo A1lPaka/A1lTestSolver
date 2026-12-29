@@ -82,6 +82,7 @@ class QuestionCleaner:
         for question in questions:
             text = "Вопрос на картинке" if question.picture.holds_question else self._text_cleaner.clean(question.text)
             question.text = text
+            question.full_text = self._text_cleaner.clean(question.full_text)
             self._drop_legend_from_labels(question)
             self._turn_into_table(question)
         return questions
@@ -94,7 +95,7 @@ class QuestionCleaner:
         for question in questions:
             previous = merged[-1] if merged else None
             if previous and QuestionCleaner._is_service_field_of(previous, question):
-                question.text = previous.text
+                question.text, question.full_text = previous.text, previous.full_text
                 merged[-1] = question
             else:
                 merged.append(question)

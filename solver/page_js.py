@@ -184,6 +184,8 @@ _ANALYZE_JS = r"""
     }
     return glue(parts);
   };
+  const uncut = new Map();   // обрезанный текст → он же целиком: модели нужно и начало длинного вопроса
+  const whole = t => uncut.get(t) || t;
   const textBefore = (root, first) => {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     const parts = [], seen = new Set(); let n;
@@ -195,7 +197,10 @@ _ANALYZE_JS = r"""
       const t = nodeText(n, seen); if (t) parts.push(t);
     }
     const s = glue(parts);
-    return s.length > 350 ? '…' + s.slice(-350) : s;
+    if (s.length <= 350) return s;
+    const cut = '…' + s.slice(-350);
+    uncut.set(cut, s);
+    return cut;
   };
   // Текст сразу ПОСЛЕ поля-пропуска (до следующего поля): «с помощью ___ идентификации» — без него
   // модель не видит, к какому слову подбирать падеж
@@ -717,7 +722,7 @@ _ANALYZE_JS = r"""
         if (/[\p{L}\p{N}]{2}/u.test(strip(text)) && !header && !label) break;
       }
     }
-    if (!text) text = textBefore(document.body, first);
+    if (!text) { text = textBefore(document.body, first); uncut.delete(text); }   // тут вся страница: целиком не нужна
     if (g.custom && !text) continue;
     const q = {type: g.kind, text};
     const cnt = /(?:вопрос|задание|question)\s*№?\s*(\d{1,3})\s*(?:из|of|\/)\s*\d{1,3}/i.exec(document.body.innerText || '');
@@ -912,8 +917,10 @@ _ANALYZE_JS = r"""
             q.zones.forEach((x, i) => { if (zc[i]) { x.code = zc[i]; x.text = legend[zc[i]]; } });
             let head = '';
             for (let a = firstLeg.parentElement, i = 0; a && a !== document.body && i < 8 && !/[\p{L}]{3}/u.test(head); a = a.parentElement, i++)
-              head = clean(textBefore(a, firstLeg)).replace(/\s*Тип (ответа|вопроса)\s*:\s*(\S+\s*){0,3}$/i, '');   // подпись сайта — не вопрос
-            q.text = 'Сопоставьте: ' + clean(head).replace(/^Вопрос\s*:\s*/i, '').slice(-300);
+              head = clean(whole(textBefore(a, firstLeg))).replace(/\s*Тип (ответа|вопроса)\s*:\s*(\S+\s*){0,3}$/i, '');   // подпись сайта — не вопрос
+            const task = clean(head).replace(/^Вопрос\s*:\s*/i, '');
+            q.text = 'Сопоставьте: ' + task.slice(-300);
+            if (task.length > 300) uncut.set(q.text, 'Сопоставьте: ' + task);
           } else if (zc.every(Boolean)) {
             // хотя бы часть текстов — формулы картинками: оставляем буквы и показываем модели снимок
             q.text = 'Сопоставьте буквы (что они значат — на снимке)' + ([...need].filter(k => legend[k]).map(k => ' ' + k + ' — ' + legend[k]).join(';')).slice(0, 700);
@@ -931,11 +938,14 @@ _ANALYZE_JS = r"""
             if (n.nodeType !== 3 || g.box.contains(n) || !shown(n.parentElement) || n.parentElement.closest('button,script,style,option')) continue;
             const t = clean(n.nodeValue); if (t) parts.push(t);
           }
-          q.text = clean(parts.join(' ')).slice(-900);
+          const full = clean(parts.join(' '));
+          q.text = full.slice(-900);
+          uncut.set(q.text, full);   // модели нужны все пропуски, и первые тоже
         }
       }
       q.answered = false;
     }
+    q.fulltext = uncut.get(q.text) || '';
     out.push(q);
   }
 

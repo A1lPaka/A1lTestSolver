@@ -170,7 +170,8 @@ class Table:
 class Question:
     """Один вопрос на странице. Заполнены только те части, которые нужны его виду."""
     type: QuestionType
-    text: str
+    text: str                 # у длинного вопроса — только конец («…»): по нему вопрос узнают
+    full_text: str = ""       # он же целиком, для модели; пусто — text и так целый
     key: str = ""             # по нему вопросы отличаются друг от друга, см. make_key
     frame: Any = None         # фрейм страницы, где лежит вопрос
     is_answered: bool = False
@@ -202,7 +203,7 @@ class Question:
     def from_page(cls, data: dict[str, Any], frame: Any = None) -> Self:
         """Вопрос из словаря, который вернул _ANALYZE_JS."""
         return cls(
-            type=QuestionType(data["type"]), text=data.get("text") or "", frame=frame,
+            type=QuestionType(data["type"]), text=data.get("text") or "", full_text=data.get("fulltext") or "", frame=frame,
             is_answered=bool(data.get("answered")), site_number=data.get("counter") or "",
             options=[Option.from_page(item) for item in data.get("options") or []],
             options_are_pictures=bool(data.get("images")), options_box_id=data.get("blk") or "",
