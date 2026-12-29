@@ -50,7 +50,7 @@ class Program(QObject):
         self._create_windows(theme)
         self._tray = TrayIcon(theme)
         self._tray.open_clicked.connect(self.open_window)
-        self._tray.quit_clicked.connect(self._quit)
+        self._tray.quit_clicked.connect(self.quit)
         self._tray.messageClicked.connect(self._open_notice)
         self._tabs_watcher = Watcher(tabs.look, TABS_PERIOD)
         self._tabs_watcher.changed.connect(self.show_tabs)
@@ -209,7 +209,12 @@ class Program(QObject):
 
     # --- кнопки ---
 
-    def _quit(self) -> None:
+    @property
+    def is_busy(self) -> bool:
+        """Идёт ли тест. Нет — программу можно закрыть, ничего не потеряв."""
+        return self._run is not None
+
+    def quit(self) -> None:
         """Посреди теста сначала останавливает его: иначе модель останется в памяти видеокарты."""
         if self._run is None:
             self.quit_asked.emit()
