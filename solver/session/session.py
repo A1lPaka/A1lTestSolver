@@ -17,7 +17,8 @@ from .ai_adviser import AiAdviser
 from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
-from .missed_question import MissedWarning
+from .human_help import HumanHelp
+from .missed_question import MissedHelp
 from .navigator import Navigator
 from .numbering import find_by_number
 from .page_look import PageLook
@@ -64,7 +65,8 @@ class TestSession:
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book, settings)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
         self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, self.book)
-        self._missed = MissedWarning(self.tab, self._reader, self.result, self.book, tell)
+        self._missed = MissedHelp(self.tab, self._reader, self._waiter, self.result, self.book,
+                                  HumanHelp(self.tab, self._reader, settings, tell), tell)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
                                   self.search, self._missed, tell)
         self._unknown_number = ""         # о каком нераспознанном вопросе уже сообщили
@@ -92,6 +94,17 @@ class TestSession:
         return self.question(found) if found else None
 
     # --- шаг модели ---
+    async def wait_for_human(self) -> None:
+        """Перед каждым шагом: на странице остался вопрос, которого программа не видит, — ждёт, пока на него ответит человек."""
+        if self.ready and self.book.answers:
+            await self._missed.wait(await self._waiter.wait())
+        self._answerer.human_question = ""
+
+    @property
+    def human_question(self) -> str:
+        """Номер вопроса, на который должен ответить человек: пока он не ответил, модель ничего не нажимает."""
+        return self._answerer.human_question
+
     async def observe(self) -> str:
         """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
         snapshot = await self._look.look()
@@ -119,6 +132,8 @@ class TestSession:
 
     async def finish_refusal(self) -> str | None:
         """Почему тест ещё нельзя закончить; None — можно."""
+        if self.human_question:
+            return f"на вопрос {self.human_question} сейчас отвечает человек"
         return await self._finish.refusal() if self.ready else None
 
     def _choose_shown(self, unanswered: list[Question]) -> list[Question]:
@@ -165,8 +180,7 @@ class TestSession:
             self.all_done = False
             self._tell_unknown(unseen_number)
             return self._describer.describe_unknown_question(unseen_number)
-        if not unanswered:
-            await self._missed.check()   # вопрос мог оказаться один на своей странице
+        await self._missed.warn(snapshot)
         for question in self.shown:
             if question.has_lists and not question.rows[0].choices:
                 await self._dropdowns.look_inside(question)

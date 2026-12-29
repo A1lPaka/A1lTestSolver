@@ -2,7 +2,7 @@
 import logging
 
 from ..answers import WRITER_CLASSES, AnswerError, Mouse
-from ..events import AnswerGiven, HelpNeeded, Listener, QuestionShown, searching
+from ..events import AnswerGiven, Listener, QuestionShown, searching
 from ..page import PageSnapshot, QuestionWaiter, ResultPlace, ResultReader, TestPage
 from ..privacy import PrivacyFilter
 from ..questions import Question, QuestionRules
@@ -12,7 +12,8 @@ from ..run.test_solver import TestSolver
 from ..session import AnswerRecord
 from ..session.answer_book import AnswerBook
 from ..session.finish_guard import FinishGuard
-from ..session.missed_question import MissedQuestion
+from ..session.human_help import HumanHelp
+from ..session.missed_question import MissedHelp
 from ..session.page_look import PageLook
 from ..sources import ChromeTab
 from ..text import short
@@ -20,7 +21,6 @@ from .forward_navigator import ForwardNavigator
 from .google_adviser import Advice, GoogleAdviser
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
-from .human_help import HumanHelp
 from .question_camera import QuestionCamera
 from .steady_reader import SteadyReader
 
@@ -45,10 +45,9 @@ class GoogleSolver(TestSolver):
         self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, self._book)
         self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, self._book)
         self._human = HumanHelp(self._tab, self._reader, settings, tell)
-        self._missed = MissedQuestion(self._tab)
+        self._missed = MissedHelp(self._tab, self._reader, self._waiter, self._result, self._book, self._human, tell)
         self._chat = GoogleChat(settings, self._human, tell)
         self._saw_result = False         # слова о результате были на странице уже при прошлом вопросе
-        self._warned: set[str] = set()   # о каких незамеченных вопросах уже предупредили
         self._adviser: GoogleAdviser | None = None   # появится, когда будут готовы тема и конспекты
 
     async def connect(self, ws_url: str, test_tab: ChromeTab, preparation: TestPreparation) -> None:
@@ -68,7 +67,7 @@ class GoogleSolver(TestSolver):
         for _ in range(self._settings.max_steps):
             if self._tab.is_closed:
                 raise RuntimeError("закрыта вкладка с тестом или сам Chrome")
-            if await self._help_with_missed(await self._waiter.wait()):
+            if await self._missed.wait(await self._waiter.wait()):
                 continue
             snapshot = await self._look.look()
             snapshot = await self._look.load_all_options(snapshot, self._book.unanswered(snapshot)[:1])
@@ -158,7 +157,7 @@ class GoogleSolver(TestSolver):
 
     async def _go_on(self, question: Question, before: PageSnapshot, values: list[str]) -> None:
         record = self._remember(question, values)
-        if await self._help_with_missed(await self._reader.read()):
+        if await self._missed.wait(await self._reader.read()):
             return
         record.after = await self._navigator.go_on(question, before)
 
@@ -176,7 +175,7 @@ class GoogleSolver(TestSolver):
         if await self._finish.is_over(snapshot):
             logging.info("🏁 Тест закончен: открыт результат или страница давно пуста.")
             return True
-        await self._warn_about_missed(snapshot)
+        await self._missed.warn(snapshot)
         if not self._book.answers:
             if self._book.unanswered(await self._waiter.wait(force=True)):
                 return False
@@ -195,33 +194,6 @@ class GoogleSolver(TestSolver):
             await self._wait_question("Не получается перейти к следующему вопросу. Перейдите сами.", now)
             return False
         return True
-
-    async def _find_missed(self, snapshot: PageSnapshot) -> str:
-        log = self._book.log
-        return await self._missed.find(snapshot, [record.question for record in log],
-                                       [value for record in log for value in record.values])
-
-    async def _help_with_missed(self, snapshot: PageSnapshot) -> bool:
-        """Всё известное отвечено, и сейчас программа нажала бы «Далее», а на странице есть незамеченный вопрос:
-        ждёт, пока человек ответит на него и перейдёт дальше. True — ждали."""
-        if not self._book.answers or self._book.unanswered(snapshot) or not snapshot.next_buttons:
-            return False
-        missed = await self._find_missed(snapshot)
-        if not missed or await self._result.is_result_page():
-            return False
-
-        async def is_ready(now: PageSnapshot) -> bool:
-            return bool(self._book.unanswered(now)) or await self._find_missed(now) != missed
-        await self._human.show_question(f"Вопрос {missed} не распознан. Ответьте на него сами и перейдите дальше.", is_ready)
-        self._waiter.answer_given()
-        return True
-
-    async def _warn_about_missed(self, snapshot: PageSnapshot) -> None:
-        """На последней странице ждать нечего: «Сдать тест» всё равно нажимает человек."""
-        missed = await self._find_missed(snapshot) if self._book.answers and snapshot.final_buttons else ""
-        if missed and missed not in self._warned:
-            self._warned.add(missed)
-            self._tell(HelpNeeded(f"Вопрос {missed} не распознан. Ответьте на него сами перед сдачей теста."))
 
     async def _wait_question(self, reason: str, before: PageSnapshot) -> None:
         async def is_ready(snapshot: PageSnapshot) -> bool:

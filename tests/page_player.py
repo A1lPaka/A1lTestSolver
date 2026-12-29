@@ -126,6 +126,13 @@ class SolverAgent(DriverAgent):
         super().__init__(module.TestSession(Settings(ai_mode=False), module.TestSubject(), ReferenceLibrary(Settings()),
                                             lambda event: None))
         self._driver.tab.browser, self._driver.tab.page = browser, page
+        self._driver._missed.number_to_wait = self._never_wait
+
+    @staticmethod
+    async def _never_wait(snapshot: Any) -> str:
+        """Нарочное отличие: у незамеченного вопроса новый агент ждёт человека, а старый молча идёт дальше.
+        Здесь человека нет, поэтому сравниваем без ожидания. Само ожидание проверяет test_session.py."""
+        return ""
 
 
 @dataclass(frozen=True)

@@ -63,6 +63,8 @@ class AgentActions:
     async def click(self, params: VerifiedClickAction, browser_session: Browser) -> ActionResult:
         """Клик с проверкой: модель называет индекс И текст элемента. Не совпали (хотела «6,15», а индекс
         у «6,05») — клика НЕ будет, модель получит правильный индекс. Ответ после клика часто уже не изменить."""
+        if self._session.human_question:
+            return ActionResult(error=f"Клик НЕ выполнен: на вопрос {self._session.human_question} сейчас отвечает человек, подожди.")
         node = await browser_session.get_element_by_index(params.index)
         if node is None:
             return ActionResult(error=f"Элемента [{params.index}] нет — страница изменилась, посмотри список элементов заново.")

@@ -70,13 +70,18 @@ class QuizAgent:
 
     async def run(self) -> None:
         """Решает тест до конца. Не дошёл до конца — будет ошибка: сам browser-use в этом случае просто останавливается."""
-        await self._agent.run(max_steps=self._settings.max_steps, on_step_start=self._check_tab,
+        await self._agent.run(max_steps=self._settings.max_steps, on_step_start=self._before_step,
                               on_step_end=self._log_results)
         await self._check_tab()
         if not self._agent.history.is_successful():
             errors = [error for error in self._agent.history.errors() if error]
             reason = f" ({errors[-1].splitlines()[0][:200]})" if errors else ""
             raise RuntimeError(f"агент остановился, не закончив тест{reason}")
+
+    async def _before_step(self, _: Agent) -> None:
+        """Здесь можно ждать человека сколько угодно: время шага ещё не пошло."""
+        await self._check_tab()
+        await self._session.wait_for_human()
 
     async def _check_tab(self, _: Agent | None = None) -> None:
         """Перед каждым шагом. Если вкладку закрыли, browser-use переходит на другую и стал бы нажимать там."""

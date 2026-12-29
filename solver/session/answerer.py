@@ -11,7 +11,7 @@ from ..questions import OptionMatcher, Question
 from ..sources import WebSearch
 from ..text import clean, short
 from .answer_book import AnswerBook, AnswerRecord
-from .missed_question import MissedWarning
+from .missed_question import MissedHelp
 from .navigator import Navigator
 from .search_hints import SearchHints
 
@@ -25,7 +25,7 @@ class Answerer:
 
     def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, writers: list[AnswerWriter],
                  navigator: Navigator, book: AnswerBook, hints: SearchHints, search: WebSearch,
-                 missed: MissedWarning, tell: Listener) -> None:
+                 missed: MissedHelp, tell: Listener) -> None:
         self._tab = tab
         self._reader = reader
         self._waiter = waiter
@@ -35,6 +35,7 @@ class Answerer:
         self._hints = hints
         self._search = search
         self._missed = missed
+        self.human_question = ""   # номер вопроса, на который сейчас должен ответить человек
         self._tell = tell
         self._inexact: dict[str, int] = {}   # сколько раз модель написала вариант неточно
 
@@ -64,8 +65,13 @@ class Answerer:
             values = nearest   # ответ стоит: дальше всё как после обычного ответа
             self._book.last_action_failed = False
         record = self._record(number, question, values)
-        await self._missed.check()   # до «Далее»: потом вопроса уже не увидеть
-        record.after = await self._navigator.go_on(question, before)
+        missed = await self._missed.number_to_wait(await self._reader.read())
+        if missed:   # ждать здесь нельзя: у шага browser-use есть предел времени. Ждёт TestSession перед следующим шагом
+            self._tab.has_moved_on = True
+            self.human_question = missed
+            record.after = f"На странице ещё вопрос {missed}, на него ответит человек: ничего не нажимай, подожди."
+        else:
+            record.after = await self._navigator.go_on(question, before)
         return ActionResult(
             extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {record.after}".strip(),
             long_term_memory=f"Ответил на «{short(question.text, 60)}»: {_listed(values)}")

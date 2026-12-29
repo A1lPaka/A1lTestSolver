@@ -1,14 +1,12 @@
 """Вопросы, которых чтение страницы не заметило: самодельная ручка, поле с датой."""
-import asyncio
-import logging
 import re
 
-from ..action_log import why
 from ..events import HelpNeeded, Listener
-from ..page import PageSnapshot, QuestionReader, ResultReader, TestPage
+from ..page import PageSnapshot, QuestionReader, QuestionWaiter, ResultReader, TestPage
 from ..questions import Question
 from ..text import _norm
 from .answer_book import AnswerBook
+from .human_help import HumanHelp
 
 _PAGE_JS = """() => {
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=search]';
@@ -25,7 +23,6 @@ _NUMBERED_LINE_RE = re.compile(rf"^\s*{_NUMBER}+(\S.{{8,}})$", re.M | re.I)
 _NUMBER_RE = re.compile(rf"^\W*{_NUMBER}", re.I)
 _TAIL = 25   # знаков: по концу строки узнаём вопрос, даже если его начало обрезано
 UNKNOWN = "без номера"
-_LOOK_AGAIN = 1.0   # сек: вопрос мог ещё дорисовываться
 
 
 class MissedQuestion:
@@ -77,36 +74,49 @@ class MissedQuestion:
                 *question.pairs.left, *question.pairs.right, *question.table.rows]
 
 
-class MissedWarning:
-    """Решатель с моделью человека не ждёт, поэтому только предупреждает: о каждом незамеченном вопросе один раз."""
+class MissedHelp:
+    """Что делать с незамеченным вопросом, одинаково для обоих решателей. Дальше есть «Далее» — ждём, пока человек
+    ответит и перейдёт сам. Последняя страница — только предупреждаем: «Сдать тест» и так нажимает человек."""
 
-    def __init__(self, tab: TestPage, reader: QuestionReader, result: ResultReader, book: AnswerBook, tell: Listener) -> None:
+    def __init__(self, tab: TestPage, reader: QuestionReader, waiter: QuestionWaiter, result: ResultReader, book: AnswerBook,
+                 human: HumanHelp, tell: Listener) -> None:
         self._missed = MissedQuestion(tab)
         self._reader = reader
+        self._waiter = waiter
         self._result = result
         self._book = book
+        self._human = human
         self._tell = tell
         self._warned: set[str] = set()
 
-    async def check(self) -> None:
-        """Всё известное на странице отвечено — не остался ли на ней вопрос, которого программа не видит."""
-        try:
-            number = await self._find()
-            if not number or number in self._warned:
-                return
-            await asyncio.sleep(_LOOK_AGAIN)
-            if await self._find() != number or await self._result.is_result_page():
-                return
-        except Exception as error:   # страница как раз сменилась: из-за предупреждения ответ терять нельзя
-            logging.info("👁️ Проверить, нет ли незамеченных вопросов, не вышло: %s", why(error))
-            return
-        self._warned.add(number)
-        logging.info("👁️ Вопрос %s есть на странице, но не распознан — предупреждаю человека.", number)
-        self._tell(HelpNeeded(f"Вопрос {number} не распознан, программа на него не ответит. Ответьте на него сами перед сдачей теста."))
-
-    async def _find(self) -> str:
-        snapshot = await self._reader.read()
-        if not self._book.answers or self._book.unanswered(snapshot):
+    async def number_to_wait(self, snapshot: PageSnapshot) -> str:
+        """Всё известное отвечено, и сейчас программа нажала бы «Далее», а на странице есть незамеченный вопрос.
+        Возвращает его номер; '' — такого нет."""
+        if not self._book.answers or self._book.unanswered(snapshot) or not snapshot.next_buttons:
             return ""
+        number = await self._find(snapshot)
+        return "" if not number or await self._result.is_result_page() else number
+
+    async def wait(self, snapshot: PageSnapshot) -> bool:
+        """Ждёт, пока человек ответит на незамеченный вопрос и перейдёт дальше. True — ждали."""
+        number = await self.number_to_wait(snapshot)
+        if not number:
+            return False
+
+        async def is_ready(now: PageSnapshot) -> bool:
+            return bool(self._book.unanswered(now)) or await self._find(now) != number
+        await self._human.show_question(f"Вопрос {number} не распознан. Ответьте на него сами и перейдите дальше.", is_ready)
+        self._waiter.answer_given()   # следующий вопрос может ещё дорисовываться
+        return True
+
+    async def warn(self, snapshot: PageSnapshot) -> None:
+        """На последней странице ждать нечего. О каждом вопросе предупреждаем один раз."""
+        is_last = self._book.answers and snapshot.final_buttons and not self._book.unanswered(snapshot)
+        number = await self._find(snapshot) if is_last else ""
+        if number and number not in self._warned:
+            self._warned.add(number)
+            self._tell(HelpNeeded(f"Вопрос {number} не распознан. Ответьте на него сами перед сдачей теста."))
+
+    async def _find(self, snapshot: PageSnapshot) -> str:
         log = self._book.log
         return await self._missed.find(snapshot, [record.question for record in log], [value for record in log for value in record.values])

@@ -6,10 +6,10 @@ from collections.abc import Awaitable, Callable
 from ..events import HumanDone, HumanNeeded, HumanPlace, Listener
 from ..page import PageSnapshot, QuestionReader, TestPage
 from ..questions import Question
+from ..questions.question import picture_mark
 from ..run.settings import Settings
 from ..sources.ai_mode_page import AiModePage
 from ..text import _norm
-from .steady_reader import picture_mark
 
 _CHECK_EVERY = 1.0   # сек
 _CAPTCHA = "Google просит подтвердить, что вы не робот. Пройдите проверку, дальше программа продолжит сама."

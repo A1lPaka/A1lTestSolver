@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from ..page import PageSnapshot, QuestionReader, TestPage
 from ..questions import Question
+from ..questions.question import PICTURE_MARK
 from ..text import _norm
 
 # О каждом вопросе: адреса картинок в нём и в вариантах и чьи это варианты (метка data-qa-own, см. watch)
@@ -22,13 +23,7 @@ _SIGN_JS = """([ids, owner]) => ids.forEach(id => {
   if (e) e.setAttribute('data-qa-own', owner);
 })"""
 _SAYS_ANSWERED_JS = "() => /отвеченный ранее вопрос/i.test(document.body.innerText || '')"
-_MARK = "|картинки:"
 _TAIL = 40   # знаков: по концу текста видно, что вопрос ещё на странице
-
-
-def picture_mark(question: Question) -> str:
-    """Отпечаток картинок вопроса из его ключа. '' — картинок нет."""
-    return question.key.partition(_MARK)[2]
 
 
 @dataclass(frozen=True)
@@ -92,7 +87,7 @@ class SteadyReader(QuestionReader):
             look = _Look(tuple(found["question"]), tuple(found["options"]), tuple(found["owners"]))
             self._looks[id(question)] = look
             if look.pictures or look.option_pictures:
-                question.key += _MARK + hashlib.sha1(repr((look.pictures, look.option_pictures)).encode()).hexdigest()
+                question.key += PICTURE_MARK + hashlib.sha1(repr((look.pictures, look.option_pictures)).encode()).hexdigest()
 
     @staticmethod
     async def _trust_site(questions: list[Question]) -> None:

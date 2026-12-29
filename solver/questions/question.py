@@ -12,6 +12,13 @@ _SITE_NUMBER_RE = re.compile(r"^\W*(?:(?:вопрос|задани[ея]|зад�
 _TIMER_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b|осталось[^.]{0,30}", re.I)
 _PICTURE_NAME_RE = re.compile(r"(Картинка|Вариант) \d+")
 
+PICTURE_MARK = "|картинки:"   # дальше в ключе вопроса идёт отпечаток его картинок
+
+
+def picture_mark(question: "Question") -> str:
+    """Отпечаток картинок вопроса из его ключа. '' — картинок нет."""
+    return question.key.partition(PICTURE_MARK)[2]
+
 
 def without_site_number(text: str) -> str:
     """Условие без номера вопроса: «13 У прямоугольника…» — 13 не число из задачи."""

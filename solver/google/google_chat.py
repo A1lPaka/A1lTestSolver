@@ -7,9 +7,9 @@ from playwright.async_api import Browser
 from ..action_log import GOOGLE
 from ..events import Listener, thinking
 from ..run.settings import Settings
+from ..session.human_help import HumanHelp
 from ..sources.ai_mode_page import AiModePage, AiPageState
 from ..sources.incognito import IncognitoPage
-from .human_help import HumanHelp
 
 _CHECK_EVERY = 0.15   # сек
 _OPEN_WAIT = 20       # сек: открывается за 1–2, дольше — уже не откроется, быстрее начать заново

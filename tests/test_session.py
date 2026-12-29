@@ -1,5 +1,6 @@
 """Ход теста без браузера: память об ответах, номера вопросов, поиск, кнопки и неудачные ответы."""
 import asyncio
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -7,7 +8,7 @@ import pytest
 from playwright.async_api import async_playwright
 
 from solver.answers import WRITER_CLASSES, AnswerError
-from solver.events import AnswerGiven, HelpNeeded, Listener
+from solver.events import AnswerGiven, HelpNeeded, HumanDone, HumanNeeded, Listener
 from solver.page import PageButton, PageSnapshot, TestPage
 from solver.page_js import _PROGRESS_JS
 from solver.questions import Question, QuestionRules, QuestionType
@@ -201,33 +202,65 @@ class FakeNavigator:
 
 
 class FakeMissed:
-    async def check(self) -> None:
-        pass
+    async def number_to_wait(self, snapshot: PageSnapshot) -> str:
+        return ""
+
+
+MISSED = "<p>2. Нажмите на рисунке на хвост кота.</p><svg width=50 height=50></svg>"
+KNOWN = "<p>2. Сколько хвостов у кота?</p><label><input type=radio name=b>1</label><label><input type=radio name=b>2</label>"
+
+
+async def play_first_question(second: str, button: str, then: Callable[[TestSession, list], Awaitable[None]]) -> None:
+    """Модель отвечает на первый вопрос, а second — второй вопрос той же страницы."""
+    events: list = []
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        settings = Settings(ai_mode=False, auto_advance_wait=0.2, next_question_wait=1)
+        session = TestSession(settings, TestSubject(), ReferenceLibrary(settings), events.append)
+        session.tab.browser, session.tab.page = browser, await browser.new_page()
+        await session.tab.page.set_content(
+            "<main><section><p>1. Сколько ног у кота?</p><label><input type=radio name=a>3</label>"
+            f"<label><input type=radio name=a>4</label></section><section>{second}</section>{button}</main>")
+        await session.wait_for_human()
+        await session.observe()
+        assert "ответ поставлен" in (await session.answer(1, ["4"])).extracted_content
+        await then(session, events)
+        await browser.close()
 
 
 @pytest.mark.parametrize("second, warnings", [
-    ("<p>2. Нажмите на рисунке на хвост кота.</p><svg width=50 height=50></svg>", ["2"]),
-    ("<p>2. Сколько хвостов у кота?</p><label><input type=radio name=b>1</label><label><input type=radio name=b>2</label>", []),
+    (MISSED, ["2"]),
+    (KNOWN, []),
     ("", []),
 ])
 def test_model_warns_about_missed_question_once(second: str, warnings: list[str]) -> None:
-    events: list[HelpNeeded] = []
+    """Последняя страница: ждать нечего, «Сдать тест» и так нажимает человек."""
+    async def then(session: TestSession, events: list) -> None:
+        for _ in range(2):
+            await session.wait_for_human()
+            await session.observe()
+        assert [event.text.split()[1] for event in events if isinstance(event, HelpNeeded)] == warnings
+        assert not any(isinstance(event, HumanNeeded) for event in events)
+    asyncio.run(play_first_question(second, "<button>Сдать тест</button>", then))
 
-    async def play() -> None:
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch()
-            session = TestSession(Settings(ai_mode=False), TestSubject(), ReferenceLibrary(Settings()), events.append)
-            session.tab.browser, session.tab.page = browser, await browser.new_page()
-            await session.tab.page.set_content(
-                "<main><section><p>1. Сколько ног у кота?</p><label><input type=radio name=a>3</label>"
-                f"<label><input type=radio name=a>4</label></section><section>{second}</section><button>Сдать тест</button></main>")
-            await session.observe()
-            result = await session.answer(1, ["4"])
-            assert "ответ поставлен" in result.extracted_content
-            await session.observe()
-            await browser.close()
-    asyncio.run(play())
-    assert [event.text.split()[1] for event in events if isinstance(event, HelpNeeded)] == warnings
+
+def test_model_waits_for_human_at_missed_question() -> None:
+    """Есть «Далее»: программа её не нажимает, пока человек не ответит и не перейдёт сам. Как с Google."""
+    button = ("<button onclick=\"window.pressed = true; document.querySelector('main').innerHTML = "
+              "'<p>3. Сколько глаз у кота?</p><label><input type=radio name=c>1</label><label><input type=radio name=c>2</label>'\">Далее</button>")
+
+    async def then(session: TestSession, events: list) -> None:
+        page = session.tab.page
+        assert session.human_question == "2" and "отвечает человек" in await session.finish_refusal()
+        waiting = asyncio.ensure_future(session.wait_for_human())
+        await asyncio.sleep(2.5)
+        assert not waiting.done() and not await page.evaluate("window.pressed")
+        assert [event.text.startswith("Вопрос 2 не распознан") for event in events if isinstance(event, HumanNeeded)] == [True]
+        await page.get_by_role("button", name="Далее").click()
+        await asyncio.wait_for(waiting, 5)
+        assert isinstance(events[-1], HumanDone) and not session.human_question
+        assert "Сколько глаз" in await session.observe()
+    asyncio.run(play_first_question(MISSED, button, then))
 
 
 class TestAnswerer:
