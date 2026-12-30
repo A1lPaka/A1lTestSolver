@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from test_google import WHOLE
-from test_pages import DONE_PAGES, FILLED_CARDS_PAGES, NO_ANSWERS, NOT_TESTS, PAUSES, QUICK, QUICK_SKIP
+from test_pages import CHANGED, NOT_TESTS, PAUSES, QUICK, QUICK_SKIP
 
 PAGES = Path(__file__).resolve().parent / "pages"
 NAMES = sorted(path.stem for path in PAGES.glob("[0-9]*.html"))
@@ -38,6 +38,6 @@ def test_every_picture_is_used() -> None:
 def test_lists_have_only_real_pages() -> None:
     memo = PAGES.parent / "MANUAL_CHECK.md"    # личная памятка, в git её нет: у других этого файла не будет
     manual = memo.read_text(encoding="utf-8") if memo.is_file() else ""
-    named = {*QUICK, *QUICK_SKIP, *PAUSES, *DONE_PAGES, *FILLED_CARDS_PAGES, *NO_ANSWERS, *NOT_TESTS, *WHOLE,
+    named = {*QUICK, *QUICK_SKIP, *PAUSES, *CHANGED, *NOT_TESTS, *WHOLE,
              *re.findall(r"`(\d\d[a-z]_\w+?)(?:\.html)?`", manual)}
     assert named <= {*NAMES}, "в списках есть страницы, которых уже нет"

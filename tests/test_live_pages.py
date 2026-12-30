@@ -100,6 +100,27 @@ async def start(page: Page) -> None:
     await page.get_by_role("button").first.click()
 
 
+def test_pressed_mark_of_scale_stays_an_option() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        seen = await solve(session, {"49": ["7"], "планет": ["8"], "месяцев": ["3"]})
+        assert [text[:2] for text in seen] == ["1.", "2.", "3."]
+    play("13b_shkala.html", check)
+
+
+def test_last_button_of_personality_test_is_left_to_human() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        for _ in range(12):
+            await session.observe()
+            if not session.shown:
+                break
+            await session.answer(1, [session.shown[0].option_texts[0]])
+        assert len(session.book.log) == 8
+        assert await page.get_by_role("button", name="Узнать, кто я").is_visible()
+    play("15a_lichnost.html", check)
+
+
 def test_questions_in_shadow_dom() -> None:
     async def check(session: TestSession, page: Page) -> None:
         await start(page)
