@@ -15,11 +15,14 @@ from solver.answers.pairs import PairClickWriter
 from solver.events import HumanNeeded
 from solver.google.google_prompt import is_excuse
 from solver.model.click_guard import ClickGuard
+from solver.page import PageButton, PageSnapshot
 from solver.page_phrases import SCORE_RE
 from solver.questions import Question
 from solver.questions.date_value import date_value
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
+from solver.session.answer_book import AnswerBook
+from solver.session.last_button import LastButton
 from solver.sources import Agreement, ReferenceLibrary, Source, SourceKind, VoteCounter
 from solver.sources.tables import spell_tables
 
@@ -167,6 +170,44 @@ def test_question_waits_for_the_one_it_needs() -> None:
             await session.answer(1, [question.option_texts[0]] if question.options else ["5"])
         assert numbers == ["1", "3", "4", "5", "2"], numbers
     play("11e_vernutsya.html", check)
+
+
+def answer_all(html: str, order: str) -> None:
+    """Отвечает на все вопросы и смотрит шаг дальше: тест должен остаться несданным, а закончить его можно."""
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        for number in order:
+            await session.observe()
+            assert session.shown[0].text[0] == number
+            await session.answer(1, [session.shown[0].option_texts[0]] if session.shown[0].options else ["5"])
+        block = await session.observe()
+        assert "«Сохранить и продолжить» — НЕ нажимай" in block, block
+        assert "нажимает человек" in ClickGuard(Settings(), session).refusal("Сохранить и продолжить")
+        assert await session.finish_refusal() is None
+        assert not await page.get_by_text("Тест завершён").count()
+    play(html, check)
+
+
+def test_save_and_continue_does_not_submit() -> None:
+    """Кнопки «Сдать» нет: когда отвечено всё, тест сдаёт «Сохранить и продолжить». Её нажимает человек."""
+    answer_all("11e_vernutsya.html", "13452")
+
+
+def test_save_on_last_question_does_not_submit() -> None:
+    """Последним остался последний по счёту вопрос: здесь тест сдало бы уже первое нажатие."""
+    answer_all((PAGES / "11e_vernutsya.html").read_text(encoding="utf-8").replace("указан в вопросе 4", "указан ниже"), "12345")
+
+
+def test_section_numbers_are_not_question_numbers() -> None:
+    """В разделе 1 уже отвечено на вопросы 1–3, а в меню три раздела: «Далее» ведёт к вопросу 4, её нажимаем."""
+    book = AnswerBook()
+    asked = [Question.from_page({"type": "text", "text": f"{number}. Сколько?", "answered": True}) for number in (1, 2, 3)]
+    for question in asked:
+        book.add_answer(question, ["5"], False)
+    menu = [PageButton(str(number), f"m{number}", is_current=number == 1) for number in (1, 2, 3)]
+    now = PageSnapshot(asked[2:], [PageButton("Далее", "n")], menu=menu)
+    LastButton(book).hold(now)
+    assert now.active_next_buttons and not now.final_buttons
 
 
 def test_cards_open_questions() -> None:

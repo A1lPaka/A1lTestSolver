@@ -47,6 +47,7 @@ class TestSession:
         self.rules = QuestionRules()
         self.shown: list[Question] = []   # вопросы, показанные модели на этом шаге (В1, В2, ...)
         self.images: list[str] = []       # снимки вопросов с картинками для этого шага
+        self.final_texts: set[str] = set()   # кнопки, которые сейчас сдают тест
         self.all_done = False             # отвечено всё, что видно, и кнопки «Далее» нет
 
         self.tab = TestPage()
@@ -200,6 +201,7 @@ class TestSession:
     async def _describe(self, snapshot: PageSnapshot) -> str:
         unanswered = self.book.unanswered(snapshot)
         has_answers = bool(self.book.answers)
+        self.final_texts = {button.text for button in snapshot.final_buttons}
         self.all_done = has_answers and not unanswered and not snapshot.active_next_buttons
         if await self._finish.is_over(snapshot):
             return self._describer.describe_result()

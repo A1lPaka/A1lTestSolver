@@ -40,7 +40,7 @@ class ClickGuard:
 
     def _final_refusal(self, text: str) -> str | None:
         is_test_going = self._session.ready and (self._session.book.answers or self._session.shown)
-        is_final = _FINAL_RE.search(text) or (DONE_RE.search(text) and self._is_everything_answered())
+        is_final = _FINAL_RE.search(text) or ((DONE_RE.search(text) or text in self._session.final_texts) and self._is_everything_answered())
         if self._settings.press_final_button or not is_test_going or not is_final:
             return None
         logging.info("✋ «%s» не нажимаю: финальную кнопку нажимает человек.", text)

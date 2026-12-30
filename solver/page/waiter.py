@@ -13,9 +13,11 @@ from .test_page import TestPage
 _LONG_AGO = -1e9
 _FRESH_ANSWER = 60       # секунд после ответа, пока новый вопрос ещё может дорисовываться
 _SCROLL_EVERY = 2.5
+_SCROLL_EVERY_SHORT = 1.2    # ждём недолго — и листаем чаще, чтобы успеть те же две прокрутки
 _MAX_SCROLLS = 2
 _WAIT_WITHOUT_FINAL = 8.0
-_WAIT_WITH_FINAL = 4.0     # «Сдать тест» уже видна: ниже вопросы бывают редко, на одну прокрутку хватает
+_WAIT_WITH_FINAL = 4.0     # «Сдать тест» уже видна: ниже вопросы бывают редко, а две прокрутки успеваем
+_WAIT_WITH_MENU = 3.0      # остальные вопросы открывает меню номеров, сами они не появятся
 
 
 class QuestionWaiter:
@@ -48,10 +50,11 @@ class QuestionWaiter:
         if not force and (self.seconds_since_answer > _FRESH_ANSWER or self._look(snapshot) == self._waited_in_vain):
             return snapshot
         start, scrolled = time.perf_counter(), 0
-        deadline = start + (self._timeout if timeout is None else timeout)
-        while time.perf_counter() < deadline and not self._has_unanswered(snapshot):
+        limit = self._usual_limit(snapshot) if timeout is None else timeout
+        scroll_every = _SCROLL_EVERY if limit > _WAIT_WITH_FINAL else _SCROLL_EVERY_SHORT
+        while time.perf_counter() < start + limit and not self._has_unanswered(snapshot):
             await asyncio.sleep(0.4)
-            if scrolled < _MAX_SCROLLS and time.perf_counter() - start > _SCROLL_EVERY * (scrolled + 1):
+            if scrolled < _MAX_SCROLLS and time.perf_counter() - start > scroll_every * (scrolled + 1):
                 scrolled += 1
                 await self._tab.scroll_test()
             snapshot = await self._reader.read()
@@ -62,6 +65,12 @@ class QuestionWaiter:
         if not self._has_unanswered(snapshot):
             self._waited_in_vain = self._look(snapshot)
         return snapshot
+
+    def _usual_limit(self, snapshot: PageSnapshot) -> float:
+        """Сколько ждать, если на экране всё отвечено: зависит от того, откуда может взяться следующий вопрос."""
+        if snapshot.menu:
+            return min(self._timeout, _WAIT_WITH_MENU)
+        return min(self._timeout, _WAIT_WITH_FINAL) if snapshot.final_buttons else self._timeout
 
     async def wait_before_finish(self, timeout: float | None = None) -> PageSnapshot:
         """Перед концом теста ждёт обязательно: вопросы могут появиться ниже. Не ждёт второй раз, если на этой же

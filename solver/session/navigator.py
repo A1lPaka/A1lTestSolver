@@ -1,7 +1,6 @@
 """Кнопки перехода: «Далее», «Ответить», «Продолжить»."""
 import asyncio
 import logging
-import re
 import time
 
 from ..action_log import why
@@ -13,9 +12,8 @@ from ..questions import Question, QuestionType
 from ..run.settings import Settings
 from ..text import _norm, short
 from .answer_book import AnswerBook
+from .last_button import ANSWER_BUTTON_RE, LastButton
 
-_ANSWER_BUTTON_RE = re.compile(
-    r"^\s*(?:ответить|проверить|(?:отправить|подтвердить|принять|сохранить) ответ|submit answer|check)\s*$", re.I)
 _RECENT_ANSWER = 90       # секунд: пока ответ недавний, «отвечено» — точно работа скрипта
 _MAX_BUTTONS_IN_ROW = 3
 _CHANGED_ITSELF = "Вопрос сменился сам (автопереход)."
@@ -37,6 +35,8 @@ class Navigator:
         self._settings = settings
         self._progress = ProgressCounter(tab)
         self._presses: dict[frozenset[str], int] = {}   # вид страницы → сколько раз на нём нажимали
+        self._pressed_here: set[tuple[frozenset[str], str]] = set()   # вопросы на экране и нажатая при них «Далее»
+        self._last_button = LastButton(book)
         self._pressed_continue: set[str] = set()        # тексты уже нажатых необычных кнопок
 
     # --- перед показом вопросов модели ---
@@ -47,7 +47,7 @@ class Navigator:
         if snapshot.questions or not buttons or self._book.answers:
             return snapshot
         look = frozenset({"intro:" + buttons[0].text})
-        if self._presses.get(look, 0) >= 2 or _ANSWER_BUTTON_RE.search(buttons[0].text):
+        if self._presses.get(look, 0) >= 2 or ANSWER_BUTTON_RE.search(buttons[0].text):
             return snapshot
         logging.info("Вопросов ещё нет, есть «%s» — нажимаю её сам (вступление теста).", buttons[0].text)
         return await self._press_and_wait(snapshot, look)
@@ -55,9 +55,12 @@ class Navigator:
     async def leave_answered_page(self, snapshot: PageSnapshot) -> PageSnapshot:
         """Всё на странице отвечено, а «Далее» не нажата (например, после «Ответить» появилась «Далее»).
         Только если недавно отвечал сам скрипт: иначе «отвечено» может оказаться ошибкой распознавания."""
+        self._last_button.hold(snapshot)
         buttons = snapshot.active_next_buttons
         if self._book.unanswered(snapshot) or not buttons or self._waiter.seconds_since_answer >= _RECENT_ANSWER:
             return snapshot
+        if snapshot.menu and (snapshot.keys, buttons[0].text) in self._pressed_here:
+            return snapshot   # уже нажимали, страница та же: к остальным вопросам ведёт меню
         # число ответов — чтобы одинаково «пустые» страницы разных вопросов не считались одной и той же
         look = snapshot.keys | {"nav:" + buttons[0].text, f"answered:{len(self._book.answers)}"}
         if self._presses.get(look) or not self._may_press(snapshot, buttons[0]):
@@ -98,6 +101,7 @@ class Navigator:
         if self._is_changed(question, before, snapshot):
             self._tab.has_moved_on = True
             return _CHANGED_ITSELF
+        self._last_button.hold(snapshot, is_just_answered=True)
         if snapshot.active_next_buttons:
             return await self._press_next(snapshot, snapshot.keys | {question.key})
         if snapshot.final_buttons:
@@ -123,7 +127,7 @@ class Navigator:
         на полсекунды позже кнопок, и вопрос ушёл бы без ответа."""
         if snapshot.questions:
             return True
-        return not _ANSWER_BUTTON_RE.search(button.text) and not self._book.unseen_number(snapshot)
+        return not ANSWER_BUTTON_RE.search(button.text) and not self._book.unseen_number(snapshot)
 
     async def _press_next(self, snapshot: PageSnapshot, look: frozenset[str]) -> str:
         """Жмёт «Далее»/«Ответить». Если после «Ответить» вопрос закрылся, а новых вопросов нет
@@ -135,6 +139,7 @@ class Navigator:
             if pressed and not self._may_press(snapshot, button):
                 return f"{self._report(pressed)} — открывается следующий вопрос."
             self._presses[look] = self._presses.get(look, 0) + 1
+            self._pressed_here.add((snapshot.keys, button.text))
             error = await self._mouse.click(button.frame, button.id, f"кнопка «{button.text}»")
             if error:
                 return f"Скрипт не смог нажать «{button.text}» ({error}) — нажми её сам через click."
@@ -142,6 +147,7 @@ class Navigator:
             self._tab.has_moved_on = True
             await self._wait_change(look)
             snapshot = await self._reader.read()
+            self._last_button.hold(snapshot)
             if self._book.unanswered(snapshot):
                 return f"{self._report(pressed)} — открыт следующий вопрос."
             if look & snapshot.keys:
@@ -193,6 +199,9 @@ class Navigator:
             found = await asyncio.wait_for(frame.evaluate(_CONTINUE_JS), 4)
         except Exception:
             return False
+        self._last_button.hold(snapshot)
+        final = {button.text for button in snapshot.final_buttons}
+        found = [button for button in found if button["text"] not in final]
         done = [button for button in found if self.maybe_final.search(button["text"])]
         has_more = bool(done) and await self._has_more_questions(snapshot)
         if done and not has_more:
