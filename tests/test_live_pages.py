@@ -2,18 +2,26 @@
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, async_playwright
 
 from solver.answers import AnswerError, CardDragWriter
+from solver.answers.dropdown import DropdownWriter
+from solver.answers.order import OrderWriter
+from solver.answers.pairs import PairClickWriter
+from solver.events import HumanNeeded
 from solver.google.google_prompt import is_excuse
 from solver.model.click_guard import ClickGuard
+from solver.page_phrases import SCORE_RE
 from solver.questions import Question
+from solver.questions.date_value import date_value
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
-from solver.sources import ReferenceLibrary
+from solver.sources import Agreement, ReferenceLibrary, Source, SourceKind, VoteCounter
+from solver.sources.tables import spell_tables
 
 PAGES = Path(__file__).resolve().parent / "pages"
 FAST = Settings(ai_mode=False, search_enabled=False, next_question_wait=1.5, auto_advance_wait=0.3)
@@ -232,6 +240,109 @@ def test_skipped_question_is_not_called_answered() -> None:
         advice = session._navigator._finish_advice(now)
         assert "Без ответа остался" in advice and "Все вопросы" not in advice
     play("<main><p>Сколько будет 2 + 2?</p><input><button>Сдать тест</button></main>", check)
+
+
+def test_human_is_called_when_nothing_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Модель семь раз делает одно и то же: на восьмой раз программа ждёт человека, а не повторяет до бесконечности."""
+    monkeypatch.setattr("solver.session.human_help._CHECK_EVERY", 0.1)
+
+    async def check(session: TestSession, page: Page) -> None:
+        steps = 0
+        while not session.book.log:
+            await session.observe()
+            waiting = asyncio.ensure_future(session.wait_for_human())
+            await asyncio.wait([waiting], timeout=1.5)
+            steps += 1
+            if not waiting.done():
+                await page.locator("input").fill("4")
+            await waiting
+        assert steps == 7 and session.book.log[0].values == ["ответил человек"]
+    events = play("<main><p>Сколько будет 2 + 2?</p><input><p id=t></p></main><script>setInterval(() => "
+                  "t.textContent = 'Осталось ' + Date.now(), 100)</script>", check, replace(FAST, human_answer_pause=0.3))
+    assert [event.text for event in events if isinstance(event, HumanNeeded)] == [
+        "Программа не может пройти дальше. Ответьте на вопрос сами, дальше программа продолжит."]
+
+
+def test_refusals_name_what_is_wrong() -> None:
+    pairs = Question.from_page({"type": "pairs", "text": "Соедините", "left": ["кот", "пёс"], "right": ["мяу", "гав"]})
+    order = Question.from_page({"type": "order", "text": "Порядок", "items": [{"id": i, "text": i} for i in ("утро", "день", "ночь")]})
+    lists = Question.from_page({"type": "match", "text": "Списки", "rows": [{"id": i, "label": i} for i in ("кот", "пёс")]})
+    for writer, question, values, words in [
+        (PairClickWriter, pairs, ["мяу"], "Справа есть: «мяу» | «гав»"), (PairClickWriter, pairs, ["кот → мяу"], "нет пары для: «пёс»"),
+        (PairClickWriter, pairs, ["кот → мяу", "пёс → мяу"], "дважды: «мяу»"),
+        (DropdownWriter, lists, ["а", "б", "в"], "строк 2, а значений 3"),
+    ]:
+        with pytest.raises(AnswerError, match=re.escape(words)):
+            writer(None, None, None)._plan(question, values)
+    with pytest.raises(AnswerError, match="Не хватает: «ночь». Названы дважды: «утро»"):
+        OrderWriter(None, None, None)._wanted_order(order, ["утро", "день", "утро"])
+
+
+def test_same_refused_answer_is_noticed() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        assert "уже был отклонён" not in (await session.answer(1, ["мяу"])).error
+        assert "уже был отклонён" in (await session.answer(1, ["мяу"])).error
+    play("<main><p>Впишите слова</p><p>He <input> to school and <input> home.</p></main>", check)
+
+
+@pytest.mark.parametrize("kind, text, value", [
+    ("date", "14 июля 1789 года", "1789-07-14"), ("date", "14.07.1789", "1789-07-14"), ("date", "1789-07-14", "1789-07-14"),
+    ("date", "July 14, 1789", "1789-07-14"), ("date", "9 мая 1945", "1945-05-09"), ("date", "1/3/2020", "2020-03-01"),
+    ("month", "март 1917", "1917-03"), ("month", "03.1917", "1917-03"), ("time", "в 9:30", "09:30"),
+    ("datetime-local", "12.04.1961 09:07", "1961-04-12T09:07"),
+])
+def test_date_is_understood(kind: str, text: str, value: str) -> None:
+    assert date_value(kind, text) == value
+
+
+@pytest.mark.parametrize("text", ["1789", "июль 1789", "31.02.2020", "не знаю", "14.17.1789"])
+def test_wrong_date_is_refused(text: str) -> None:
+    with pytest.raises(ValueError):
+        date_value("date", text)
+
+
+def test_date_field_is_filled() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        assert "14.07.1789" in await session.observe() and session.shown[0].fields[0].kind == "date"
+        assert not (await session.answer(1, ["14 июля 1789"])).error
+        assert await page.locator("input").input_value() == "1789-07-14"
+    play("<main><p>Когда взяли Бастилию?</p><input type=date></main>", check)
+
+
+def test_human_is_called_when_date_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("solver.session.human_help._CHECK_EVERY", 0.1)
+
+    async def check(session: TestSession, page: Page) -> None:
+        for _ in range(3):
+            await session.observe()
+            await session.answer(1, ["1789"])
+        waiting = asyncio.ensure_future(session.wait_for_human())
+        await asyncio.sleep(1)
+        assert not waiting.done()
+        await page.locator("input").fill("1789-07-14")
+        await asyncio.wait_for(waiting, 5)
+        assert session.book.log[0].values == ["ответил человек"]
+    events = play("<main><p>Когда взяли Бастилию?</p><input type=date></main>", check, replace(FAST, human_answer_pause=0.3))
+    assert any(isinstance(event, HumanNeeded) and "Дату" in event.text for event in events)
+
+
+def test_table_of_notes_in_words() -> None:
+    assert spell_tables("Виды\nВид\tСлучаев в год\nШахтный\t4\nСтепной\t7\nКонец") == (
+        "Виды\nВид: Шахтный; Случаев в год: 4.\nВид: Степной; Случаев в год: 7.\nКонец")
+    assert spell_tables("Меню\tПоиск\nТекст") == "Меню\tПоиск\nТекст"
+
+
+def test_two_sites_against_two_others_is_dispute() -> None:
+    def sites(*names: str) -> list[Source]:
+        return [Source(name, SourceKind.SITE, "", "") for name in names]
+    assert VoteCounter._agreement([sites("a", "b"), sites("c"), sites("d")]) is Agreement.DISPUTE
+    assert VoteCounter._agreement([sites("a", "b", "c"), sites("d")]) is Agreement.AGREE
+
+
+def test_score_does_not_jump_over_line() -> None:
+    assert SCORE_RE.findall("9 из 10 верно, вопрос 3\nБаллы") == ["9 из 10 верно"]
+    assert SCORE_RE.findall("Итог: 9\nбаллов из 10") == ["9\nбаллов из 10"]
 
 
 @pytest.mark.parametrize("values, pairs", [

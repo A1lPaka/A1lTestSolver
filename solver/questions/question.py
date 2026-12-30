@@ -82,6 +82,8 @@ class InputField(_PagePart):
     step: float = 1
     is_handmade: bool = False   # самодельный ползунок: края и шаг неизвестны, пока его не подвинешь
 
+    kind: str = ""              # поле-календарь: date, month, time или datetime-local; пусто — обычное
+
     _PAGE_NAMES = {"is_slider": "slider", "is_handmade": "knob"}
 
 
@@ -239,6 +241,10 @@ class Question:
     @property
     def has_slider(self) -> bool:
         return any(item.is_slider for item in self.fields)
+
+    @property
+    def has_date(self) -> bool:
+        return any(item.kind for item in self.fields)
 
     @property
     def needs_picture(self) -> bool:

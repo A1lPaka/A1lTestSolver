@@ -3,6 +3,7 @@ import re
 from abc import ABC, abstractmethod
 
 from ..questions import Question, QuestionType
+from ..questions.date_value import date_example
 from ..questions.question import InputField
 
 _GAP_RE = re.compile(r"\.{3,}|…|_{2,}")   # пропуск в тексте: «...» или «___»
@@ -84,6 +85,9 @@ class InputBody(QuestionBody):
         else:
             fields = [f"{i}) {self._in_context(field, field.label)}" for i, field in enumerate(question.fields, 1)]
             body = f"полей: {len(question.fields)} — values по порядку полей: " + " | ".join(fields)
+        dates = {date_example(field.kind) for field in question.fields if field.kind}
+        if dates:
+            body += "\n   Поле-календарь: " + "; ".join(sorted(dates))
         if has_blanks:
             body += ("\n   Это пропуски в тексте: впиши слово в такой форме (род, число, падеж), чтобы оно "
                      "грамматически подходило к словам ДО и ПОСЛЕ пропуска.")

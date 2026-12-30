@@ -9,6 +9,7 @@ from ..events import Listener, Note
 from ..run.settings import Settings
 from .chrome import ChromeTab, connected_browser, tab_id
 from .library import ReferenceLibrary
+from .tables import spell_tables
 from .page_scripts import PAGE_TEXT_JS
 from .pdf_reader import PdfReader, UnreadablePdf
 
@@ -105,7 +106,7 @@ class NotesReader:
             return str(error)
         except Exception as error:
             return f"не открылась ({self._in_short(error)})"
-        self._found[tab] = _TabText(tab.name, text)
+        self._found[tab] = _TabText(tab.name, spell_tables(text))
         size = len(text.strip())
         if is_pdf or size >= _MIN_TEXT:
             return ""

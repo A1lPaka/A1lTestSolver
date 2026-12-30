@@ -27,15 +27,16 @@ class PairClickWriter(AnswerWriter):
         plan = dict(self._pair(left, right, value) for value in values)
         missing = [text for i, text in enumerate(left) if i not in plan]
         if missing and len(left) <= len(right):
-            raise AnswerError("нет пары для: " + " | ".join(f"«{text}»" for text in missing)
-                              + " — передай пары для ВСЕХ элементов слева.")
+            raise AnswerError(f"нет пары для: {self._names(missing)} — передай пары для ВСЕХ элементов слева.")
         if len(set(plan.values())) < len(plan) and len(left) <= len(right):
-            raise AnswerError("один элемент справа указан дважды — у каждого элемента слева своя пара.")
+            twice = [text for i, text in enumerate(right) if list(plan.values()).count(i) > 1]
+            raise AnswerError(f"справа указаны дважды: {self._names(twice)} — у каждого элемента слева своя пара.")
         return plan
 
     def _pair(self, left: list[str], right: list[str], value: str) -> tuple[int, int]:
         if not is_pair(value):
-            raise AnswerError("передай пары в виде 'левое → правое'.")
+            raise AnswerError(f"«{value}» — это не пара. Передай каждую отдельно: '{left[0]} → …'. "
+                              f"Справа есть: {self._names(right)}.")
         first, second = (part.strip() for part in split_pair(value))
         try:
             left_index = self._index(left, first, "элемент")

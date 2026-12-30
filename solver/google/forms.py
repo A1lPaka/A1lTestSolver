@@ -3,6 +3,7 @@ import re
 from abc import ABC, abstractmethod
 
 from ..questions import Question, QuestionType
+from ..questions.date_value import date_example
 from ..questions.question import InputField
 from ..text import _norm, clean
 
@@ -133,6 +134,8 @@ class TextForm(AnswerForm):
 
     @staticmethod
     def _kind(field: InputField) -> str:
+        if field.kind:
+            return date_example(field.kind)
         if field.is_handmade:
             return "одно число"
         if field.is_slider:

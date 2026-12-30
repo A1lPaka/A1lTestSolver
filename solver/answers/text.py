@@ -5,6 +5,7 @@ from typing import Any
 
 from ..action_log import why
 from ..questions import Question, QuestionType
+from ..questions.date_value import date_value
 from ..questions.question import InputField
 from ..text import clean
 from .base import AnswerError, AnswerWriter
@@ -39,7 +40,14 @@ class TextWriter(AnswerWriter):
             elif field.is_slider:
                 await self._move_slider(box, field, value)
             else:
-                await self._fill(box, value)
+                await self._fill(box, self._date(field, value) if field.kind else value)
+
+    @staticmethod
+    def _date(field: InputField, value: str) -> str:
+        try:
+            return date_value(field.kind, value)
+        except ValueError as error:
+            raise AnswerError(str(error)) from None
 
     async def _fill(self, box: Any, value: str) -> None:
         try:

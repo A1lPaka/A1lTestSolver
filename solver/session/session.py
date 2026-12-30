@@ -24,6 +24,7 @@ from .navigator import Navigator
 from .numbering import find_by_number
 from .page_look import PageLook
 from .question_menu import QuestionMenu
+from .stuck_watch import StuckWatch
 from .researcher import Researcher
 from .search_hints import SearchHints
 from .search_planner import SearchPlanner
@@ -68,10 +69,12 @@ class TestSession:
         menu = QuestionMenu(self._waiter, mouse, self.book)
         self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, menu, self.book)
         self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, menu, self.book)
+        self._human = human = HumanHelp(self.tab, self._reader, settings, tell)
+        self._stuck = StuckWatch(self.tab, self._waiter, human, self.book)
         self._linked = LinkedQuestions(self.book)
         self._on_page: list[Question] = []   # все вопросы без ответа, которые были на странице на этом шаге
         self._missed = MissedHelp(self.tab, self._reader, self._waiter, self.result, self.book,
-                                  HumanHelp(self.tab, self._reader, settings, tell), tell)
+                                  human, tell)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
                                   self.search, self._missed, tell)
         self._unknown_number = ""         # о каком нераспознанном вопросе уже сообщили
@@ -105,9 +108,16 @@ class TestSession:
 
     # --- шаг модели ---
     async def wait_for_human(self) -> None:
-        """Перед каждым шагом: на странице остался вопрос, которого программа не видит, — ждёт, пока на него ответит человек."""
-        if self.ready and self.book.answers:
-            await self._missed.wait(await self._waiter.wait())
+        """Перед каждым шагом: на странице остался вопрос, которого программа не видит, или модель топчется на месте —
+        ждёт, пока поможет человек."""
+        if self.ready and self._answerer.date_for_human:
+            question, self._answerer.date_for_human = self._answerer.date_for_human, None
+            await self._human.answer(question, "Дату поставить не вышло.")
+            self.book.add_answer(question, ["ответил человек"], False)
+        elif self.ready:
+            snapshot = await self._waiter.wait()
+            if not await self._missed.wait(snapshot):
+                await self._stuck.check(snapshot)
         self._answerer.human_question = ""
 
     @property
@@ -131,12 +141,17 @@ class TestSession:
             return ActionResult(extracted_content=f"В{number} пропущен: страница уже сменилась, смотри новые вопросы.")
         found = find_by_number(self.shown, number, values)
         if found is None:
-            logging.info("Вопроса В%d нет в блоке (там В1–В%d).", number, len(self.shown))
-            return ActionResult(error=f"Вопроса В{number} нет в блоке «ВОПРОСЫ НА СТРАНИЦЕ» (там В1–В{len(self.shown)}): "
-                                      "question — это номер В из блока, а не номер вопроса на сайте.")
+            logging.info("Вопроса В%d нет в блоке: там вопросов %d.", number, len(self.shown))
+            return ActionResult(error=self._no_question(number))
         if found != number:
             logging.info("Номер В%d → В%d (модель указала номер вопроса с сайта).", number, found)
         return await self._answerer.answer(found, self.shown[found - 1], values)
+
+    def _no_question(self, number: int) -> str:
+        if not self.shown:
+            return "Сейчас в блоке «ВОПРОСЫ НА СТРАНИЦЕ» нет ни одного вопроса без ответа: answer не нужен."
+        return (f"Вопроса В{number} нет в блоке «ВОПРОСЫ НА СТРАНИЦЕ» (там В1–В{len(self.shown)}): "
+                "question — это номер В из блока, а не номер вопроса на сайте.")
 
     async def research(self, ws_url: str, query: str) -> str:
         """Ищет в интернете. Возвращает короткий текст для модели или '', если ничего не нашлось."""

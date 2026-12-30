@@ -9,10 +9,10 @@ from .page_scripts import PAGE_TEXT_JS
 from .search_results import Source, SourceKind
 from .source_votes import Verdict
 
-# Видео, соцсети и файлы: текста по вопросу там не прочитать
+# Видео, соцсети и файлы: текста по вопросу там не прочитать, а файл Chrome начал бы скачивать
 _NOT_READ_RE = re.compile(r"youtube\.|youtu\.be|rutube|vk\.com|vk\.ru|ok\.ru|t\.me|dzen\.ru|pinterest|instagram|facebook|twitter|"
                           r"^x\.com|tiktok|reddit", re.I)
-_FILE_RE = re.compile(r"\.(?:pdf|docx?|pptx?)$", re.I)
+_FILE_RE = re.compile(r"\.(?:pdf|docx?|pptx?|xlsx?|rtf|zip)(?:$|[?#])|/(?:download|bitstream|getfile)(?:/|$|\?)", re.I)
 _MAX_SITES = 2       # столько сайтов читаем, одновременно
 _SITE_SECONDS = 8    # на один сайт
 

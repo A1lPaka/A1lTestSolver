@@ -229,7 +229,7 @@ class TestQuizAgent:
     def run(is_successful: bool | None, errors: list[str | None], is_tab_closed: bool = False) -> None:
         settings = Settings()
         session = TestSession(settings, TestSubject(), ReferenceLibrary(settings), lambda event: None)
-        session.tab.page = SimpleNamespace(is_closed=lambda: is_tab_closed)
+        session.tab.page = SimpleNamespace(is_closed=lambda: is_tab_closed, frames=[])
         agent = QuizAgent(settings, session, None)
 
         async def run(max_steps: int, on_step_start: Callable, on_step_end: Callable) -> None:

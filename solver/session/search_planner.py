@@ -12,6 +12,8 @@ from .subject import TestSubject
 _SITE_PHRASES_RE = re.compile(
     r"\s*(?:Выберите\s+(?:один|несколько)\s+из\s+\d+\s+вариант\w*\s+ответ\w*|"
     r"Можно\s+выбрать\s+несколько\s+вариантов|Варианты\s+ответов|Запишите\s+ответ|Введите\s+ответ)\s*:?\s*", re.I)
+# к вопросу прилипли кнопки сайта: всё до них — хвост прошлого текста
+_BUTTONS_RE = re.compile(r'^.*(?:<\s*Предыдущий|Пропустить\s*>)\s*(?:Ответить|Сдать тест|\s)*(?:Внимание!.*?нажать кнопку "Ответить"\.)?', re.S)
 _NAME_INSIDE_RE = re.compile(r"(?<=[а-яёa-z,]\s)[А-ЯЁA-Z][а-яёa-z]{2,}")   # имя собственное в середине вопроса
 _SHORT_TITLED = (QuestionType.ORDER, QuestionType.MATCH_DRAG)   # «Расставьте этапы»: по заголовку тему не узнать
 
@@ -62,8 +64,8 @@ class SearchPlanner:
 
     def required_query(self, question: Question) -> str | None:
         """Запрос для обязательной проверки или None, если она не нужна."""
-        if question.picture.holds_question:
-            return None   # искать нечего: слов вопроса скрипт не знает, их видит только модель на снимке
+        if question.picture.holds_question or question.picture.is_subject and not question.picture.was_read:
+            return None   # искать нечего: ответ на картинке, её видит только модель. По самой картинке ищет PictureLabels
         stress = StressQuestion(question)
         if stress.is_about_stress:
             return stress.search_query
@@ -104,7 +106,7 @@ class SearchPlanner:
     def query(self, question: Question) -> str | None:
         """Запрос для поиска: текст вопроса и варианты."""
         text = without_site_number(question.text.lstrip("…").replace("*", " ")).strip()
-        text = _SITE_PHRASES_RE.sub(" ", text).strip()
+        text = _SITE_PHRASES_RE.sub(" ", _BUTTONS_RE.sub("", text)).strip()
         options = self._option_words(question)
         if self._is_empty_title(question, text):
             text += " " + self._row_words(question)

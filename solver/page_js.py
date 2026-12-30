@@ -60,7 +60,7 @@ _ANALYZE_JS = r"""
   // + поле «Выберите из списка» (WebAsk и др.): это выпадающий список, а не ввод текста
   const DD_SEL = '[role=combobox],[aria-haspopup=listbox],[class*="select__control"],.dropdown-toggle,.nice-select,.chosen-single,.select2-selection,.v-select,.el-select,'
     + 'input[placeholder*="ыберите"],input[placeholder*="Select" i],input[placeholder*="Choose" i]';
-  const TXT_SEL = 'input:not([type]),input[type=text],input[type=number],input[type=tel],textarea,[contenteditable=""],[contenteditable=true],input[type=range],[role=slider]';
+  const TXT_SEL = 'input:not([type]),input[type=text],input[type=number],input[type=tel],input[type=date],input[type=month],input[type=time],input[type=datetime-local],textarea,[contenteditable=""],[contenteditable=true],input[type=range],[role=slider]';
   const isSlider = el => el.matches('input[type=range],[role=slider]');
   const ZONE_SEL = '[class*=drop],[class*=slot],[class*=zone],[class*=basket],[class*=bucket],[data-drop],[data-droppable]'
     + (window.__qaSlotSel ? ',' + window.__qaSlotSel : '');   // места, найденные по виду (см. emptySlots)
@@ -915,6 +915,7 @@ _ANALYZE_JS = r"""
         label: clean(f.el.getAttribute('placeholder')) || clean(f.el.getAttribute('aria-label'))
                || (f.el.labels && f.el.labels[0] ? textOf(f.el.labels[0]) : '')
                || (els.length > 1 ? (textBetween(b, els[els.indexOf(f.el) - 1], f.el) || rowLabel(f.el, els, [f.el])) : ''),
+        kind: /^(date|month|time|datetime-local)$/.test(f.el.type || '') ? f.el.type : '',
         value: f.el.isContentEditable ? clean(f.el.innerText) : (f.el.value || ''),
         after: textAfterField(b, f.el, els[els.indexOf(f.el) + 1]),
         before: els.length > 1 ? textBetween(b, els[els.indexOf(f.el) - 1], f.el, 400) : '',

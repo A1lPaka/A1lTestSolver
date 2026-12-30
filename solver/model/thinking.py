@@ -10,6 +10,8 @@ from ..solvers import LinearSystemSolver, MatrixSolver
 
 _FOUND_MARK = "Результаты поиска"   # так начинается выдача, которую модель получает от web_search
 _HOW_TO_RE = re.compile(r"\bкак(?:им)?\b|способ|метод|помощ", re.I)
+# «До скольких градусов», «какой быстрее»: ответ собирается из двух мест конспекта или из таблицы
+_COMPARE_RE = re.compile(r"скольк|во сколько|реже|чаще|больше|меньше|дольше|быстрее|медленнее|раньше|позже|наибол|наимен|сам(?:ый|ая|ое|ые)\b", re.I)
 _LONG_ANSWER = (QuestionType.ORDER, QuestionType.MULTI, QuestionType.MATCH_DRAG)
 
 _Numbered = list[tuple[int, Question]]   # вопросы с номерами из блока: В1, В2, …
@@ -129,7 +131,7 @@ class ThinkingPolicy:
         """Найти место в конспекте модель может и сразу; думать — где надо сопоставить даты, посчитать, проверить варианты."""
         if not all(self._is_in_notes(question) for _, question in questions):
             return None
-        if any(question.type in _LONG_ANSWER or re.search(r"\d", without_site_number(question.text))
+        if any(question.type in _LONG_ANSWER or re.search(r"\d", without_site_number(question.text)) or _COMPARE_RE.search(question.text)
                for _, question in questions):
             return Thinking(True, "собираю ответ по конспекту")
         return Thinking(False, "ответ есть в конспекте")

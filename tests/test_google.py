@@ -313,7 +313,7 @@ async def solve(name: str | Path, google: FakeGoogle, listen: Callable[[Page, Ev
 RADIO = {"7 × 8": ["50"], "простые": ["11", "2", "13"], "кровь": ["Сердце"], "материки": ["Африка", "Антарктида", "Южная Америка"],
          "часть речи": ["Наречие"], "космос": ["Юрий Гагарин"]}
 RADIO_DONE = ["+50", "+11", "+2", "+13", "+Сердце", "+Африка", "+Антарктида", "+Южная Америка", "+Наречие", "+Юрий Гагарин"]
-TEXTS = {"положительный корень": ["7"], "переход вещества": ["сублимация"], "Бастилии": ["1789-07-14"], "выпадет ровно": ["0,375"],
+TEXTS = {"положительный корень": ["7"], "переход вещества": ["сублимация"], "Бастилии": ["14 июля 1789"], "выпадет ровно": ["0,375"],
          "Отцы и дети": ["Тургенев"], "серной кислоты": ["98"]}
 
 
@@ -323,18 +323,13 @@ def test_one_and_many() -> None:
     assert not any(isinstance(event, HumanNeeded) for event in done.events)
 
 
-def test_typed_answers_and_missed_date() -> None:
-    """Поле с датой программа не распознаёт: прежде чем уйти со страницы, она ждёт, пока его заполнит человек."""
-    async def fill_date(page: Page) -> None:
-        assert await page.locator("input").first.input_value() == "7"   # со страницы ещё не ушли
-        await page.locator("input[type=date]").fill("1789-07-14")
-        await page.get_by_role("button", name="На вторую страницу").click(timeout=3000)
-
-    done = asyncio.run(solve("02a_vvod", FakeGoogle(TEXTS), lambda page, event: fill_date(page) if isinstance(event, HumanNeeded) else None))
+def test_typed_answers_and_date() -> None:
+    """Дату программа ставит сама, человека не зовёт."""
+    done = asyncio.run(solve("02a_vvod", FakeGoogle(TEXTS)))
     assert done.error is None and done.inputs == ["0,375", "Тургенев", "98"]
-    assert done.answers == [["7"], ["сублимация"], ["0,375"], ["Тургенев"], ["98"]]
+    assert done.answers == [["7"], ["сублимация"], ["14 июля 1789"], ["0,375"], ["Тургенев"], ["98"]]
     assert "Чему равна молярная масса" in done.prompts[-1]   # начало вопроса не обрезано
-    assert ["Вопрос 3 не распознан" in event.text for event in done.events if isinstance(event, HumanNeeded)] == [True]
+    assert not [event for event in done.events if isinstance(event, HumanNeeded)] and done.is_right, done.report
 
 
 def test_all_sliders_even_handmade() -> None:

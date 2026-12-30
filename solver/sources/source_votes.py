@@ -70,7 +70,8 @@ class VoteCounter:
         if all(source.kind is not SourceKind.SITE for group in groups for source in group):
             return Agreement.WEAK
         sites = sum(source.kind is SourceKind.SITE for source in groups[0])
-        if len(groups) > 1 and sites < 2 * len(groups[1]):
+        others = sum(len(group) for group in groups[1:])   # «по одному за каждый из остальных» — тоже спор
+        if others and (sites < 2 * len(groups[1]) or sites <= others):
             return Agreement.DISPUTE
         return Agreement.AGREE if sites >= 2 else Agreement.SINGLE
 

@@ -46,6 +46,9 @@ _COMPUTE_RE = re.compile(
     r"|(?:делител|кратн)\w*\s+(?:чисел|числа)\b|\bНО[ДК]\b"
     r"|\bграф\w*\s+(?:с|на|из)\s+\d+\s+вершин", re.I)
 # «Параллакс равен 0,05″. Найдите расстояние…» — просят найти величину, а не слово в тексте
+# «Сколько минут в 2,5 часах»
+_UNITS_RE = re.compile(r"сколько\s+[а-яё]+\s+в\s+(?:одн\w+\s+)?\d+(?:[.,]\d+)?\s*"
+                       r"(?:секунд|минут|час|сут|дн|недел|м\b|метр|км|килом|см|сантим|дм|мм|кг|килогр|грамм|тонн|литр|мл)", re.I)
 _FIND_VALUE_RE = re.compile(r"\b(?:найдите|рассчитайте|определите)\b", re.I)
 _FIND_IN_TEXT_RE = re.compile(r"предложени|\bслов|текст|абзац|\bгод[ауе]?\b|\bвек", re.I)
 # число в названии («Dota 2», «Windows 10», «Железный человек 3») — не данные задачи
@@ -145,6 +148,8 @@ class QuestionRules:
     def _follows_exact_rule(self, question: Question, text: str) -> bool:
         """Шифр, позиция на доске, логическая формула, ноты, свойства чисел."""
         difficulty = self.difficulty
+        if _UNITS_RE.search(text):
+            return True
         if (self._cipher.recognizes(text) or self._music.recognizes(text)
                 or difficulty.is_board_task(question) or difficulty.is_logic_formula(text)):
             return True

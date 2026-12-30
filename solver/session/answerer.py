@@ -36,7 +36,9 @@ class Answerer:
         self._search = search
         self._missed = missed
         self.human_question = ""   # номер вопроса, на который сейчас должен ответить человек
+        self.date_for_human: Question | None = None   # дата, которую программа поставить не смогла
         self._tell = tell
+        self._refused: dict[str, list[str]] = {}   # какой ответ на вопрос не встал в прошлый раз
         self._inexact: dict[str, int] = {}   # сколько раз модель написала вариант неточно
 
     async def answer(self, number: int, shown: Question, values: list[str]) -> ActionResult:
@@ -58,7 +60,7 @@ class Answerer:
         if error:
             logging.info("Ответ на В%d не поставлен: %s", number, error)
             if not self._book.add_fail(question):
-                return ActionResult(error=f"Ответ на В{number} НЕ поставлен: {error}")
+                return ActionResult(error=f"Ответ на В{number} НЕ поставлен: {error}{self._same_again(question, values)}")
             nearest = await self._write_nearest(number, question, values)
             if nearest is None:
                 return self._skip(number, question)
@@ -75,6 +77,12 @@ class Answerer:
         return ActionResult(
             extracted_content=f"В{number}: ответ поставлен ({_listed(values)}). {record.after}".strip(),
             long_term_memory=f"Ответил на «{short(question.text, 60)}»: {_listed(values)}")
+
+    def _same_again(self, question: Question, values: list[str]) -> str:
+        """Маленькая модель часто шлёт отклонённый ответ ещё раз без изменений."""
+        is_same = self._refused.get(question.key) == values
+        self._refused[question.key] = values
+        return " Точно такой же ответ уже был отклонён: исправь его, а не повторяй." if is_same else ""
 
     # --- что хотела сказать модель ---
     @staticmethod
@@ -117,6 +125,10 @@ class Answerer:
         return await self._write(question, nearest), nearest
 
     def _skip(self, number: int, question: Question) -> ActionResult:
+        if question.has_date:   # пропущенную дату сайт оставит пустой: её поставит человек перед следующим шагом
+            self.date_for_human = question
+            self._tab.has_moved_on = True
+            return ActionResult(error=f"Дату в В{number} поставит человек: ничего не нажимай, подожди.")
         self._book.skip(question)
         self._tell(HelpNeeded(f"Не получилось ответить на «{short(question.text)}». Ответьте на этот вопрос сами."))
         self._tab.has_moved_on = True

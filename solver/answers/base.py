@@ -31,6 +31,11 @@ class AnswerWriter(ABC):
             raise AnswerError(f"«{name}»: {error}" if name else error)
 
     @staticmethod
+    def _names(texts: list[str]) -> str:
+        """Чего именно не хватает: по названию модель исправляет ответ, а по одному числу — нет."""
+        return " | ".join(f"«{text}»" for text in texts)
+
+    @staticmethod
     def _index(texts: list[str], wanted: str, what: str = "вариант") -> int:
         """Номер текста, который имела в виду модель."""
         return AnswerWriter._found(OptionMatcher(texts, what).find(wanted))

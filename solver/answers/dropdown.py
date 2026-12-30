@@ -63,14 +63,15 @@ class DropdownWriter(AnswerWriter):
             return [(rows[self._index(question.row_labels, left, "строка")], right) for left, right in pairs]
         if len(values) == len(rows):
             return list(zip(rows, values))
-        raise AnswerError(f"строк {len(rows)} — передай пары 'строка → вариант' для каждой.")
+        raise AnswerError(f"строк {len(rows)}, а значений {len(values)} — передай пару 'строка → вариант' для каждой строки: "
+                          f"{self._names(question.row_labels)}.")
 
     @staticmethod
     def _check_all_rows(question: Question, plan: list[tuple[Row, str]]) -> None:
         """Нужны все строки — иначе сайт ответит «Ответьте, пожалуйста, на вопрос»."""
         missing = [row.label for row in question.rows if not row.chosen and all(row is not planned for planned, _ in plan)]
         if missing and len(question.rows) > 1:
-            raise AnswerError("нет ответа для строк: " + " | ".join(f"«{label}»" for label in missing)
+            raise AnswerError("нет ответа для строк: " + self._names(missing)
                               + " — передай пары для ВСЕХ строк.")
 
     def _code(self, legend: dict[str, str], value: str) -> str:

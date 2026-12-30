@@ -14,6 +14,8 @@ _LONG_AGO = -1e9
 _FRESH_ANSWER = 60       # секунд после ответа, пока новый вопрос ещё может дорисовываться
 _SCROLL_EVERY = 2.5
 _MAX_SCROLLS = 2
+_WAIT_WITHOUT_FINAL = 8.0
+_WAIT_WITH_FINAL = 4.0     # «Сдать тест» уже видна: ниже вопросы бывают редко, на одну прокрутку хватает
 
 
 class QuestionWaiter:
@@ -61,13 +63,14 @@ class QuestionWaiter:
             self._waited_in_vain = self._look(snapshot)
         return snapshot
 
-    async def wait_before_finish(self, timeout: float = 8) -> PageSnapshot:
+    async def wait_before_finish(self, timeout: float | None = None) -> PageSnapshot:
         """Перед концом теста ждёт обязательно: вопросы могут появиться ниже. Не ждёт второй раз, если на этой же
         странице уже дождались только кнопки «Сдать тест»."""
         snapshot = await self._reader.read()
         if snapshot.final_buttons and self._look(snapshot) == self._waited_in_vain:
             return snapshot
-        return await self.wait(timeout, force=True)
+        limit = _WAIT_WITH_FINAL if snapshot.final_buttons else _WAIT_WITHOUT_FINAL
+        return await self.wait(limit if timeout is None else timeout, force=True)
 
     def _has_unanswered(self, snapshot: PageSnapshot) -> bool:
         return any(not self._is_answered(question) for question in snapshot.questions)

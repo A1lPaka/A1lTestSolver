@@ -62,8 +62,12 @@ class OrderWriter(AnswerWriter):
     def _wanted_order(self, question: Question, values: list[str]) -> list[str]:
         texts = [card.text for card in question.cards]
         picked = [self._index(texts, value, "элемент") for value in values]
-        if len(set(picked)) != len(texts) or len(picked) != len(texts):
-            raise AnswerError(f"перечисли ВСЕ {len(texts)} элементов, каждый один раз.")
+        missing = [text for i, text in enumerate(texts) if i not in picked]
+        twice = [text for i, text in enumerate(texts) if picked.count(i) > 1]
+        if missing or twice:
+            raise AnswerError(f"элементов {len(texts)}, нужны ВСЕ, каждый один раз."
+                              + (f" Не хватает: {self._names(missing)}." if missing else "")
+                              + (f" Названы дважды: {self._names(twice)}." if twice else ""))
         return [texts[i] for i in picked]
 
     async def _fix_first_wrong(self, question: Question, cards: CardList, current: list[Card], wanted: list[str]) -> None:
