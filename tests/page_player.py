@@ -1,18 +1,16 @@
-"""Прохождение тестовой страницы в скрытом браузере: нужно, чтобы сравнить старого агента с новым.
+"""Прохождение тестовой страницы в скрытом браузере: нужно, чтобы сравнить программу с её прошлой версией из main.
 
-Старый агент проходит страницу и сам составляет сценарий ответов, новый повторяет этот сценарий.
+Прошлая версия проходит страницу и сама составляет сценарий ответов, новая повторяет этот сценарий.
 Если записи прохождений совпали, поведение не изменилось. Правильность ответов здесь не важна.
 """
 import hashlib
+import importlib
 import re
 from dataclasses import dataclass, field
 from types import ModuleType
-from typing import Any, Protocol
+from typing import Any
 
 from playwright.async_api import Browser, Page
-
-from solver.run.settings import Settings
-from solver.sources import ReferenceLibrary
 
 # Выполняется до скриптов страницы: одинаковые «случайные» числа и запись каждого клика и изменения поля.
 # Записываем сразу: страница может тут же перейти к следующему вопросу, и выбранного ответа уже не увидеть.
@@ -84,55 +82,33 @@ class FakeOllama:
         return type("Reply", (), {"message": type("Message", (), {"content": text})})
 
 
-class PageAgent(Protocol):
-    """Что проверке нужно от агента. Поменялось устройство нового агента — меняется только его переходник."""
+class PageAgent:
+    """Проводит одну версию программы по странице без настоящего Chrome и без модели."""
 
-    async def observe(self) -> str: ...
-
-    async def answer(self, number: int, values: list[str]) -> str: ...
-
-
-class DriverAgent:
-    """Общее у старого QuizDriver и нового TestSession: показать вопросы и поставить ответ."""
-
-    def __init__(self, driver: Any) -> None:
-        self._driver = driver
-
-    async def observe(self) -> str:
-        return await self._driver.observe() or ""
-
-    async def answer(self, number: int, values: list[str]) -> str:
-        result = await self._driver.answer(number, values)
-        return result.error or result.extracted_content or ""
-
-
-class OriginalAgent(DriverAgent):
-    """Переходник к original/agent.py: там браузер и страница лежат прямо в QuizDriver."""
-
-    def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        super().__init__(module.QuizDriver())
-        self._driver.browser, self._driver.page = browser, page
-
-    @property
-    def questions(self) -> list[dict]:
-        """Вопросы, показанные модели. Нужны только для составления сценария по старому агенту."""
-        return self._driver.shown
-
-
-class SolverAgent(DriverAgent):
-    """Переходник к новому агенту: страницей владеет TestPage."""
-
-    def __init__(self, module: ModuleType, browser: Browser, page: Page) -> None:
-        super().__init__(module.TestSession(Settings(ai_mode=False), module.TestSubject(), ReferenceLibrary(Settings()),
-                                            lambda event: None))
-        self._driver.tab.browser, self._driver.tab.page = browser, page
-        self._driver._missed.number_to_wait = self._never_wait
+    def __init__(self, package: ModuleType, browser: Browser, page: Page) -> None:
+        session, settings, sources = (importlib.import_module(f"{package.__name__}.{part}")
+                                      for part in ("session", "run.settings", "sources"))
+        self._session = session.TestSession(settings.Settings(ai_mode=False), session.TestSubject(),
+                                            sources.ReferenceLibrary(settings.Settings()), lambda event: None)
+        self._session.tab.browser, self._session.tab.page = browser, page
+        self._session._missed.number_to_wait = self._never_wait
 
     @staticmethod
     async def _never_wait(snapshot: Any) -> str:
-        """Нарочное отличие: у незамеченного вопроса новый агент ждёт человека, а старый молча идёт дальше.
-        Здесь человека нет, поэтому сравниваем без ожидания. Само ожидание проверяет test_session.py."""
+        """У незамеченного вопроса программа ждёт человека, а здесь его нет. Само ожидание проверяет test_session.py."""
         return ""
+
+    @property
+    def questions(self) -> list[Any]:
+        """Вопросы, показанные модели. Это Question своей версии программы, поэтому тип не указан."""
+        return self._session.shown
+
+    async def observe(self) -> str:
+        return await self._session.observe() or ""
+
+    async def answer(self, number: int, values: list[str]) -> str:
+        result = await self._session.answer(number, values)
+        return result.error or result.extracted_content or ""
 
 
 @dataclass(frozen=True)
@@ -160,52 +136,52 @@ class Playthrough:
 class AnswerGuesser:
     """Придумывает ответ, который подходит вопросу по форме."""
 
-    def guess(self, question: dict) -> list[str]:
-        maker = getattr(self, f"_guess_{question['type']}")
+    def guess(self, question: Any) -> list[str]:
+        maker = getattr(self, f"_guess_{question.type.value}")
         return [value for value in maker(question) if value.strip()] or ["42"]
 
-    def fix(self, question: dict, reply: str) -> list[str] | None:
+    def fix(self, question: Any, reply: str) -> list[str] | None:
         """Агент отказал и перечислил настоящие пункты («Есть: «А» | «Б»») — берём первый из них."""
         found = re.search(r"Есть: «([^»]+)»", reply)
-        if not found or question["type"] not in ("select", "match"):
+        if not found or question.type.value not in ("select", "match"):
             return None
-        return self._pairs([row["label"] for row in question["rows"]], [found[1]])
+        return self._pairs([row.label for row in question.rows], [found[1]])
 
     @staticmethod
     def _pairs(left: list[str], right: list[str]) -> list[str]:
         """Каждому слева — следующий справа по кругу. Без подписи слева ответ — просто значение."""
         return [f"{name} → {right[i % len(right)]}" if name else right[i % len(right)] for i, name in enumerate(left)]
 
-    def _guess_single(self, question: dict) -> list[str]:
-        return [question["options"][0]["text"]]
+    def _guess_single(self, question: Any) -> list[str]:
+        return [question.options[0].text]
 
-    def _guess_multi(self, question: dict) -> list[str]:
-        return [option["text"] for option in question["options"][:2]]
+    def _guess_multi(self, question: Any) -> list[str]:
+        return [option.text for option in question.options[:2]]
 
-    def _guess_text(self, question: dict) -> list[str]:
-        return [str(42 + i) for i in range(len(question["fields"]))]
+    def _guess_text(self, question: Any) -> list[str]:
+        return [str(42 + i) for i in range(len(question.fields))]
 
-    def _guess_match(self, question: dict) -> list[str]:
+    def _guess_match(self, question: Any) -> list[str]:
         """У каждой строки свой список пунктов: берём пункт с номером строки, чтобы ответы различались."""
         pairs = []
-        for i, row in enumerate(question["rows"]):
-            choices = [option["text"] for option in row.get("options") or [] if not option.get("ph")] or ["42"]
-            pairs += self._pairs([row["label"]], [choices[i % len(choices)]])
+        for i, row in enumerate(question.rows):
+            choices = [item.text for item in row.choices] or ["42"]
+            pairs += self._pairs([row.label], [choices[i % len(choices)]])
         return pairs
 
     _guess_select = _guess_match
 
-    def _guess_grid(self, question: dict) -> list[str]:
-        return self._pairs(list(question["grid"]), question["cols"])
+    def _guess_grid(self, question: Any) -> list[str]:
+        return self._pairs(list(question.table.rows), question.table.columns)
 
-    def _guess_order(self, question: dict) -> list[str]:
-        return [item["text"] for item in reversed(question["items"])]
+    def _guess_order(self, question: Any) -> list[str]:
+        return [card.text for card in reversed(question.cards)]
 
-    def _guess_pairs(self, question: dict) -> list[str]:
-        return self._pairs(question["left"], question["right"])
+    def _guess_pairs(self, question: Any) -> list[str]:
+        return self._pairs(question.pairs.left, question.pairs.right)
 
-    def _guess_match_drag(self, question: dict) -> list[str]:
-        return self._pairs([item["text"] for item in question["items"]], [zone["text"] for zone in question["zones"]])
+    def _guess_match_drag(self, question: Any) -> list[str]:
+        return self._pairs([card.text for card in question.cards], [place.text for place in question.places])
 
 
 class PagePlayer:
@@ -219,10 +195,10 @@ class PagePlayer:
         self._skip = skip
         self._pause = pause
 
-    async def record(self, original: ModuleType) -> tuple[Playthrough, list[ScriptedAnswer]]:
-        """Старый агент: проходит страницу и составляет сценарий."""
+    async def record(self, previous: ModuleType) -> tuple[Playthrough, list[ScriptedAnswer]]:
+        """Прошлая версия: проходит страницу и составляет сценарий."""
         play, page = await self._open()
-        agent, guesser, script = OriginalAgent(original, self._browser, page), AnswerGuesser(), []
+        agent, guesser, script = PageAgent(previous, self._browser, page), AnswerGuesser(), []
         for step in range(self._max_steps):
             await page.wait_for_timeout(self._pause)
             play.seen.append(await agent.observe())
@@ -239,9 +215,9 @@ class PagePlayer:
         return play, script
 
     async def repeat(self, new: ModuleType, script: list[ScriptedAnswer], steps: int) -> Playthrough:
-        """Новый агент: повторяет сценарий старого."""
+        """Новая версия: повторяет сценарий прошлой."""
         play, page = await self._open()
-        agent: PageAgent = SolverAgent(new, self._browser, page)
+        agent = PageAgent(new, self._browser, page)
         for step in range(steps):
             await page.wait_for_timeout(self._pause)
             play.seen.append(await agent.observe())

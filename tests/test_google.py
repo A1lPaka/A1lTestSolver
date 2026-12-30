@@ -332,14 +332,22 @@ def test_typed_answers_and_missed_date() -> None:
 
     done = asyncio.run(solve("02a_vvod", FakeGoogle(TEXTS), lambda page, event: fill_date(page) if isinstance(event, HumanNeeded) else None))
     assert done.error is None and done.inputs == ["0,375", "Тургенев", "98"]
-    assert done.answers == [["7", "сублимация"], ["0,375", "Тургенев", "98"]]
-    assert "6. Чему равна молярная масса" in done.prompts[1].split("3) ")[1]   # начало вопроса не обрезано
+    assert done.answers == [["7"], ["сублимация"], ["0,375"], ["Тургенев"], ["98"]]
+    assert "Чему равна молярная масса" in done.prompts[-1]   # начало вопроса не обрезано
     assert ["Вопрос 3 не распознан" in event.text for event in done.events if isinstance(event, HumanNeeded)] == [True]
 
 
-def test_slider_and_unknown_last_question() -> None:
-    """Последний вопрос — самодельная ручка, её программа не распознаёт. Молчать об этом нельзя."""
-    done = asyncio.run(solve("13a_polzunok", FakeGoogle({"5x": ["12"], "293": ["20"]})))
+def test_all_sliders_even_handmade() -> None:
+    done = asyncio.run(solve("13a_polzunok", FakeGoogle({"5x": ["12"], "293": ["20"], "числа 180": ["25"]})))
+    assert done.error is None and done.answers == [["12"], ["20"], ["25"]] and done.is_right, done.report
+    assert not [event for event in done.events if isinstance(event, HelpNeeded)]
+
+
+def test_unknown_last_question(tmp_path: Path) -> None:
+    """Последний вопрос программа не распознаёт: здесь ручка ничем не выдаёт, что её двигают. Молчать об этом нельзя."""
+    page = (PAGES / "13a_polzunok.html").read_text(encoding="utf-8").replace("cursor: grab;", "").replace("rg-knob", "rg-dot")
+    (tmp_path / "page.html").write_text(page, encoding="utf-8")
+    done = asyncio.run(solve(tmp_path / "page.html", FakeGoogle({"5x": ["12"], "293": ["20"]})))
     assert done.error is None and done.answers == [["12"], ["20"]]
     assert [event.text for event in done.events if isinstance(event, HelpNeeded)] == [
         "Вопрос 3 не распознан. Ответьте на него сами перед сдачей теста."]

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
 from ..page_phrases import RESULT_PAGE_RE, SCORE_RE
 from .question_lines import QuestionLines
+from .shadow import real_frame
 from .test_page import TestPage
 
 _COUNTING_RE = re.compile(r"(?:ид[её]т|выполняется)\s+(?:подсч[её]т|обработк|проверк)\w*\s+(?:результат|ответ)", re.I)
@@ -155,7 +156,7 @@ class ResultReader:
     def place(self) -> ResultPlace:
         """Где и как потом искать балл. Спрашивать, пока вкладка подключена."""
         frame = self._tab.live_test_frame if self._tab.is_ready else None
-        return ResultPlace("" if frame is None or frame is self._tab.page.main_frame else frame.url, self._question_lines)
+        return ResultPlace("" if frame is None or real_frame(frame) is self._tab.page.main_frame else frame.url, self._question_lines)
 
     async def wait_counting(self, limit: float = 20) -> None:
         """«Идёт подсчёт результатов… 9» — результат появится через несколько секунд: ждём его."""

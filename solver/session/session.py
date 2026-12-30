@@ -18,10 +18,12 @@ from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
 from .human_help import HumanHelp
+from .linked_question import LinkedQuestions
 from .missed_question import MissedHelp
 from .navigator import Navigator
 from .numbering import find_by_number
 from .page_look import PageLook
+from .question_menu import QuestionMenu
 from .researcher import Researcher
 from .search_hints import SearchHints
 from .search_planner import SearchPlanner
@@ -63,8 +65,11 @@ class TestSession:
         writers = [writer_class(self.tab, self._reader, mouse) for writer_class in WRITER_CLASSES]
         self._dropdowns = next(writer for writer in writers if isinstance(writer, DropdownWriter))
         self._navigator = Navigator(self.tab, self._reader, self._waiter, mouse, self.book, settings)
-        self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, self.book)
-        self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, self.book)
+        menu = QuestionMenu(self._waiter, mouse, self.book)
+        self._finish = FinishGuard(self.tab, self._waiter, self.result, self._navigator, menu, self.book)
+        self._look = PageLook(self.tab, self._reader, self._waiter, self._navigator, self._finish, menu, self.book)
+        self._linked = LinkedQuestions(self.book)
+        self._on_page: list[Question] = []   # все вопросы без ответа, которые были на странице на этом шаге
         self._missed = MissedHelp(self.tab, self._reader, self._waiter, self.result, self.book,
                                   HumanHelp(self.tab, self._reader, settings, tell), tell)
         self._answerer = Answerer(self.tab, self._reader, self._waiter, writers, self._navigator, self.book, self.hints,
@@ -93,6 +98,11 @@ class TestSession:
         found = find_by_number(self.shown, number)
         return self.question(found) if found else None
 
+    @property
+    def left_on_page(self) -> list[Question]:
+        """Вопросы этой страницы, на которые ещё не ответили, вместе с теми, что модели пока не показаны."""
+        return [question for question in self._on_page or self.shown if not self.book.is_answered(question)]
+
     # --- шаг модели ---
     async def wait_for_human(self) -> None:
         """Перед каждым шагом: на странице остался вопрос, которого программа не видит, — ждёт, пока на него ответит человек."""
@@ -109,7 +119,10 @@ class TestSession:
         """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
         snapshot = await self._look.look()
         snapshot = await self._look.load_all_options(snapshot, self._choose_shown(self.book.unanswered(snapshot)))
-        await self._show(self.book.unanswered(snapshot))
+        self._on_page = self.book.unanswered(snapshot)
+        for question in self._on_page:
+            question.linked = self._linked.explain(question, snapshot.questions)
+        await self._show(self._on_page)
         return await self._describe(snapshot)
 
     async def answer(self, number: int, values: list[str]) -> ActionResult:

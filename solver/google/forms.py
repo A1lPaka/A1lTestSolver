@@ -133,6 +133,8 @@ class TextForm(AnswerForm):
 
     @staticmethod
     def _kind(field: InputField) -> str:
+        if field.is_handmade:
+            return "одно число"
         if field.is_slider:
             return f"одно число от {field.min:g} до {field.max:g} с шагом {field.step:g}"
         return "само слово (в нужной форме) или число"
@@ -151,4 +153,4 @@ class TextForm(AnswerForm):
         """Число за краем ползунка нельзя подвинуть к краю: это была бы догадка."""
         if not _DECIMAL_RE.fullmatch(value):
             return False
-        return field.min <= float(re.sub("[−–]", "-", value).replace(",", ".")) <= field.max
+        return field.is_handmade or field.min <= float(re.sub("[−–]", "-", value).replace(",", ".")) <= field.max

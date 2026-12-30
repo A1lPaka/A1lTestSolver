@@ -1,5 +1,6 @@
 """Новый агент на маленьких страницах в скрытом браузере: чего старый не умел, поэтому сравнивать не с чем."""
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from playwright.async_api import Page, async_playwright
 
 from solver.answers import AnswerError, CardDragWriter
 from solver.google.google_prompt import is_excuse
+from solver.model.click_guard import ClickGuard
 from solver.questions import Question
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
@@ -70,6 +72,166 @@ def test_clicked_word_stays_an_option() -> None:
         assert [question.key for question in now] == [key] and len(now[0].options) == 5
         assert [option.text for option in now[0].options if option.selected] == ["поднимался"]
     play(WORDS, check)
+
+
+async def solve(session: TestSession, answers: dict[str, list[str]]) -> list[str]:
+    """Отвечает, как модель: answers — кусок текста вопроса → ответ. Возвращает вопросы по порядку."""
+    seen = []
+    for _ in range(12):
+        await session.observe()
+        if not session.shown:
+            break
+        text = session.shown[0].text
+        seen.append(text)
+        result = await session.answer(1, next(values for part, values in answers.items() if part in text))
+        assert not result.error, result.error
+    return seen
+
+
+async def start(page: Page) -> None:
+    await page.get_by_role("button").first.click()
+
+
+def test_questions_in_shadow_dom() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        await session.observe()
+        assert len(session._on_page) == 3
+        await session.answer(1, [session.shown[0].option_texts[1]] if session.shown[0].options else ["5"])
+        assert len(session.book.answers) == 1 and len(session.left_on_page) == 2
+    play("12b_shadow_dom.html", check)
+
+
+def test_tabs_are_opened_one_by_one() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        seen = []
+        for _ in range(3):
+            await session.observe()
+            seen.append(session.shown[0].text)
+            await session.answer(1, [session.shown[0].option_texts[0]] if session.shown[0].options else ["5"])
+        assert len(set(seen)) == 3
+        assert await session.finish_refusal() is None
+    play("11a_vkladki.html", check)
+
+
+def test_unopened_tab_does_not_let_finish() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        await session.observe()
+        await session.answer(1, [session.shown[0].option_texts[0]] if session.shown[0].options else ["5"])
+        assert "неотвеченные" in await session.finish_refusal()
+    play("11a_vkladki.html", check)
+
+
+def test_question_waits_for_the_one_it_needs() -> None:
+    """Вопросу 2 нужно число из вопроса 4: сначала остальные, потом он, и текст вопроса 4 у модели есть."""
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        numbers = []
+        for _ in range(5):
+            block = await session.observe()
+            question = session.shown[0]
+            numbers.append(question.text[0])
+            if question.text.startswith("2"):
+                assert "равен 14 годам" in block
+            await session.answer(1, [question.option_texts[0]] if question.options else ["5"])
+        assert numbers == ["1", "3", "4", "5", "2"], numbers
+    play("11e_vernutsya.html", check)
+
+
+def test_cards_open_questions() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        seen = []
+        for _ in range(3):
+            await session.observe()
+            seen.append(session.shown[0].text)
+            await session.answer(1, [session.shown[0].option_texts[0]] if session.shown[0].options else ["5"])
+        assert len(set(seen)) == 3 and not any("Нажмите" in text or "Выберите вопрос" in text for text in seen)
+        assert await session.finish_refusal() is None
+    play("07a_vopros_v_okne.html", check)
+
+
+def test_handmade_slider() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        for value in ("12", "20"):
+            await session.observe()
+            await session.answer(1, [value])
+        await session.observe()
+        assert session.shown[0].fields[0].is_handmade
+        shown = await page.locator(".rg-out").inner_text()
+        error = (await session.answer(1, ["100000"])).error
+        assert "ползунок ходит от" in error
+        low, high = map(float, re.findall(r"от ([\d.]+) до ([\d.]+)", error)[0])
+        step = (high - low) / 4
+        result = await session.answer(1, [f"{low + step:g}"])
+        assert not result.error, result.error
+        assert await page.locator(".rg-out").inner_text() != shown
+    play("13a_polzunok.html", check)
+
+
+def test_numbered_fields_are_separate_questions() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await start(page)
+        await session.observe()
+        assert [question.text[:2] for question in session._on_page][:2] == ["1.", "2."]
+        assert all(len(question.fields) == 1 for question in session._on_page)
+    play("02a_vvod.html", check)
+
+
+def test_gaps_in_sentences_stay_together() -> None:
+    lines = "".join(f"<p>{number}. He <input> to school every day.</p>" for number in (1, 2, 3))
+    async def check(session: TestSession, page: Page) -> None:
+        questions = (await session._reader.read()).questions
+        assert len(questions) == 1 and len(questions[0].fields) == 3
+    play(f"<main><p>Поставьте глагол go в нужную форму</p>{lines}</main>", check)
+
+
+def test_scale_of_numbers_is_not_a_menu() -> None:
+    row = "".join(f"<button class='s'>{number}</button>" for number in range(1, 6))
+    async def check(session: TestSession, page: Page) -> None:
+        now = await session._reader.read()
+        assert len(now.questions) == 2 and not now.menu
+    play(f"<main><section><p>Мне нравится математика</p><div>{row}</div></section>"
+         f"<section><p>Мне нравится история</p><div>{row}</div></section></main>", check)
+
+
+def test_next_button_with_long_name() -> None:
+    """«Сохранить и продолжить» — это «Далее», а «Узнать, кто я» сдаёт тест: её нажимает только человек."""
+    async def check(session: TestSession, page: Page) -> None:
+        now = await session._reader.read()
+        assert [button.text for button in now.next_buttons] == ["Сохранить и продолжить"]
+        assert [button.text for button in now.final_buttons] == ["Узнать, кто я"]
+        assert ClickGuard(Settings(), session)._final_refusal("Узнать, кто я") is None   # тест ещё не начат
+        await session.observe()
+        guard = ClickGuard(Settings(), session)
+        assert "нажимает человек" in guard.refusal("Узнать, кто я") and not guard._final_refusal("Узнать ответ")
+    play("<main><p>Сколько будет 2 + 2?</p><label><input type=radio name=a>4</label><label><input type=radio name=a>5</label>"
+         "<button>Сохранить и продолжить</button><button>Узнать, кто я</button></main>", check)
+
+
+def test_old_button_is_not_pressed_on_new_page() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        guard = ClickGuard(Settings(), session)
+        assert "уже сменилась" not in guard.refusal("Ответить")
+        session.tab.has_moved_on = True
+        assert "уже сменилась" in guard.refusal("Ответить")
+        await session.observe()
+        assert "уже сменилась" not in guard.refusal("Ответить")
+    play("<main><p>Сколько будет 2 + 2?</p><input><button>Ответить</button></main>", check)
+
+
+def test_skipped_question_is_not_called_answered() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        now = await session._reader.read()
+        session.book.skip(now.questions[0])
+        advice = session._navigator._finish_advice(now)
+        assert "Без ответа остался" in advice and "Все вопросы" not in advice
+    play("<main><p>Сколько будет 2 + 2?</p><input><button>Сдать тест</button></main>", check)
 
 
 @pytest.mark.parametrize("values, pairs", [

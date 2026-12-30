@@ -4,6 +4,7 @@ import logging
 from ..page import PageSnapshot, ProgressCounter, QuestionWaiter, ResultReader, TestPage
 from .answer_book import AnswerBook
 from .navigator import Navigator
+from .question_menu import QuestionMenu
 
 _EMPTY_STEPS = 3   # столько шагов подряд нет ни вопросов, ни кнопок — тест закончен
 
@@ -12,11 +13,12 @@ class FinishGuard:
     """Не даёт модели закончить раньше времени и замечает, что тест уже закончен."""
 
     def __init__(self, tab: TestPage, waiter: QuestionWaiter, result: ResultReader, navigator: Navigator,
-                 book: AnswerBook) -> None:
+                 menu: QuestionMenu, book: AnswerBook) -> None:
         self._tab = tab
         self._waiter = waiter
         self._result = result
         self._navigator = navigator
+        self._menu = menu
         self._book = book
         self._progress = ProgressCounter(tab)
         self._empty_steps = 0
@@ -26,6 +28,10 @@ class FinishGuard:
     async def look_at_counter(self) -> None:
         """Запоминает счётчик на этом шаге: в конце теста его на странице может уже не быть."""
         await self._progress.update()
+
+    async def is_result(self) -> bool:
+        """Тест уже сдан: номера на экране ведут по разбору, открывать их незачем."""
+        return bool(self._book.answers) and await self._result.is_result_page()
 
     async def is_over(self, snapshot: PageSnapshot) -> bool:
         """На экране результат, или страница пуста уже несколько шагов подряд. Вызывать один раз за шаг."""
@@ -46,6 +52,8 @@ class FinishGuard:
         """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
         await self._tab.close_popups()
         snapshot = await self._waiter.wait_before_finish()
+        if snapshot.menu and not await self.is_result():   # вопросы на других вкладках сами не появятся
+            snapshot = await self._menu.open_unanswered(snapshot)
         left = len(self._book.unanswered(snapshot))
         if not left and self._book.unseen_number(snapshot) and self._unseen_refusals < 3:
             self._unseen_refusals += 1

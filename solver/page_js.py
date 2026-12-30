@@ -42,11 +42,11 @@ _STYLE_DIFFERS_JS = r"""
 _ANALYZE_JS = r"""
 (prefix) => {
 """ + FORMULA_ALT_JS + _STYLE_DIFFERS_JS + r"""
-  const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|ответить|подтверд|продолж|принять|проверить$|next|continue'
+  const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|сохранить и (далее|дальше|продолж|перейти)|ответить|подтверд|продолж|принять|проверить$|next|continue'
     // «К следующим заданиям», «На вторую страницу», «Ещё задание», «Вторая таблица», «Вопросы дальше»
     + '|к следующ|на (следующ|втор|трет)\\S* (страниц|лист)|(ещё|еще|втор\\S*|трет\\S*) (задани|вопрос|таблиц|страниц|лист|част)|вопросы дальше)', 'i');
   const ANSWER_BTN_RE = /^(отправить|подтвердить|принять|сохранить) ответ$/i;
-  const FINAL_RE = /^(заверш|закончить|отправ|узнать результат|показать результат|результат\w*\s*$|сдать|finish|submit)/i;
+  const FINAL_RE = /^(заверш|закончить|отправ|узнать[,\s]+(?!ответ|правильн|больше|подробн)|показать результат|результат\w*\s*$|сдать|finish|submit)/i;
   // текст кнопки — короткий; длинный вариант ответа может начинаться так же («Результат был неопределённым»)
   const btnText = (re, t) => re.test(t) && t.split(/\s+/).length <= 3;
   const SKIP_RE = /^(начать|приступить|назад|пропустить|вернуться|start|back|skip)/i;
@@ -438,12 +438,41 @@ _ANALYZE_JS = r"""
     if (/^\s*(https?:\/\/|<\w)/i.test(el.value || '')) continue;   // «Скопируйте ссылку / HTML-код» — не вопрос
     fields.push({el});
   }
+  // самодельный ползунок: «ручка», которую таскают мышью вдоль длинной тонкой полоски. Края и шаг видны, только если подвинуть
+  const isKnob = el => {
+    const bar = el.parentElement; if (!bar || textOf(el) || inTaken(el) || el.closest(SITE_UI + ',video,audio,[class*=player],[class*=scroll]')) return false;
+    if (!/grab|ew-resize|col-resize/.test(getComputedStyle(el).cursor) && !/(^|[\s_-])(knob|thumb|handle|slider|ползун)/i.test(cls(el))) return false;
+    const k = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    return k.width >= 6 && k.width <= 60 && k.height <= 60 && b.width >= 100 && b.width >= k.width * 3 && b.height <= 60
+      && !bar.querySelector('input,select,[role=slider],a') && /absolute|relative/.test(getComputedStyle(el).position);
+  };
+  const knobs = new Set([...document.querySelectorAll('div,span,button,i')].filter(e => visible(e) && isKnob(e)));
+  for (const el of knobs) if ([...el.parentElement.children].filter(k => knobs.has(k)).length === 1) fields.push({el, knob: true});
+  fields.sort((a, b) => a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  // «2. Как называется…» отдельной строкой над полем: номер вопроса. В «2. He ___ home» поле стоит в самой строке, это пропуск
+  const BLOCK = /^(DIV|P|H[1-6]|LI|TD|TH|LEGEND|LABEL|DT|DD|SECTION|ARTICLE)$/;
+  const headNumber = (el, prev) => {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n, number = 0;
+    w.currentNode = prev || document.body;
+    while ((n = w.nextNode()) && !(el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      const m = /^\s*(?:(?:вопрос|задание|задача)\s*№?\s*)?(\d{1,3})\s*[.):]\s*(\S.*)?$/i.exec(n.nodeValue || '');
+      if (!m || !visible(n.parentElement)) continue;
+      let line = n.parentElement;
+      while (line.parentElement && !BLOCK.test(line.tagName)) line = line.parentElement;
+      const t = clean(line.textContent);
+      if (!line.contains(el) && t.startsWith(m[1]) && /[\p{L}]{3}/u.test(t)) number = +m[1];
+    }
+    return number;
+  };
   for (const fl of cluster(fields, o => o.el, 1500)) {
     const parts = [];
+    let last = headNumber(fl[0].el, null);
     fl.forEach((o, i) => {
       let mid = '';
+      const own = i ? headNumber(o.el, fl[i - 1].el) : 0, isNext = own > 0 && last > 0 && own === last + 1;
+      if (own) last = own;
       if (i) { const r = document.createRange(); r.setStartAfter(fl[i - 1].el); r.setEndBefore(o.el); mid = r.toString(); }
-      if (!i || /(задание|вопрос|задача)\s*№?\s*\d{1,3}\s*[.:)]/i.test(mid)) parts.push([]);
+      if (!i || isNext || /(задание|вопрос|задача)\s*№?\s*\d{1,3}\s*[.:)]/i.test(mid)) parts.push([]);
       parts[parts.length - 1].push(o);
     });
     for (const p of parts) addGroup({kind: 'text', fields: p, els: p.map(o => o.el)});
@@ -629,6 +658,43 @@ _ANALYZE_JS = r"""
     }
   }
   groups.sort((a, b) => (firstEl(a).compareDocumentPosition(firstEl(b)) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+  // Меню теста, а не вопрос: номера «1 2 3», карточки «Вопрос 1», вкладки «Задание А». По нему открывают вопросы
+  const ITEM_RE = /^(вопрос|задание|задача|карточка|часть|раздел|блок|question|task|part)\s*№?\s*(\d{1,3}|[a-zа-яё])(?![\p{L}\d])/iu;
+  const itemName = t => (ITEM_RE.exec(t) || [t])[0].toLowerCase().replace(/ё/g, 'е');
+  // все пункты меню рядом: отвеченный и открытый номера сайт красит иначе, и в одну группу с остальными они не попали
+  const rowOf = g => [...g.els[0].parentElement.children].filter(e => e.tagName === g.els[0].tagName && visible(e)
+    && (g.els.includes(e) || /^\d{1,3}$/.test(textOf(e)) || ITEM_RE.test(textOf(e))));
+  const isMenu = g => {
+    if (g.kind !== 'single' || !g.custom) return false;
+    const texts = g.opts.map(o => o.text), box = lca(g.els);
+    let near = '';
+    for (let a = box, i = 0; a && a !== document.body && i < 3 && !/[\p{L}]{3}/u.test(near); a = a.parentElement, i++) near = textBefore(a, g.els[0]);
+    if (/[?]\s*$/.test(near)) return false;   // «В каком задании ошибка?» — это всё-таки вопрос
+    if (texts.every(t => ITEM_RE.test(t))) return new Set(texts.map(itemName)).size === texts.length;
+    // одни номера подряд. Такой же вид у шкалы «от 1 до 5», поэтому нужен ещё признак: над номерами нет слов или блок так назван
+    const numbers = rowOf(g).map(e => Number(textOf(e)));
+    if (numbers.length < 2 || numbers[0] !== 1 || !numbers.every((n, i) => n === i + 1)) return false;
+    const isNamed = [box, box.parentElement].some(e => e && /(^|[\s_-])(map|nav|navigation|pagination|pager|pages|menu|steps|numbers|palette)([\s_-]|$)/i.test(cls(e)));
+    return groups.some(o => o !== g && (firstEl(g).compareDocumentPosition(firstEl(o)) & Node.DOCUMENT_POSITION_FOLLOWING))
+      && (isNamed || !/[\p{L}]{3}/u.test(near));
+  };
+  const menuEls = [], here = new Set();
+  for (const g of groups.filter(isMenu)) {
+    const row = rowOf(g).filter(e => !menuEls.includes(e)), marks = row.map(freshSig);
+    const rare = row.filter((e, i) => marks.filter(m => m === marks[i]).length === 1);
+    if (rare.length === 1 && row.length > 2) here.add(rare[0]);   // один не такой, как все: он и открыт
+    menuEls.push(...row);
+    g.els.forEach(e => taken.delete(e));
+    groups.splice(groups.indexOf(g), 1);
+  }
+  for (const list of document.querySelectorAll('[role=tablist]')) {
+    const tabs = [...list.querySelectorAll('[role=tab]')].filter(e => visible(e) && !inTaken(e) && !e.closest(SITE_UI));
+    const isTest = tabs.length > 1 && (tabs.every(e => ITEM_RE.test(textOf(e)) || /^\d{1,3}$/.test(textOf(e)))
+      || groups.length > 0 && tabs.some(e => /вопрос|задани|задач|часть|question|task/i.test(textOf(e))));
+    if (isTest) menuEls.push(...tabs.filter(e => !menuEls.includes(e)));
+  }
+  menuEls.forEach(e => e.setAttribute('data-qa-g', 'menu'));   // подписи меню не должны попасть в текст вопроса
+  const isOpened = e => here.has(e) || e.getAttribute('aria-selected') === 'true' || /^(true|page|step)$/.test(e.getAttribute('aria-current') || '');
   // Таблица (матрица): каждая строка нашлась отдельной группой «AB = CD: Следует | AB = CD: Противоречит…»
   // с одинаковыми столбцами — склеиваем строки в один вопрос, тогда и текст вопроса берётся над таблицей
   const rowKey = g => {
@@ -836,7 +902,9 @@ _ANALYZE_JS = r"""
       q.answered = !!(g.saved && g.saved.done);
     } else if (g.kind === 'text') {
       const els = g.fields.map(f => f.el);
-      q.fields = g.fields.map(f => isSlider(f.el) ? ({
+      q.fields = g.fields.map(f => f.knob ? ({
+        id: tag(f.el), slider: true, knob: true, value: '', label: (els.length > 1 ? rowLabel(f.el, els, [f.el]) : '').slice(0, 80),
+      }) : isSlider(f.el) ? ({
         id: tag(f.el), slider: true, value: '',
         min: +(f.el.min || f.el.getAttribute('aria-valuemin') || 0), max: +(f.el.max || f.el.getAttribute('aria-valuemax') || 100),
         step: +(f.el.step || f.el.getAttribute('aria-valuestep') || 1) || 1,
@@ -998,7 +1066,8 @@ _ANALYZE_JS = r"""
   const cm = /(?:вопрос|задание|question)\s*№?\s*(\d{1,3})\s*(?:из|of|\/)\s*\d{1,3}/i.exec(document.body.innerText || '');
   // «Отвеченный ранее вопрос» — сайт сам говорит, что ответ уже есть
   const old = /отвеченный ранее вопрос/i.test(document.body.innerText || '');
-  return {questions: out, nav: navs.map(btn), final: finals.map(btn), counter: cm && !old ? cm[1] : ''};
+  return {questions: out, nav: navs.map(btn), final: finals.map(btn), counter: cm && !old ? cm[1] : '',
+          menu: menuEls.map(e => ({id: tag(e), text: textOf(e), current: isOpened(e), disabled: !!e.disabled}))};
 }
 """
 
@@ -1096,7 +1165,7 @@ _PROGRESS_JS = r"""
 # разбора между частями теста. Без финальных, «начать заново», «поделиться» и т.п.
 _CONTINUE_JS = r"""
 () => {
-  const BAD = /изменить|пропустить|предыдущ|skip|previous|change answer|^(далее|дальше|вперед|вперёд|ответить|next)|результат|итог|отправ|заверш|законч|finish|submit|заново|ещё раз|еще раз|повтор|restart|again|назад|back|поделит|скопир|ссылк|шаблон|оцен|войти|вход|регистр|подпис|скачать|печат|share|copy|login|сделано на|webask|cookie|меню|закрыть|начать|пройти тест/i;
+  const BAD = /узнать|изменить|пропустить|предыдущ|skip|previous|change answer|^(далее|дальше|вперед|вперёд|ответить|next)|результат|итог|отправ|заверш|законч|finish|submit|заново|ещё раз|еще раз|повтор|restart|again|назад|back|поделит|скопир|ссылк|шаблон|оцен|войти|вход|регистр|подпис|скачать|печат|share|copy|login|сделано на|webask|cookie|меню|закрыть|начать|пройти тест/i;
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[class*=share],[class*=social],[class*=comment]';
   const vis = el => { const r = el.getBoundingClientRect(); if (r.width < 20 || r.height < 12) return false;
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none' && parseFloat(s.opacity || '1') > 0.05; };

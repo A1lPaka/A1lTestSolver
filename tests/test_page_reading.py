@@ -26,6 +26,9 @@ def options(*texts: str) -> list[dict[str, str]]:
 
 
 class FakeTab:
+    async def shadows(self) -> list:
+        return []
+
     """Вместо вкладки: на каждый взгляд отдаёт следующую заготовленную страницу, последнюю повторяет."""
 
     def __init__(self, *pages: Any) -> None:

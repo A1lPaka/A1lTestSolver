@@ -1,11 +1,13 @@
 """Память теста: что отвечено, что не получилось и что пропущено."""
 import logging
+import re
 from dataclasses import dataclass
 
 from ..page import PageSnapshot
 from ..questions import Question, QuestionType
 
 _FAILS_TO_SKIP = 3
+_NUMBER_RE = re.compile(r"^\W*(?:(?:вопрос|задание|задача)\s*)?№?\s*(\d{1,3})\s*[.):]", re.I)
 
 
 @dataclass
@@ -51,6 +53,12 @@ class AnswerBook:
         """Сайт считает вопрос отвеченным, а программа на вопрос с таким номером не отвечала."""
         return bool(question.site_number) and question.site_number not in self._site_numbers and question.key not in self.answers
 
+    @property
+    def answered_numbers(self) -> set[str]:
+        """Номера вопросов, на которые уже ответили: по ним в меню видно, что открывать незачем."""
+        found = [_NUMBER_RE.match(record.question) for record in self.log]
+        return self._site_numbers | {number[1] for number in found if number}
+
     # --- удачи и неудачи ---
     def add_answer(self, question: Question, values: list[str], was_searched: bool) -> AnswerRecord:
         """Возвращает запись для отчёта: в неё потом дописывают, что было после ответа."""
@@ -75,6 +83,15 @@ class AnswerBook:
     # --- пропущенные вопросы ---
     def skip(self, question: Question) -> None:
         self._skipped.add(question.key)
+
+    def skipped_on(self, snapshot: PageSnapshot) -> list[Question]:
+        """Пропущенные вопросы, которые так и остались на странице без ответа."""
+        return [question for question in snapshot.questions if question.key in self._skipped and not question.is_answered]
+
+    @property
+    def is_started(self) -> bool:
+        """С тестом уже работали: ответили или пробовали ответить."""
+        return bool(self.answers or self._skipped)
 
     def return_skipped(self, snapshot: PageSnapshot) -> None:
         """Пропуск не помог: сайт без ответа дальше не пускает — возвращаем вопрос, ответ через click."""

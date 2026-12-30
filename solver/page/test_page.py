@@ -15,6 +15,7 @@ from ..page_js import (
 from ..questions import Question
 from ..sources import wait_page
 from ..sources.chrome import tab_id
+from .shadow import ShadowFrame, find_shadows, real_frame
 
 
 class TestPage:
@@ -87,11 +88,21 @@ class TestPage:
         return [f for f in self.page.frames
                 if not f.is_detached() and (f is self.page.main_frame or not _AD_FRAME_RE.search(f.url or ""))]
 
+    async def shadows(self) -> list[ShadowFrame]:
+        """Скрытые части страницы, где тоже может быть тест."""
+        found: list[ShadowFrame] = []
+        for frame in self.frames():
+            try:
+                found += await asyncio.wait_for(find_shadows(frame), 2)
+            except Exception as error:
+                self._frame_troubles.tell(f"👁️ Скрытые части страницы не проверил: {why(error)}")
+        return found
+
     def frames_test_first(self) -> list:
         """Где искать результат. Тест живёт во вложенном фрейме — только в нём: на странице вокруг бывают баллы
         чужих тестов («Максимум 15 баллов»)."""
         test = self.live_test_frame
-        if test is not None and test is not self.page.main_frame:
+        if test is not None and real_frame(test) is not self.page.main_frame:
             return [test]
         return ([test] if test else []) + self.frames()
 

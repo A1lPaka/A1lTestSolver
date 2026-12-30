@@ -80,8 +80,9 @@ class InputField(_PagePart):
     min: float = 0
     max: float = 100
     step: float = 1
+    is_handmade: bool = False   # самодельный ползунок: края и шаг неизвестны, пока его не подвинешь
 
-    _PAGE_NAMES = {"is_slider": "slider"}
+    _PAGE_NAMES = {"is_slider": "slider", "is_handmade": "knob"}
 
 
 @dataclass
@@ -198,6 +199,7 @@ class Question:
     pool_id: str = ""         # где лежат неразложенные карточки; пусто — все уже на местах
     places: list[Place] = field(default_factory=list)
     places_box_id: str = ""
+    linked: str = ""         # другой вопрос теста, на который ссылается этот, вместе с ответом
     has_gaps: bool = False    # карточки тащат в пропуски внутри текста
     pairs: PairColumns = field(default_factory=PairColumns)
     table: Table = field(default_factory=Table)

@@ -12,12 +12,13 @@ class PageButton:
     text: str
     id: str                    # метка, по которой кнопку можно найти снова
     is_disabled: bool = False
+    is_current: bool = False   # пункт меню, который открыт сейчас
     frame: Any = None          # фрейм страницы, где она лежит
 
     @classmethod
     def from_page(cls, data: dict[str, Any], frame: Any = None) -> Self:
         """Кнопка из словаря, который вернул _ANALYZE_JS."""
-        return cls(data["text"], data["id"], bool(data["disabled"]), frame)
+        return cls(data["text"], data["id"], bool(data.get("disabled")), bool(data.get("current")), frame)
 
 
 @dataclass
@@ -26,6 +27,7 @@ class PageSnapshot:
     questions: list[Question] = field(default_factory=list)
     next_buttons: list[PageButton] = field(default_factory=list)    # «Далее», «Ответить»
     final_buttons: list[PageButton] = field(default_factory=list)   # «Сдать тест»: их программа не нажимает
+    menu: list[PageButton] = field(default_factory=list)            # номера, вкладки и карточки, которые открывают вопросы
     counter: str = ""                                               # «3» из «Вопрос 3 из 10»
 
     @property
@@ -42,10 +44,17 @@ class PageSnapshot:
         """Ключи вопросов: по ним видно, сменились ли вопросы."""
         return frozenset(question.key for question in self.questions)
 
+    def joined(self, other: Self) -> Self:
+        """Вместе с тем, что нашлось в другой части страницы."""
+        return PageSnapshot(self.questions + other.questions, self.next_buttons + other.next_buttons,
+                            self.final_buttons + other.final_buttons, self.menu + other.menu, self.counter or other.counter)
+
     def describe(self) -> list[str]:
         """Для лога: первая строка — о странице, дальше по строке на вопрос."""
         buttons = [f"«{button.text}»" + (" (не нажимается)" if button.is_disabled else "") for button in self.next_buttons]
         buttons += [f"«{button.text}» (последняя)" for button in self.final_buttons]
+        if self.menu:
+            buttons.append("меню вопросов: " + ", ".join(f"«{short(item.text, 30)}»" for item in self.menu))
         first = f"На странице вопросов: {len(self.questions)}, кнопки: {', '.join(buttons) or 'нет'}"
         return [first + (f", счётчик: {self.counter}" if self.counter else ""), *map(self._describe, self.questions)]
 

@@ -13,8 +13,10 @@ from ..session import AnswerRecord
 from ..session.answer_book import AnswerBook
 from ..session.finish_guard import FinishGuard
 from ..session.human_help import HumanHelp
+from ..session.linked_question import LinkedQuestions
 from ..session.missed_question import MissedHelp
 from ..session.page_look import PageLook
+from ..session.question_menu import QuestionMenu
 from ..sources import ChromeTab
 from ..text import short
 from .forward_navigator import ForwardNavigator
@@ -42,8 +44,10 @@ class GoogleSolver(TestSolver):
                          for writer in [writer_class(self._tab, self._reader, mouse)] for question_type in writer.types}
         self._navigator = ForwardNavigator(self._tab, self._reader, self._waiter, mouse, self._book, settings)
         self._result = ResultReader(self._tab, self._reader.question_lines)
-        self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, self._book)
-        self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, self._book)
+        menu = QuestionMenu(self._waiter, mouse, self._book)
+        self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, menu, self._book)
+        self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, menu, self._book)
+        self._linked = LinkedQuestions(self._book)
         self._human = HumanHelp(self._tab, self._reader, settings, tell)
         self._missed = MissedHelp(self._tab, self._reader, self._waiter, self._result, self._book, self._human, tell)
         self._chat = GoogleChat(settings, self._human, tell)
@@ -105,6 +109,7 @@ class GoogleSolver(TestSolver):
         logging.info("❓ %s[%s] %s", f"№{question.site_number} " if question.site_number else "", question.type.value, short(question.text, 200))
         await self._reader.watch(question)
         await self._look_inside_lists(question)
+        question.linked = self._linked.explain(question, snapshot.questions)
         advice = await self._adviser.advise(self._tab.browser, question)
         while True:
             trouble = advice.trouble or await self._place(question, advice.values)

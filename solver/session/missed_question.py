@@ -92,7 +92,7 @@ class MissedHelp:
     async def number_to_wait(self, snapshot: PageSnapshot) -> str:
         """Всё известное отвечено, и сейчас программа нажала бы «Далее», а на странице есть незамеченный вопрос.
         Возвращает его номер; '' — такого нет."""
-        if not self._book.answers or self._book.unanswered(snapshot) or not snapshot.next_buttons:
+        if not self._book.is_started or self._book.unanswered(snapshot) or not snapshot.next_buttons:
             return ""
         number = await self._find(snapshot)
         return "" if not number or await self._result.is_result_page() else number

@@ -64,7 +64,7 @@ class SliderBody(QuestionBody):
         return question.type is QuestionType.TEXT and question.has_slider
 
     def describe(self, question: Question) -> str:
-        sliders = [f"{i}) «{field.label or 'ползунок'}» от {field.min:g} до {field.max:g}, шаг {field.step:g}"
+        sliders = [f"{i}) «{field.label or 'ползунок'}»" + ("" if field.is_handmade else f" от {field.min:g} до {field.max:g}, шаг {field.step:g}")
                    for i, field in enumerate(question.fields, 1)]
         return "ползунок — values=[число] для каждого ползунка по порядку: " + " | ".join(sliders)
 

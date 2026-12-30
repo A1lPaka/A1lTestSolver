@@ -11,7 +11,7 @@ from ..page_js import _CONTINUE_JS
 from ..page_phrases import DONE_RE, NOT_CONTINUE_RE
 from ..questions import Question, QuestionType
 from ..run.settings import Settings
-from ..text import _norm
+from ..text import _norm, short
 from .answer_book import AnswerBook
 
 _ANSWER_BUTTON_RE = re.compile(
@@ -101,8 +101,7 @@ class Navigator:
         if snapshot.active_next_buttons:
             return await self._press_next(snapshot, snapshot.keys | {question.key})
         if snapshot.final_buttons:
-            return (f"Все вопросы отвечены, видна финальная кнопка «{snapshot.final_buttons[0].text}» — "
-                    f"{self._settings.final_instruction}")
+            return self._finish_advice(snapshot)
         return ("Кнопки «Далее» нет. Если вопрос не сменится — возможно, вопросы ниже: прокрути страницу (scroll), "
                 "или нажми нужную кнопку через click.")
 
@@ -149,9 +148,17 @@ class Navigator:
                 break   # вопрос остался на месте — повторно не жмём
             look = snapshot.keys | {"nav:" + button.text}
         if snapshot.final_buttons and not self._book.unanswered(snapshot):
-            return (f"{self._report(pressed)}. Все вопросы отвечены, видна финальная кнопка "
-                    f"«{snapshot.final_buttons[0].text}» — {self._settings.final_instruction}")
+            return f"{self._report(pressed)}. {self._finish_advice(snapshot)}"
         return f"{self._report(pressed)}, но новый вопрос не появился — посмотри на страницу."
+
+    def _finish_advice(self, snapshot: PageSnapshot) -> str:
+        """Видна финальная кнопка. Говорим «всё отвечено», только если это правда: иначе модель закончит раньше времени."""
+        if len(snapshot.menu) > len(self._book.log):
+            return "Вопросы на экране кончились, остальные скрипт откроет сам. Подожди (wait)."
+        skipped = self._book.skipped_on(snapshot)
+        start = (f"Без ответа остался вопрос «{short(skipped[0].text)}», его закончит человек. На остальные ответы есть"
+                 if skipped else "Все вопросы отвечены")
+        return f"{start}, видна финальная кнопка «{snapshot.final_buttons[0].text}» — {self._settings.final_instruction}"
 
     @staticmethod
     def _report(pressed: list[str]) -> str:

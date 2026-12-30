@@ -1,7 +1,11 @@
-"""Общее для всех проверок: загрузка старого агента и запрет на настоящую модель."""
+"""Общее для всех проверок: загрузка прошлой версии программы и запрет на настоящую модель."""
 import gc
 import importlib.util
+import io
 import os
+import subprocess
+import sys
+import tarfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -16,10 +20,17 @@ os.environ["ANONYMIZED_TELEMETRY"] = "false"   # проверки не шлют 
 
 
 @pytest.fixture(scope="session")
-def original() -> ModuleType:
-    """original/agent.py: образец, с которым сравниваем."""
-    spec = importlib.util.spec_from_file_location("original_agent", ROOT / "original" / "agent.py")
+def previous(tmp_path_factory: pytest.TempPathFactory) -> ModuleType:
+    """Программа из ветки main, то есть до правок, которые ещё не приняты: образец, с которым сравниваем.
+    Лежит во временной папке под другим именем, поэтому обе версии работают рядом и не мешают друг другу."""
+    folder = tmp_path_factory.mktemp("previous")
+    archive = subprocess.run(["git", "archive", "main", "solver"], cwd=ROOT, capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+        files.extractall(folder, filter="data")
+    package = folder / "solver"
+    spec = importlib.util.spec_from_file_location("previous_solver", package / "__init__.py", submodule_search_locations=[str(package)])
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module   # иначе её части не найдут друг друга
     spec.loader.exec_module(module)
     return module
 

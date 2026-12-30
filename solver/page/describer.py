@@ -38,6 +38,7 @@ class QuestionDescriber:
         """is_literary — тест по произведению; is_answer_stuck — прошлый ответ через answer не встал."""
         body = next(body for body in ALL_BODIES if body.suits(question))
         parts = [self._title(number, question), self._exception_note(question), self._picture_note(question),
+                 f"🔗 {question.linked}" if question.linked else "",
                  *(solver.hint(question.text) for solver in self._solvers),
                  self._passages(question, is_literary), self._picture_search(question), body.describe(question)]
         text = "\n   ".join(part for part in parts if part)

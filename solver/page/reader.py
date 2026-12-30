@@ -31,6 +31,10 @@ class QuestionReader:
                 self._tell_changes(snapshot)
                 return snapshot
         snapshot = await self._read_frames(self._tab.frames())
+        # в скрытых частях бывают и чаты сайта, поэтому заглядываем туда, только когда на самой странице вопросов нет
+        shadows = [] if snapshot.questions else await self._tab.shadows()
+        if shadows:
+            snapshot = snapshot.joined(await self._read_frames(shadows))
         self._tell_changes(snapshot)
         return snapshot
 
@@ -69,6 +73,7 @@ class QuestionReader:
             snapshot.questions += self._questions(found["questions"], frame)
             snapshot.next_buttons += [PageButton.from_page(data, frame) for data in found["nav"]]
             snapshot.final_buttons += [PageButton.from_page(data, frame) for data in found["final"]]
+            snapshot.menu += [PageButton.from_page(data, frame) for data in found.get("menu", [])]
             snapshot.counter = snapshot.counter or found.get("counter") or ""
         return snapshot
 

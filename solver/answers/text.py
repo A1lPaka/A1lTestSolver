@@ -8,6 +8,7 @@ from ..questions import Question, QuestionType
 from ..questions.question import InputField
 from ..text import clean
 from .base import AnswerError, AnswerWriter
+from .knob import Knob
 from .mouse import element
 
 _SET_RANGE_JS = """(e, x) => {
@@ -33,7 +34,9 @@ class TextWriter(AnswerWriter):
             logging.info("⌨️ %s %d из %d%s: ставлю «%s»", "Ползунок" if field.is_slider else "Поле", number, len(fields),
                          f" («{field.label[:60]}»)" if field.label else "", value)
             box = element(question.frame, field.id)
-            if field.is_slider:
+            if field.is_handmade:
+                await Knob(box).move_to(value)
+            elif field.is_slider:
                 await self._move_slider(box, field, value)
             else:
                 await self._fill(box, value)

@@ -83,7 +83,7 @@ class GooglePrompt:
 
     def _context(self, question: Question) -> list[str]:
         """Что поможет понять вопрос: произведение, отрывок из конспекта, образ."""
-        lines = []
+        lines = [question.linked] if question.linked else []
         if self._subject.literary:
             lines.append(f"Вопрос по произведению: {self._subject.literary}.")
         if self._subject.is_opinion or self._rules.is_opinion(question):
