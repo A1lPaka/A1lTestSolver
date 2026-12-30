@@ -1,6 +1,8 @@
 """Мышь: клик и перетаскивание на странице теста."""
 import asyncio
 import logging
+import re
+import time
 from collections.abc import Awaitable, Callable
 from enum import Enum, auto
 from typing import Any
@@ -9,6 +11,9 @@ from ..action_log import why
 from ..page import TestPage
 from ..page_js import _HTML5_DRAG_JS
 
+_AD_CLOSE_WAIT = 6.0   # сек: крестик у рекламы часто появляется не сразу
+# Окно, перехватившее клик, — реклама (class="ad-pause active"), а не подпись или шапка самой страницы
+_AD_OVER_RE = re.compile(r'class="(?:[^"]*[\s_-])?(?:ads?|advert\w*|adfox|reklama)(?:[\s_-][^"]*)?".*intercepts pointer', re.I)
 _HOLD = 0.25   # сек: столько держим карточку, прежде чем тащить
 _TO_CENTER_JS = "e => e.scrollIntoView({block: 'center', behavior: 'instant'})"
 _IS_ON_SCREEN_JS = """e => {
@@ -50,7 +55,7 @@ class Mouse:
             await target.click(timeout=3000)
         except Exception as error:
             logging.info("🖱️ Клик: %s — обычный не вышел: %s", what, why(error))
-            if await self._click_under_popup(target):
+            if await self._click_under_popup(target, is_ad=bool(_AD_OVER_RE.search(str(error)))):
                 logging.info("🖱️ Клик: %s — вышел, когда закрыл всплывающее окно.", what)
                 return ""
             way = " — запасным способом, из кода страницы"
@@ -64,10 +69,13 @@ class Mouse:
         await asyncio.sleep(0.15)
         return ""
 
-    async def _click_under_popup(self, target: Any) -> bool:
-        """Клик перехватило всплывающее окно: закрываем его и пробуем ещё раз."""
-        if not await self._tab.close_popups():
-            return False
+    async def _click_under_popup(self, target: Any, is_ad: bool) -> bool:
+        """Клик перехватило всплывающее окно: закрываем его и пробуем ещё раз. Реклама: ждём, пока её дадут закрыть."""
+        end = time.perf_counter() + (_AD_CLOSE_WAIT if is_ad else 0)
+        while not await self._tab.close_popups():
+            if time.perf_counter() >= end:
+                return False
+            await asyncio.sleep(0.5)
         try:
             await target.click(timeout=3000)
         except Exception as error:

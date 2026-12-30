@@ -782,6 +782,9 @@ _ANALYZE_JS = r"""
       .replace(/(введите|впишите|запишите|напишите)?\s*(ваш|свой|правильный)?\s*ответ\s*:?\s*$/i, '')
       .replace(/^.*?(вопрос|задание)\s*№?\s*\d+\s*(из|\/)\s*\d+(.{0,40}?(вопрос|задание)\s*:)?/i, '').replace(/^\s*(вопрос|задание)\s*(№?\s*\d+)?\s*[:.]?\s*$/i, '').trim();
     const Q_LABEL = /(вопрос|задание)\s*(№?\s*\d+\s*)?:/i;
+    // «1 ответ», «Выберите один вариант ответа» между вопросом и вариантами — подсказка сайта, сам вопрос выше
+    const HINT = /^((выберите|отметьте|укажите|можно выбрать|нужно выбрать)\s+)?(только\s+)?(\d{1,2}|один или несколько|один|одно|два|две|три|четыре|несколько|все)?\s*((верн|правильн)\S*\s+)?(вариант\S*\s+)?(ответ(а|ов|ы)?|вариант(а|ов|ы)?)\s*[:.]?$/i;
+    let hint = '', climbs = 0;
     if (g.kind === 'order' || g.kind === 'match_drag') {
       // ближайший текст над списком; весь блок — запасной путь (туда попадают реклама и чат сбоку)
       for (let a = lca(g.els).parentElement, k = 0; g.kind === 'order' && a && a !== document.body && k < 6 && !/[\p{L}]{3}/u.test(text); a = a.parentElement, k++) {
@@ -804,7 +807,9 @@ _ANALYZE_JS = r"""
         // заголовок столбца таблицы («СЕРВИС», «СИТУАЦИЯ») — ещё не текст вопроса, поднимаемся выше
         const header = g.kind === 'select' && text.length < 40 && text === text.toUpperCase();
         const label = !bare(text) && !Q_LABEL.test(text);
-        if (/[\p{L}\p{N}]{2}/u.test(strip(text)) && !header && !label) break;
+        if (HINT.test(text)) hint = text;
+        else if (/[\p{L}\p{N}]{2}/u.test(strip(text)) && !header && !label) break;
+        if (hint && ++climbs > 5) break;   // вопрос на картинке: выше только шапка сайта
       }
     }
     if (!text) { text = textBefore(document.body, first); uncut.delete(text); }   // тут вся страница: целиком не нужна
@@ -1076,7 +1081,7 @@ _ANALYZE_JS = r"""
 # не часть теста. Возвращает тексты нажатых кнопок.
 _CLOSE_POPUPS_JS = r"""
 () => {
-  const DECLINE = /^(отклонить|отказаться|только необходимые|только обязательные|нет,? спасибо|не сейчас|позже|не разрешать|закрыть|close|decline|reject|no,? thanks|not now|later|dismiss|×|✕|✖|x)$/i;
+  const DECLINE = /^(отклонить|отказаться|только необходимые|только обязательные|нет,? спасибо|не сейчас|позже|не разрешать|закрыть|скрыть|(закрыть|скрыть|пропустить) рекламу|close|decline|reject|no,? thanks|not now|later|dismiss|×|✕|✖|x)$/i;
   const ACCEPT = /^(понятно|хорошо|ок|ok|принять|согласен|согласна|принимаю|accept|got it|i agree|agree|разрешить все cookie)$/i;
   const vis = el => { const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none' && parseFloat(s.opacity || '1') > 0.05; };
@@ -1166,7 +1171,7 @@ _PROGRESS_JS = r"""
 # разбора между частями теста. Без финальных, «начать заново», «поделиться» и т.п.
 _CONTINUE_JS = r"""
 () => {
-  const BAD = /узнать|изменить|пропустить|предыдущ|skip|previous|change answer|^(далее|дальше|вперед|вперёд|ответить|next)|результат|итог|отправ|заверш|законч|finish|submit|заново|ещё раз|еще раз|повтор|restart|again|назад|back|поделит|скопир|ссылк|шаблон|оцен|войти|вход|регистр|подпис|скачать|печат|share|copy|login|сделано на|webask|cookie|меню|закрыть|начать|пройти тест/i;
+  const BAD = /узнать|изменить|пропустить|предыдущ|skip|previous|change answer|^(далее|дальше|вперед|вперёд|ответить|next)|результат|итог|отправ|заверш|законч|finish|submit|заново|ещё раз|еще раз|повтор|restart|again|назад|back|поделит|скопир|ссылк|шаблон|оцен|войти|вход|регистр|подпис|скачать|печат|share|copy|login|сделано на|webask|cookie|меню|закрыть|скрыть|начать|пройти тест|(похож|друг|ещё|еще|больше|все)\S*\s+(\S+\s+)?(тест|виктор|опрос)/i;
   const SITE = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[class*=share],[class*=social],[class*=comment]';
   const vis = el => { const r = el.getBoundingClientRect(); if (r.width < 20 || r.height < 12) return false;
     const s = getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none' && parseFloat(s.opacity || '1') > 0.05; };

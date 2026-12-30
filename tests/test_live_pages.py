@@ -428,3 +428,59 @@ def test_cards_refusal_says_how_many() -> None:
 ])
 def test_google_excuse_is_not_an_answer(reply: str, is_bad: bool) -> None:
     assert is_excuse(reply) is is_bad
+
+
+# --- сайт с подсказкой «1 ответ» между вопросом и вариантами, рекламой поверх теста и страницей разбора ---
+HINTED = """<header>Викторины</header><main class="quiz"><b>Вопрос 1 / 3</b><div class="question"><div>{text}</div>
+<div class="body"><div class="answers"><div>{hint}</div><div>{options}</div></div></div></div><button>Далее</button></main>"""
+
+
+def hinted(text: str, hint: str, kind: str = "radio") -> str:
+    options = "".join(f"<div><input type={kind} name=a id=o{i}><label for=o{i}>{name}</label></div>"
+                      for i, name in enumerate(["Сыч", "Чиж", "Уж"]))
+    return HINTED.format(text=text, hint=hint, options=options)
+
+
+@pytest.mark.parametrize("hint", ["1 ответ", "Выберите один вариант ответа", "Выберите правильный ответ", "Варианты ответов:"])
+def test_hint_above_options_is_not_the_question(hint: str) -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        assert "Кто из них не птица?" in session.shown[0].text
+        assert "Викторины" not in session.shown[0].text
+    play(hinted("Кто из них не птица?", hint), check)
+
+
+def test_ad_over_the_test_is_closed() -> None:
+    """Кнопка «Скрыть» у рекламы появляется через секунду после неё, без закрытия «Далее» не работает."""
+    page_html = hinted("Кто из них не птица?", "1 ответ") + """<div class="ad-pause active" id="ad"
+      style="position:fixed;inset:0;background:#000c;z-index:999;display:none">Реклама</div><script>
+      const next = document.querySelector('main > button');
+      next.onclick = () => { if (ad.style.display === 'none') document.querySelector('main').innerHTML = '<p>Конец</p>'; };
+      document.querySelector('#o2').onchange = () => { ad.style.display = 'block'; setTimeout(() => {
+        const b = document.createElement('button'); b.textContent = 'Скрыть'; b.onclick = () => ad.style.display = 'none';
+        ad.append(b); }, 4500); };</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        await session.answer(1, ["Уж"])
+        assert await page.get_by_text("Конец").is_visible()
+    play(page_html, check)
+
+
+def test_result_page_leads_nowhere() -> None:
+    """После сдачи не нажимаем «Ещё похожие тесты», а «Ошибки | Все» над разбором не считаем вопросом."""
+    page_html = """<main id="all"><p>Кто из них не птица?</p><label><input type=radio name=a>Уж</label>
+      <label><input type=radio name=a>Чиж</label><button id="next">Далее</button></main><script>window.pressed = 0;
+      next.onclick = () => all.innerHTML = `<div>Верно</div><div>3 из 7</div><div class="quiz"><p>Вопросы и ответы · 7</p>
+      <div role="radiogroup"><button role="radio" aria-checked="true">Ошибки · 4</button><button role="radio">Все</button></div>
+      </div><button onclick="pressed++">Ещё похожие тесты</button>`;</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        await session.answer(1, ["Уж"])
+        await session.observe()
+        assert not session.shown
+        assert await session._finish.is_result()
+        await session._finish.refusal()
+        assert await page.evaluate("pressed") == 0
+    play(page_html, check)

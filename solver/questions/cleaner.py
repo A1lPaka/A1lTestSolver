@@ -9,6 +9,7 @@ _HINT_ONLY_RE = re.compile(r"^\W*(выберите|отметьте|укажит
 _REQUIRED_COUNT_RE = re.compile(r"(выберите|отметьте|укажите)\s+(\d+)\s+(вариант|ответ|правильн)", re.I)
 _MOVE_BUTTON_RE = re.compile(r"\W*(вверх|вниз|выше|ниже|up|down|move up|move down|[↑↓▲▼⬆⬇])\W*", re.I)
 _RETRY_BUTTON_RE = re.compile(r"пройти|начать|в начало|на главную|поделиться", re.I)
+_REVIEW_FILTER_RE = re.compile(r"^(все|всё|ошибки|верные|неверные|правильные|неправильные|пропущенные)(\W+\d+\W*)?$", re.I)
 _CREDITS_RE = re.compile(r"\s*(Автор|Источник|Теги|Категория)\s*:.*$", re.I)
 
 
@@ -127,6 +128,8 @@ class QuestionCleaner:
         texts = question.option_texts
         if not question.is_choice or not texts:
             return False
+        if all(_REVIEW_FILTER_RE.search(text) for text in texts) and any(re.search(r"\d", text) for text in texts):
+            return True   # «Ошибки · 4 | Все» над разбором ответов
         if not all(NOT_CONTINUE_RE.search(text) or _RETRY_BUTTON_RE.search(text) for text in texts):
             return False
         return bool(RESULT_PAGE_RE.search(question.text) or SCORE_RE.search(question.text) or len(texts) <= 3)
