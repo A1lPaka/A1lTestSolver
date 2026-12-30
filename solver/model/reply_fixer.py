@@ -127,7 +127,7 @@ class ReplyFixer:
             click = params_of(action, "click")
             if click is None or not getattr(click, "text", None):
                 continue
-            if _is_nav_text(click.text) or _same_answer(click.text, declared):
+            if _is_nav_text(click.text) or _same_answer(click.text, declared) or not self._may_be_option(click.text):
                 continue
             fix = (click.index, _norm(declared))
             if fix == self._last_click_fix:
@@ -137,12 +137,18 @@ class ReplyFixer:
             click.text = declared
             return   # правим только клик по варианту, дальше в шаге — кнопки
 
+    def _may_be_option(self, text: str) -> bool:
+        """«Сохранить и продолжить» или номер в меню вопросов — не соседний вариант: такой клик не подменяем."""
+        questions = self._session.shown if self._session.ready else []
+        options = {_norm(option) for question in questions for option in question.option_texts}
+        return not options or _norm(text) in options
+
     def _fix_answers(self, output: Any, memory: ReplyMemory) -> None:
         """То же для answer: в memory «В2: ... ОТВЕТ: 'Аполлона'», а в values — 'Аполона'.
         Для вопросов с одним ответом берём ответ из memory: там модель рассуждала."""
         answers = answers_in(output)
         declared = memory.answers_by_question
-        only = memory.answer if len(answers) == 1 else None
+        only = memory.answer if len(answers) == 1 and not memory.has_several_questions else None
         for answer in answers:
             right = declared.get(answer.question) or only
             question = self._session.question(answer.question)
@@ -160,7 +166,8 @@ class ReplyFixer:
             return True   # то же самое, или в memory ответ обрезан (кавычка, многоточие) — полный вариант вернее
         old = {clean(str(value)) for key, values in self._session.book.answers.items() if key != question.key
                for value in values}
-        if clean(declared) in old and clean(given) not in old:
+        is_typo = OptionMatcher([declared]).closest([given], 0.75) is not None   # «поднималса» — тот же ответ, а не новый
+        if clean(declared) in old and clean(given) not in old and not is_typo:
             logging.info("В memory осталась запись прошлого вопроса («%s») — беру ответ из answer: «%s».", declared, given)
             return True
         if question.type is not QuestionType.SINGLE or not question.options:

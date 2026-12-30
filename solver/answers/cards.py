@@ -1,6 +1,7 @@
 """Ответ перетаскиванием карточек на места."""
 import asyncio
 import logging
+import re
 import time
 
 from ..page_js import _DESCRIBE_JS, _DRAG_FIND_JS, _EMPTY_POOL_JS, _IN_ZONE_JS, _ZONE_SEL
@@ -11,6 +12,9 @@ from .base import AnswerError, AnswerWriter
 from .mouse import DragWay
 
 _DROP_WAIT = 1.5   # сек: сайт может сохранять ответ на сервере и перерисовать карточки не сразу
+# модель честно называет и карточку, которой нет места: «She regretted… → (no match)»
+_NO_PLACE_RE = re.compile(r"^\W*(?:(?:нет|без)(?: (?:пары|места|соответствия))?|лишн\w*(?: карточк\w*)?|не использ\w*|никуда"
+                          r"|no(?: match| pair| place)?|none|extra(?: card)?|unused|not used)?\W*$", re.I)
 
 
 class _CardsLost(Exception):
@@ -25,9 +29,7 @@ class CardDragWriter(AnswerWriter):
     _can_put_away = True             # карточку можно убрать с места обратно
 
     async def write(self, question: Question, values: list[str]) -> None:
-        if not all(map(is_pair, values)):
-            raise AnswerError("передай пары в виде 'элемент → место'.")
-        pairs = [self._pair(question, *split_pair(value)) for value in values]
+        pairs = [self._pair(question, *split_pair(value)) for value in self._as_pairs(question, values)]
         self._reader.is_quiet = True   # каждый бросок и так записан, страница целиком после него не нужна
         try:
             await self._arrange(question, {question.cards[card].text: place for card, place in pairs})
@@ -37,6 +39,19 @@ class CardDragWriter(AnswerWriter):
                 await self._place(question, card, place)
         finally:
             self._reader.is_quiet = False
+
+    @staticmethod
+    def _as_pairs(question: Question, values: list[str]) -> list[str]:
+        """Пары без лишних карточек. Слова для пропусков, названные просто по порядку, раскладывает по порядку."""
+        values = [value for value in values if not (is_pair(value) and _NO_PLACE_RE.match(split_pair(value)[1]))]
+        if values and all(map(is_pair, values)):
+            return values
+        places = [place.text for place in question.places]
+        if question.has_gaps and len(values) == len(places) and not any(map(is_pair, values)):
+            return [f"{value} → {place}" for value, place in zip(values, places)]
+        example = f"{question.cards[0].text} → {places[0]}"
+        raise AnswerError(f"мест {len(places)}, в ответе значений {len(values)}. Для каждого места передай пару "
+                          f"'элемент → место', например '{example}'. Лишние карточки не называй.")
 
     # --- раскладываем, каждый раз глядя, где что лежит ---
     async def _arrange(self, question: Question, wanted: dict[str, int]) -> None:

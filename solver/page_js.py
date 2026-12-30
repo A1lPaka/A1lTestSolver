@@ -17,9 +17,31 @@ FORMULA_ALT_JS = r"""
     return isFormula && !/^(формула|formula|картинка|рисунок|image|img|latex|tex)?\W*\d*$/i.test(alt) ? alt : '';
   };
 """
+# Выделение без классов: фон/цвет/жирность отличаются от остальных вариантов.
+# Обычный вид запоминаем, пока ничего не отмечено: когда отмечена половина, по большинству уже не понять, где отметка.
+_STYLE_DIFFERS_JS = r"""
+  const plainLooks = window.__qaPlainLooks = window.__qaPlainLooks || new WeakMap();
+  const styleDiffers = el => {
+    const p = el.parentElement; if (!p || el.matches(':hover')) return false;
+    const op = k => parseFloat(getComputedStyle(k).opacity);
+    // совсем прозрачный сосед — не вариант, а спрятанный блок сайта (место для сообщения об ошибке)
+    const all = [...p.children].filter(k => k.tagName === el.tagName && op(k) > 0.05);
+    // после ответа остальные варианты стали блеклыми (opacity), а выбранный — нет
+    if (all.length >= 2 && all.some(k => op(k) < 0.7) && op(el) >= 0.9) return true;
+    if (all.length < 3) return false;
+    const st = k => { const s = getComputedStyle(k); return s.backgroundColor + '|' + s.color + '|' + s.fontWeight + '|' + s.textDecorationLine; };
+    const ss = all.map(st);
+    if (ss.every(s => s === ss[0])) { if (!plainLooks.has(p)) plainLooks.set(p, ss[0]); return false; }
+    if (ss.includes(plainLooks.get(p))) return st(el) !== plainLooks.get(p);
+    if (ss[0] !== ss[1] && ss.every((s, i) => s === ss[i % 2])) return false;   // полосатые строки
+    const counts = new Map(); ss.forEach(s => counts.set(s, (counts.get(s) || 0) + 1));
+    const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    return n > all.length / 2 && st(el) !== top;
+  };
+"""
 _ANALYZE_JS = r"""
 (prefix) => {
-""" + FORMULA_ALT_JS + r"""
+""" + FORMULA_ALT_JS + _STYLE_DIFFERS_JS + r"""
   const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|ответить|подтверд|продолж|принять|проверить$|next|continue'
     // «К следующим заданиям», «На вторую страницу», «Ещё задание», «Вторая таблица», «Вопросы дальше»
     + '|к следующ|на (следующ|втор|трет)\\S* (страниц|лист)|(ещё|еще|втор\\S*|трет\\S*) (задани|вопрос|таблиц|страниц|лист|част)|вопросы дальше)', 'i');
@@ -79,22 +101,6 @@ _ANALYZE_JS = r"""
   const selCustom = el => el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true'
     || el.getAttribute('aria-pressed') === 'true' || STATE_CLS.test(cls(el)) || !!el.querySelector('input:checked')
     || styleDiffers(el);
-  // выделение без классов: фон/цвет/жирность отличаются от большинства соседей того же вида
-  const styleDiffers = el => {
-    const p = el.parentElement; if (!p || el.matches(':hover')) return false;
-    const op = k => parseFloat(getComputedStyle(k).opacity);
-    // совсем прозрачный сосед — не вариант, а спрятанный блок сайта (место для сообщения об ошибке)
-    const all = [...p.children].filter(k => k.tagName === el.tagName && op(k) > 0.05);
-    // после ответа остальные варианты стали блеклыми (opacity), а выбранный — нет
-    if (all.length >= 2 && all.some(k => op(k) < 0.7) && op(el) >= 0.9) return true;
-    if (all.length < 3) return false;
-    const st = k => { const s = getComputedStyle(k); return s.backgroundColor + '|' + s.color + '|' + s.fontWeight + '|' + s.textDecorationLine; };
-    const ss = all.map(st);
-    if (ss[0] !== ss[1] && ss.every((s, i) => s === ss[i % 2])) return false;   // полосатые строки
-    const counts = new Map(); ss.forEach(s => counts.set(s, (counts.get(s) || 0) + 1));
-    const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    return n > all.length / 2 && st(el) !== top;
-  };
   const isReg = el => ['placeholder', 'aria-label', 'name', 'id', 'autocomplete']
     .some(a => { const v = el.getAttribute(a); return v && REG_RE.test(v.trim()); });
 
@@ -338,7 +344,17 @@ _ANALYZE_JS = r"""
     if (t.length > 200 || btnText(NAV_RE, t) || btnText(FINAL_RE, t) || btnText(SKIP_RE, t) || ANSWER_BTN_RE.test(t) || SERVICE_RE.test(t)) continue;
     cands.push(el);
   }
-  const sig = el => el.tagName + '.' + cls(el).split(/\s+/).filter(c => c && !STATE_CLS.test(c) && !AFTER_CLS.test(c)).sort().join('.');
+  // Нажатый вариант сайт помечает каким угодно классом («wd-on»), и он перестаёт быть похож на соседей. Поэтому у того же
+  // элемента с тем же текстом вид берём прежний, каким он был до нажатия
+  const seenSigs = window.__qaSigs = window.__qaSigs || new WeakMap();
+  const freshSig = el => el.tagName + '.' + cls(el).split(/\s+/).filter(c => c && !STATE_CLS.test(c) && !AFTER_CLS.test(c)).sort().join('.');
+  const sig = el => {
+    const text = clean(el.textContent), was = seenSigs.get(el);
+    if (was && was.text === text) return was.sig;
+    const now = freshSig(el);
+    seenSigs.set(el, {text, sig: now});
+    return now;
+  };
   let pool = cands;
   for (let lvl = 1; lvl <= 3 && pool.length; lvl++) {
     const buckets = new Map();
@@ -1136,20 +1152,7 @@ _AD_FRAME_RE = re.compile(
 
 _OPTION_STATE_JS = r"""
 (ids) => {
-  const st = k => { const s = getComputedStyle(k); return s.backgroundColor + '|' + s.color + '|' + s.fontWeight + '|' + s.textDecorationLine; };
-  // выделение без классов: стиль отличается от большинства соседей (полосатые строки не в счёт)
-  const differs = e => {
-    const p = e.parentElement; if (!p || e.matches(':hover')) return false;
-    const op = k => parseFloat(getComputedStyle(k).opacity);
-    const all = [...p.children].filter(k => k.tagName === e.tagName && op(k) > 0.05);   // прозрачный сосед — не вариант
-    if (all.length >= 2 && all.some(k => op(k) < 0.7) && op(e) >= 0.9) return true;
-    if (all.length < 3) return false;
-    const ss = all.map(st);
-    if (ss[0] !== ss[1] && ss.every((s, i) => s === ss[i % 2])) return false;
-    const counts = new Map(); ss.forEach(s => counts.set(s, (counts.get(s) || 0) + 1));
-    const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    return n > all.length / 2 && st(e) !== top;
-  };
+""" + _STYLE_DIFFERS_JS + r"""
   return ids.map(id => {
     const e = id && document.querySelector('[data-qa="' + id + '"]');
     if (!e) return null;
@@ -1157,7 +1160,7 @@ _OPTION_STATE_JS = r"""
     const c = e.getAttribute('class') || '';
     return e.getAttribute('aria-checked') === 'true' || e.getAttribute('aria-selected') === 'true'
       || e.getAttribute('aria-pressed') === 'true' || /(^|[\s_-])(active|selected|checked|chosen|picked|sel|marked|highlighted|highlight|hilite|correct|incorrect|wrong|right|success|error|danger|fail|failed)([\s_-]|$)/i.test(c)
-      || !!e.querySelector('input:checked') || differs(e);
+      || !!e.querySelector('input:checked') || styleDiffers(e);
   });
 }
 """

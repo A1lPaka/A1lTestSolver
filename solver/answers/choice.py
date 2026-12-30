@@ -58,9 +58,11 @@ class MultiChoiceWriter(OptionWriter):
         matcher = OptionMatcher(question.option_texts)
         wanted = {self._found(matcher.find_picture(value)) for value in values}
         logging.info("☑️ Должны быть отмечены: %s", listed([question.options[i].text for i in sorted(wanted)]))
-        for i, option in enumerate(question.options):
-            if await self._needs_click(question, option, i in wanted):
-                await self._click(question, option.id, option.text)
+        # что нажимать, решаем до первого клика: самодельная отметка узнаётся по отличию от соседей,
+        # и когда отмечена половина, отличаться начинают уже пустые варианты
+        to_click = [option for i, option in enumerate(question.options) if await self._needs_click(question, option, i in wanted)]
+        for option in to_click:
+            await self._click(question, option.id, option.text)
         if not any(option.input_id for option in question.options):
             logging.info("☑️ Галочек на странице нет, проверить отметки нельзя.")
             return

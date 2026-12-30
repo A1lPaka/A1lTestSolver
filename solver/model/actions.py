@@ -10,7 +10,7 @@ from ..session import TestSession
 from ..text import _is_nav_text, _norm, short
 from .action_params import AnswerAction, DragAction, VerifiedClickAction, WebSearchAction
 from .click_guard import ClickGuard
-from .elements import ElementDragger, is_same_element, texts_of
+from .elements import ElementDragger, is_misspelled, is_same_element, texts_of
 
 # Действия browser-use, которые агенту не нужны. Меньше действий — короче схема в промпте и меньше ошибок.
 # ВАЖНО: Agent(exclude_actions=...) молча игнорируется, исключать нужно через Tools.
@@ -68,7 +68,8 @@ class AgentActions:
         node = await browser_session.get_element_by_index(params.index)
         if node is None:
             return ActionResult(error=f"Элемента [{params.index}] нет — страница изменилась, посмотри список элементов заново.")
-        if not is_same_element(params.text, node):
+        others = list((await browser_session.get_selector_map()).values())
+        if not is_same_element(params.text, node) and not is_misspelled(params.text, node, others):
             self._session.book.last_action_failed = True
             return ActionResult(error=await self._wrong_index(params, node, browser_session))
         refusal = self._guard.refusal(params.text)

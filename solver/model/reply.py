@@ -11,7 +11,7 @@ _ANSWER_PHRASE_RE = re.compile(
     r"(?:correct\s+(?:answer|option|choice|variant|spelling)\s+is"
     r"|правильн\w*\s+(?:ответ|вариант)\w*\s*(?:[-—:]|это))" + _QUOTED,
     re.IGNORECASE)
-_NUMBER_RE = re.compile(r"(?<!\w)[ВB]\s*(\d{1,3})\s*[:.)]")
+_NUMBER_RE = re.compile(r"(?<!\w)[ВB]\s*(\d{1,3})\s*(?:\([^()\n]{1,60}\)\s*)?[:.)]")   # «В2:», «В2 (история):»
 # Признаки, что модель выбирает наугад (из настоящих логов: «as a guess», «for now», «placeholder»)
 _HESITATION_RE = re.compile(
     r"\bguess|placeholder|for now|not sure|unsure|not certain|no idea|at random|randomly"
@@ -36,15 +36,21 @@ class ReplyMemory:
 
     @property
     def answers_by_question(self) -> dict[int, str]:
-        """{номер вопроса: ответ} из текста вида «В1: ... ОТВЕТ: 'x'. В2: ... ОТВЕТ: 'y'»."""
+        """{номер вопроса: ответ} из текста вида «В1: ... ОТВЕТ: 'x'. В2: ... ОТВЕТ: 'y'».
+        Под одним номером два разных ответа — модель сбилась в номерах, такому номеру верить нельзя."""
         marks = list(_NUMBER_RE.finditer(self._text))
         ends = [mark.start() for mark in marks[1:]] + [len(self._text)]
-        answers = {}
+        named: dict[int, set[str]] = {}
         for mark, end in zip(marks, ends):
             found = _ANSWER_TAG_RE.findall(self._text[mark.end():end])
             if found:
-                answers[int(mark[1])] = found[-1].strip()
-        return answers
+                named.setdefault(int(mark[1]), set()).add(found[-1].strip())
+        return {number: answers.pop() for number, answers in named.items() if len(answers) == 1}
+
+    @property
+    def has_several_questions(self) -> bool:
+        """Рассуждение сразу о нескольких вопросах: по последнему ответу не понять, к какому он."""
+        return len(_NUMBER_RE.findall(self._text)) > 1 and len(set(_ANSWER_TAG_RE.findall(self._text))) > 1
 
     @property
     def is_hesitant(self) -> bool:

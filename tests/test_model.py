@@ -93,6 +93,11 @@ class TestMemory:
         memory = ReplyMemory("В1: ФАКТ: так. ОТВЕТ: 'д'Артаньян'. В2: ОТВЕТ: «Рим».")
         assert memory.answers_by_question == {1: "д'Артаньян", 2: "Рим"} and memory.answer == "Рим"
 
+    def test_answers_of_several_questions(self) -> None:
+        memory = ReplyMemory("В1: ОТВЕТ: '10'. В2 (история): ОТВЕТ: '1914'. В2 (биология): ОТВЕТ: 'Хлорелла'.")
+        assert memory.answers_by_question == {1: "10"} and memory.has_several_questions
+        assert not ReplyMemory("В1: ОТВЕТ: '10'. Проверил: ОТВЕТ: '12'").has_several_questions
+
     def test_hesitation(self) -> None:
         memory = ReplyMemory("Question 8: 'Отыщите лишнее слово'. The options are 'дом', 'кот'. I'll guess")
         assert memory.is_hesitant and memory.search_query == "Отыщите лишнее слово дом кот"
@@ -279,6 +284,24 @@ class TestActions:
         assert "[2]" in result.error and not clicked and session.book.last_action_failed
         assert self.run(session, "click", browser, index=2, text="6,15")[1] == ["6,15"]
         assert not session.book.last_action_failed
+
+    def test_click_forgives_a_letter_only_when_it_is_clear(self) -> None:
+        browser = FakeBrowser(_1="На вторую страницу", _2="На первую страницу")
+        assert self.run(make_session(), "click", browser, index=1, text="На вторую страница")[1]
+        assert not self.run(make_session(), "click", browser, index=2, text="На вторую страница")[1]
+        browser = FakeBrowser(_1="Храм Аполлона", _2="Храм Аполона")
+        assert not self.run(make_session(), "click", browser, index=1, text="Храм Апполона")[1]
+
+    @pytest.mark.parametrize("count, is_clicked", [(1, True), (2, False)])
+    def test_click_knows_label_of_checkbox(self, count: int, is_clicked: bool) -> None:
+        """Галочка сама называется «on», а подпись стоит рядом. Если галочек в строке две, подпись может быть чужой."""
+        def node(text: str, **parts: Any) -> SimpleNamespace:
+            return SimpleNamespace(get_all_children_text=lambda: text, get_meaningful_text_for_llm=lambda: text or "on", **parts)
+        box = node("", tag_name="input", attributes={"type": "checkbox"}, children=[])
+        box.parent_node = node("Пиррол", tag_name="label", children=[box] * count, parent_node=None)
+        browser = FakeBrowser()
+        browser._nodes = {1: box}
+        assert bool(self.run(make_session(), "click", browser, index=1, text="Пиррол")[1]) is is_clicked
 
     @pytest.mark.parametrize("type_", ["match_drag", "order"])
     def test_script_drags_known_question(self, monkeypatch: pytest.MonkeyPatch, type_: str) -> None:

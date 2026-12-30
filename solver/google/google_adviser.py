@@ -6,12 +6,13 @@ from dataclasses import dataclass, field
 from playwright.async_api import Browser
 
 from ..action_log import GOOGLE
-from ..questions import Question, QuestionRules
+from ..questions import Question, QuestionRules, QuestionType
+from ..text import short
 from .exact_answer import ExactAnswer
 from .forms import AnswerForm
 from .forms_list import form_for
 from .google_chat import GoogleChat
-from .google_prompt import GooglePrompt, is_not_seen, verdict
+from .google_prompt import GooglePrompt, is_excuse, is_not_seen, verdict
 from .question_camera import NoPicture, QuestionCamera, Shot
 from .whole_question import WholeQuestion
 
@@ -61,12 +62,20 @@ class GoogleAdviser:
 
         async def late() -> list[str]:
             answer = await self._chat.late_answer()
-            values = None if shot and is_not_seen(answer) else form.values(question, verdict(answer))
+            values = None if shot and is_not_seen(answer) else self._values(question, form, answer)
             if not values:
                 return []
             self._answers[memory_key] = self._exact.check(question, values)
             return self._answers[memory_key]
         return Advice(trouble=f"{advice.trouble} Если он допишет раньше вас, программа поставит ответ сама.", late=late)
+
+    @staticmethod
+    def _is_excuse(question: Question, answer: str) -> bool:
+        """Варианты Google называет номером, поэтому отговорку за ответ можно принять только в поле ввода."""
+        return question.type is QuestionType.TEXT and is_excuse(verdict(answer))
+
+    def _values(self, question: Question, form: AnswerForm, answer: str) -> list[str] | None:
+        return None if self._is_excuse(question, answer) else form.values(question, verdict(answer))
 
     async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
         whole = await self._whole.read(question)
@@ -87,10 +96,13 @@ class GoogleAdviser:
             if is_unseen:
                 GOOGLE.info("🌐 Google не разглядел условие на снимке.")
                 continue
-            values = form.values(question, verdict(state.answer))
+            values = self._values(question, form, state.answer)
             if values:
                 logging.info("Понял ответ Google так: %s", " | ".join(values))
                 return Advice(self._exact.check(question, values))
+            if self._is_excuse(question, state.answer):   # второй раз спрашивать незачем: данных не прибавится
+                GOOGLE.info("🌐 Вместо ответа Google объяснил, чего ему не хватило.")
+                return Advice(trouble=f"Google не хватило данных: «{short(verdict(state.answer))}».")
             GOOGLE.info("🌐 Ответ не по форме или такого варианта нет.")
             is_misshapen = True
         if is_unseen:
