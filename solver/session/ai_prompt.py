@@ -22,8 +22,8 @@ class AiPrompt:
         self._max_chars = max_chars
         self._privacy = PrivacyFilter(private_words)
 
-    def build(self, question: Question) -> str:
-        """Пустая строка — спрашивать не о чем."""
+    def build(self, question: Question, title_line: str = "") -> str:
+        """Пустая строка — спрашивать не о чем. title_line — название теста: без него «переселенцы и варвары» — кто угодно."""
         text = without_site_number(question.text.lstrip("…")).strip()
         parts = self._parts(question)
         if not re.search(r"[^\W\d_]{2}", text) or (question.type is not QuestionType.TEXT and not parts):
@@ -33,7 +33,7 @@ class AiPrompt:
         count = f" Верных вариантов ровно {question.required_count}." if question.required_count else ""
         form = _ANSWER_FORMS.get(question.type, _PAIRS_FORM)
         return self._privacy.clean("\n".join([
-            f"Вопрос теста: {text}{count}", *parts,
+            f"Вопрос теста: {text}{count}", *parts, *([title_line] if title_line else []),
             f"Первой строкой напиши «ОТВЕТ: » и {form}. Второй строкой — одно короткое предложение, почему."]))
 
     @staticmethod

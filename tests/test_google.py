@@ -1022,3 +1022,10 @@ def test_decoration_does_not_stop_the_answer(tmp_path: Path, second: str, answer
 @pytest.mark.parametrize("text, is_opinion", [("Как птицы предпочитали зимовать?", False), ("Что вы предпочитаете на завтрак?", True)])
 def test_habits_of_others_are_not_opinion(text: str, is_opinion: bool) -> None:
     assert QuestionRules().is_opinion(Question.from_page({"type": "single", "text": text})) is is_opinion
+
+
+def test_google_knows_the_name_of_the_test() -> None:
+    question = choice("Кто начал наступление?", "Персы", "Греки")
+    form = form_for(question)
+    assert "Название теста: «Марафон»." in prompt_maker(title="Марафон").build(question, form)
+    assert "Название теста" not in prompt_maker().build(question, form)

@@ -54,11 +54,11 @@ class TestSession:
         self.book = AnswerBook()
         self.hints = SearchHints(self.rules)
         self.planner = SearchPlanner(self.subject, self.rules, self.library, settings)
-        self._researcher = Researcher(self.search, AiAdviser(self.planner, AiMode(settings), settings), self.hints,
+        self._researcher = Researcher(self.search, AiAdviser(self.planner, AiMode(settings), settings, self.subject), self.hints,
                                       SearchReport(settings.search_result_chars))
         self._reader = QuestionReader(self.tab)
         self.result = ResultReader(self.tab, self._reader.question_lines)
-        self._waiter = QuestionWaiter(self.tab, self._reader, self.book.is_answered, settings)
+        self._waiter = QuestionWaiter(self.tab, self._reader, self.result, self.book.is_answered, settings)
         self._pictures = PictureReader(PictureLabels(self.tab, self.rules, ImageSearch(settings), settings), settings)
         self._passages = PassagePicker(self.library, self.rules)
         self._describer = PageDescriber(QuestionDescriber(self.rules), settings)

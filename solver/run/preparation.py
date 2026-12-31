@@ -32,6 +32,7 @@ class TestPreparation:
         title = TestTitle(test_tab.title)
         work = title.work(await self._chrome.description(test_tab))
         self.subject.topic = title.topic
+        self.subject.title = title.name
         self.subject.is_opinion = title.is_opinion
         self._tell_mode()
         if self._settings.needs_persona_notes:

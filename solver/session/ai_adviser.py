@@ -8,6 +8,7 @@ from ..run.settings import Settings
 from ..sources import AiMode, Source, SourceKind
 from .ai_prompt import AiPrompt
 from .search_planner import SearchPlanner
+from .subject import TestSubject
 
 AI_SITE = "ИИ Google"   # так же называется блок ИИ в обычной выдаче Google
 _EMPTY_VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[\s.]*$", re.I | re.M)   # слово ответа не прочиталось
@@ -17,16 +18,17 @@ _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.+)$", re.I | re.M)
 class AiAdviser:
     """Спрашивает режим ИИ о вопросе. Это запасной источник: зовут его, только когда поиск ответа не дал."""
 
-    def __init__(self, planner: SearchPlanner, ai_mode: AiMode, settings: Settings) -> None:
+    def __init__(self, planner: SearchPlanner, ai_mode: AiMode, settings: Settings, subject: TestSubject) -> None:
         self._planner = planner
         self._ai_mode = ai_mode
+        self._subject = subject
         self._prompt = AiPrompt(settings.ai_question_chars, [settings.registration_name, settings.registration_school])
 
     async def ask(self, browser: Browser | None, question: Question) -> Source | None:
         """Ответ ИИ как ещё один источник. None — вопрос ему не подходит или ответа нет."""
         if browser is None or not self._ai_mode.is_available or not self._planner.suits_ai(question):
             return None
-        prompt = self._prompt.build(question)
+        prompt = self._prompt.build(question, self._subject.title_line)
         answer = await self._ai_mode.ask(browser, prompt) if prompt else ""
         if not answer or _EMPTY_VERDICT_RE.search(answer):   # во втором случае слово ответа не прочиталось
             return None

@@ -38,12 +38,12 @@ class GoogleSolver(TestSolver):
         self._tab = TestPage()
         self._book = AnswerBook()
         self._reader = SteadyReader(self._tab)
-        self._waiter = QuestionWaiter(self._tab, self._reader, self._book.is_answered, settings)
+        self._result = ResultReader(self._tab, self._reader.question_lines)
+        self._waiter = QuestionWaiter(self._tab, self._reader, self._result, self._book.is_answered, settings)
         mouse = Mouse(self._tab)
         self._writers = {question_type: writer for writer_class in WRITER_CLASSES
                          for writer in [writer_class(self._tab, self._reader, mouse)] for question_type in writer.types}
         self._navigator = ForwardNavigator(self._tab, self._reader, self._waiter, mouse, self._book, settings)
-        self._result = ResultReader(self._tab, self._reader.question_lines)
         menu = QuestionMenu(self._waiter, mouse, self._book)
         self._finish = FinishGuard(self._tab, self._waiter, self._result, self._navigator, menu, self._book)
         self._look = PageLook(self._tab, self._reader, self._waiter, self._navigator, self._finish, menu, self._book)

@@ -34,6 +34,7 @@ _WORK_NAME_RE = re.compile(r"[«\"'“„]([^»\"'”“]{3,80})[»\"'”“]")
 # автор в любом виде: «Толстой Л. Н.», «Л.Н.Толстой», «Л. Н. Толстой», «А.С. Пушкина»
 _NAME_THEN_INITIALS_RE = re.compile(r"([А-ЯЁ][а-яё]{2,})\s+[А-ЯЁ]\.\s*(?:[А-ЯЁ]\.)?")
 _INITIALS_THEN_NAME_RE = re.compile(r"(?<![А-Яа-яЁё])[А-ЯЁ]\.\s*(?:[А-ЯЁ]\.\s*)?([А-ЯЁ][а-яё]{2,})")
+_NAME_CHARS = 150
 _CASE_ENDINGS = {"ова": "ов", "ева": "ев", "ина": "ин", "ого": "ой", "его": "ий"}   # «Бажова» → «Бажов»
 
 
@@ -96,6 +97,12 @@ class TestTitle:
         if all(_EMPTY_WORD_RE.fullmatch(word) for word in words):
             return ""   # в запросе такое название только мешает
         return " ".join(words)
+
+    @property
+    def name(self) -> str:
+        """Название целиком, без сайта. '' — темы в нём нет («Разминка перед экзаменом»)."""
+        name = re.split(r"\s\|\s|\s[-–—]\s+(?:Пройти|Online|Онлайн|онлайн|WebAsk|Яндекс)", self._text)[0]
+        return " ".join(name.split())[:_NAME_CHARS] if self.topic else ""
 
     def work(self, description: str = "") -> LiteraryWork | None:
         """«Тест по сказке 'Городок в табакерке', Одоевский В. Ф. - Пройти онлайн тест | Online Test Pad»

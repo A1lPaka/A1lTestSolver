@@ -14,6 +14,7 @@ from solver.page.result import ScoreText
 from solver.page_js import _ANALYZE_JS
 from solver.page_phrases import RESULT_PAGE_RE
 from solver.questions import Question, QuestionRules
+from solver.questions.cleaner import QuestionTextCleaner
 from solver.run.settings import Settings
 
 
@@ -79,16 +80,26 @@ class TestReader:
         assert (restored.left, restored.right) == (["Ом", "Вольт"], ["R", "U"])
 
 
+class NoResult:
+    """Итога теста на странице нет."""
+
+    async def is_result_page(self) -> bool:
+        return False
+
+    async def notice_foreign_lines(self) -> None:
+        pass
+
+
 class TestWaiter:
     def test_waits_for_next_question_after_answer(self) -> None:
         tab = FakeTab(page(), page({"type": "single", "text": "Новый?", "options": options("да", "нет")}))
-        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
+        waiter = QuestionWaiter(tab, QuestionReader(tab), NoResult(), lambda q: False, Settings())
         waiter.answer_given()
         assert [q.text for q in asyncio.run(waiter.wait()).questions] == ["Новый?"]
 
     def test_does_not_wait_twice_on_same_page(self) -> None:
         tab = FakeTab(page())
-        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
+        waiter = QuestionWaiter(tab, QuestionReader(tab), NoResult(), lambda q: False, Settings())
         waiter.answer_given()
         asyncio.run(waiter.wait(timeout=0.1))
         reads = tab.reads
@@ -101,7 +112,7 @@ class TestWaitBeforeFinish:
     def reads(final: list[dict], is_waited: bool) -> int:
         """Сколько раз прочитана страница перед концом теста. Один раз — значит, не ждали."""
         tab = FakeTab(page() | {"final": final})
-        waiter = QuestionWaiter(tab, QuestionReader(tab), lambda q: False, Settings())
+        waiter = QuestionWaiter(tab, QuestionReader(tab), NoResult(), lambda q: False, Settings())
         waiter.answer_given()
         if is_waited:
             asyncio.run(waiter.wait(timeout=0.1))
@@ -240,3 +251,9 @@ def test_word_before_dash_is_not_a_verdict() -> None:
 ])
 def test_scores_of_other_people(text: str, score: str) -> None:
     assert ScoreText(text).find() == score
+
+
+def test_label_above_options_is_not_question_text() -> None:
+    clean = QuestionTextCleaner().clean
+    assert clean("4 вопрос Кто живёт в дупле? Варианты ответов:") == "4 вопрос Кто живёт в дупле?"
+    assert clean("Сколько здесь варианты ответов") == "Сколько здесь варианты ответов"

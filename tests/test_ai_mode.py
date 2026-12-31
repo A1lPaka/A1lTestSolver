@@ -165,7 +165,7 @@ class FakeAi:
 
 
 def advised(question: Question, answer: str) -> Source | None:
-    return asyncio.run(AiAdviser(planner(), FakeAi(answer), Settings()).ask(object(), question))
+    return asyncio.run(AiAdviser(planner(), FakeAi(answer), Settings(), TestSubject()).ask(object(), question))
 
 
 @pytest.mark.parametrize("options, answer, expected", [
@@ -214,3 +214,11 @@ def test_search_is_reported(trouble: Exception | None) -> None:
     session.research = research
     asyncio.run(AgentActions(Settings(), session).web_search(WebSearchAction(query="чей храм"), SimpleNamespace(cdp_url="")))
     assert events == [SearchStarted(), "запрос", SearchDone()]
+
+
+def test_ai_knows_what_the_test_is_about() -> None:
+    """«Переселенцы и варвары» без названия теста — это и Рим, и Америка."""
+    subject = TestSubject(title="Тест по истории: греческие колонии")
+    question = choice("Как переселенцы жили с варварами?", "В мире", "В войне")
+    assert "Название теста: «Тест по истории: греческие колонии»." in AiPrompt(1500, []).build(question, subject.title_line)
+    assert "Название теста" not in AiPrompt(1500, []).build(question, TestSubject().title_line)

@@ -161,17 +161,37 @@ class ResultReader:
         self._tab = tab
         self._question_lines = question_lines
         self._noticed = ""
+        self._foreign_lines: set[str] = set()   # были на странице ещё до первого ответа: это не итог
 
     async def is_result_page(self) -> bool:
         """«Ваш результат: 19 баллов», «Правильных ответов 7 из 10»."""
+        for text in await self._texts():
+            lines = (line for line in text.splitlines() if line.strip() not in self._foreign_lines)
+            if RESULT_PAGE_RE.search("\n".join(lines)):
+                return True
+        return False
+
+    async def notice_foreign_lines(self) -> None:
+        """Вызывать до первого ответа: «Сумеешь ответить правильно на 7/9?» в списке других тестов — не итог этого."""
+        self._foreign_lines = {line.strip() for text in await self._texts() for line in text.splitlines()
+                               if RESULT_PAGE_RE.search(line)}
+
+    async def has_running_score(self) -> bool:
+        """До первого ответа было «Правильных ответов: 0 из 5», стало «1 из 5»: счёт идёт по ходу теста."""
+        before = {re.sub(r"\d+", "#", line) for line in self._foreign_lines}
+        return any(line.strip() not in self._foreign_lines and re.sub(r"\d+", "#", line.strip()) in before
+                   for text in await self._texts() for line in text.splitlines())
+
+    async def _texts(self) -> list[str]:
+        """Текст каждого фрейма без самих вопросов."""
+        texts = []
         for frame in self._tab.frames_test_first():
             try:   # итог длинного теста на одной странице — в самом низу
                 text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
             except Exception:
                 continue
-            if RESULT_PAGE_RE.search(self._question_lines.drop_from(text)):
-                return True
-        return False
+            texts.append(self._question_lines.drop_from(text))
+        return texts
 
     async def notice_score(self) -> None:
         """Если балл сейчас на экране, запоминает его."""

@@ -309,3 +309,12 @@ class TestBookFinder:
                                                links[0]: other, links[1]: broken})
             assert found == [links[1]]
         assert "собрал по главам" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("title, name", [
+    ("Тест по истории: от колоний - до войн | Сайт тестов", "Тест по истории: от колоний - до войн"),
+    ("Тест по химии: оксиды - Онлайн тест | Online Test Pad", "Тест по химии: оксиды"),
+    ("Разминка перед экзаменом", ""),
+])
+def test_test_name_without_site(title: str, name: str) -> None:
+    assert TestTitle(title).name == name

@@ -1,6 +1,7 @@
 """Новый агент на маленьких страницах в скрытом браузере: чего старый не умел, поэтому сравнивать не с чем."""
 import asyncio
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -319,7 +320,7 @@ def test_human_is_called_when_nothing_changes(monkeypatch: pytest.MonkeyPatch) -
                 await page.locator("input").fill("4")
             await waiting
         assert steps == 7 and session.book.log[0].values == ["ответил человек"]
-    events = play("<main><p>Сколько будет 2 + 2?</p><input><p id=t></p></main><script>setInterval(() => "
+    events = play("<main><p>Сколько будет 2 + 2?</p><input><p id=t>Осталось 1</p></main><script>setInterval(() => "
                   "t.textContent = 'Осталось ' + Date.now(), 100)</script>", check, replace(FAST, human_answer_pause=0.3))
     assert [event.text for event in events if isinstance(event, HumanNeeded)] == [
         "Программа не может пройти дальше. Ответьте на вопрос сами, дальше программа продолжит."]
@@ -529,4 +530,58 @@ def test_score_is_looked_for_where_the_test_was() -> None:
         await session.observe()
         await session.answer(1, ["Уж"])
         assert await session.result.score_now() == "1 балл из 2"
+    play(html, check)
+
+
+@pytest.mark.parametrize("score, after, is_quick", [
+    ("", "<p>Ваш результат: 1 балл из 2</p>", True),   # итог появился только в конце: ждать нечего
+    ("<p>Правильных ответов: 0 из 2</p>", "<p>Правильных ответов: 1 из 2</p>", False),   # счёт по ходу теста
+])
+def test_no_long_wait_on_result_page(monkeypatch: pytest.MonkeyPatch, score: str, after: str, is_quick: bool) -> None:
+    monkeypatch.setattr("solver.page.waiter._WAIT_WITH_RESULT", 0.5)
+    html = f"""<main id="all">{score}<p>Кто из них не птица?</p><label><input type=radio name=a>Уж</label>
+      <label><input type=radio name=a>Чиж</label></main><script>all.onchange = () => all.innerHTML = `{after}`;</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session._waiter.wait()
+        await session.observe()
+        await session.answer(1, ["Уж"])
+        start = time.perf_counter()
+        await session._waiter.wait(timeout=3, force=True)
+        assert (time.perf_counter() - start < 2.5) is is_quick
+        if is_quick:   # второй раз на той же странице не ждём совсем
+            start = time.perf_counter()
+            await session._waiter.wait_before_finish()
+            assert time.perf_counter() - start < 1
+    play(html, check)
+
+
+def test_advert_of_other_tests_is_not_result() -> None:
+    """Под тестом список других тестов: их зазывные строки видны и при вопросе, и после него."""
+    html = """<main id="all"><p>Кто из них не птица?</p><label><input type=radio name=a>Уж</label>
+      <label><input type=radio name=a>Чиж</label></main><p>Сумеешь ответить правильно на 7/9 в этом тесте?</p>
+      <script>all.onchange = () => { all.innerHTML = ''; setTimeout(() => all.innerHTML = 'Правильных ответов: 1 из 2', 900); };</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        assert not await session.result.is_result_page()
+        await page.get_by_text("Уж").click()
+        assert not await session.result.is_result_page()
+        await page.wait_for_timeout(1200)
+        assert await session.result.is_result_page()
+    play(html, check)
+
+
+def test_score_that_comes_later_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Тест завершён» есть сразу, а балл сайт показывает сам чуть позже."""
+    monkeypatch.setattr("solver.page.waiter._WAIT_WITH_RESULT", 0.3)
+    html = """<main id="all"><p>Кто из них не птица?</p><label><input type=radio name=a>Уж</label>
+      <label><input type=radio name=a>Чиж</label></main><script>all.onchange = () => { all.innerHTML = 'Тест завершён';
+      setTimeout(() => all.innerHTML = '<p>Ваш результат</p><b>1 балл из 2</b>', 2500); };</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        await session.answer(1, ["Уж"])
+        await session._waiter.wait(timeout=5, force=True)
+        assert await session.result.final_score() == "1 балл из 2"
     play(html, check)

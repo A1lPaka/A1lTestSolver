@@ -13,6 +13,7 @@ _REVIEW_FILTER_RE = re.compile(r"^(все|всё|ошибки|верные|не�
 # «№ 1 Ваш ответ 3 — верный 3» — строки разбора
 _REVIEW_LINE_RE = re.compile(r"ваш ответ\b.*\b(?:верн|правильн)", re.I)
 _AD_REPORT_RE = re.compile(r"реклама закрывает|неприемлемая реклама|просмотрено несколько раз", re.I)
+_OPTIONS_LABEL_RE = re.compile(r"(?<=[?!.:…])\s*Варианты?\s+ответ(?:а|ов)\s*:?\s*$", re.I)   # подпись над вариантами
 _CREDITS_RE = re.compile(r"\s*(Автор|Источник|Теги|Категория)\s*:.*$", re.I)
 
 
@@ -50,6 +51,7 @@ class QuestionTextCleaner:
         short = re.sub(r"\s*(?:Тип (?:ответа|вопроса)\s*:|Отвеченный ранее вопрос|Вы можете изменить (?:ваш|свой) ответ).*$",
                        "", text, flags=re.S)
         short = re.sub(r"^(?:.*?\b\d+\s*(?:из|/)\s*\d+.{0,40}?)?Вопрос\s*:\s*", "", short, flags=re.S).strip()
+        short = _OPTIONS_LABEL_RE.sub("", short)
         return short if len(short) >= 8 else text
 
     @staticmethod
