@@ -876,7 +876,7 @@ _ANALYZE_JS = r"""
       const pic = [...b.querySelectorAll('img,svg,canvas,[style*="background-image"]')].find(im => {
         if (!visible(im) || g.els.some(e => e.contains(im)) || im.closest(SITE_UI)) return false;
         if (im.closest('header,nav,footer,[class*=header],[id*=header],[class*=logo],[class*=avatar],[class*=author]')) return false;
-        const src = (im.getAttribute('src') || '') + ' ' + cls(im) + ' ' + (im.getAttribute('alt') || '');
+        const src = (im.getAttribute('src') || '').replace(/^data:.*/s, '') + ' ' + cls(im) + ' ' + (im.getAttribute('alt') || '');
         if (LOGO_RE.test(src)) return false;
         const r = im.getBoundingClientRect();
         if (!(im.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;

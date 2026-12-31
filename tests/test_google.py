@@ -23,7 +23,7 @@ from solver.google.forms_list import form_for
 from solver.google.google_chat import GoogleChat
 from solver.google.google_prompt import GooglePrompt, verdict
 from solver.session.missed_question import MissedQuestion
-from solver.google.question_camera import QuestionCamera
+from solver.page.question_camera import QuestionCamera
 from solver.page import PageSnapshot
 from solver.page_js import _ANALYZE_JS
 from solver.privacy import PrivacyFilter
@@ -720,7 +720,7 @@ def test_page_does_not_flicker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     """Всё помещается на экран: один снимок на вопрос, страница не меняется. Фон позади и уголок таймера не мешают."""
     async def separate(*args: Any) -> bytes:
         raise AssertionError("части сняты по отдельности")
-    monkeypatch.setattr("solver.google.question_camera.QuestionCamera._take", separate)
+    monkeypatch.setattr("solver.page.question_camera.QuestionCamera._take", separate)
     page = tmp_path / "cards.html"
     page.write_text(CARDS + """<div style="position:fixed;inset:0;z-index:-1;background:#fff"></div>
 <div style="position:fixed;left:590px;top:0;width:90px;height:20px;background:#f00">19:45</div>""", encoding="utf-8")
@@ -753,7 +753,7 @@ def test_test_inside_frame_is_shot_whole(tmp_path: Path, monkeypatch: pytest.Mon
     if is_separate:
         async def nothing(*args: Any) -> list[bytes]:
             return []
-        monkeypatch.setattr("solver.google.question_camera.QuestionCamera._take_together", nothing)
+        monkeypatch.setattr("solver.page.question_camera.QuestionCamera._take_together", nothing)
     (tmp_path / "inner.html").write_text(CARDS, encoding="utf-8")
     shot = asyncio.run(shoot_in_frame(tmp_path, '<p style="height:900px">текст</p><iframe src="inner.html" width="900" height="1500"></iframe>'))
     picture = Image.open(io.BytesIO(shot)).convert("RGB")

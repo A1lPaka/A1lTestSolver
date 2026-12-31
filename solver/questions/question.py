@@ -155,6 +155,7 @@ class Picture(_PagePart):
     was_read: bool = False        # модель уже переписала вопрос с картинки текстом
     is_attached: bool = False     # снимок приложен к этому шагу
     search_hint: str = ""         # что нашёл поиск по картинке
+    rebus_answer: str = ""        # как ребус разгадал Google
 
     _PAGE_NAMES = {"block_id": "qimg", "close_up_id": "picbox", "source": "picsrc", "url": "qimgsrc",
                    "holds_question": "textimg", "holds_codes": "codesimg", "is_subject": "qvisual"}

@@ -14,6 +14,7 @@ from ..questions import Question, QuestionRules
 from ..run.settings import Settings
 from ..sources import AiMode, ImageSearch, ReferenceLibrary, WebSearch
 from .ai_adviser import AiAdviser
+from .rebus import RebusReader
 from .answer_book import AnswerBook
 from .answerer import Answerer
 from .finish_guard import FinishGuard
@@ -54,7 +55,9 @@ class TestSession:
         self.book = AnswerBook()
         self.hints = SearchHints(self.rules)
         self.planner = SearchPlanner(self.subject, self.rules, self.library, settings)
-        self._researcher = Researcher(self.search, AiAdviser(self.planner, AiMode(settings), settings, self.subject), self.hints,
+        ai_mode = AiMode(settings)
+        self._rebus = RebusReader(ai_mode, self.rules, settings)
+        self._researcher = Researcher(self.search, AiAdviser(self.planner, ai_mode, settings, self.subject), self.hints,
                                       SearchReport(settings.search_result_chars))
         self._reader = QuestionReader(self.tab)
         self.result = ResultReader(self.tab, self._reader.question_lines)
@@ -183,6 +186,9 @@ class TestSession:
         for number, question in enumerate(self.shown, 1):
             if question.picture.holds_question and not self._reader.is_picture_tried(question):
                 self._reader.remember_picture_text(question, await self._pictures.read_text(number, question))
+            if self._rebus.suits(question):
+                with self.searching():
+                    question.picture.rebus_answer = await self._rebus.read(self.tab.browser, question)
         self._passages.pick(self.shown, bool(self.subject.literary))
         self.images = await self._pictures.take_snapshots(self.shown)
 

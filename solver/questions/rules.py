@@ -20,6 +20,7 @@ _PERSONAL_LIST_RE = re.compile(r"\bваш\w*\s+(?:пол|возраст|клас
 # «Введите фамилию художника, который написал…», «фамилия автора «Обломова»» — вопрос на знание, а не анкета
 _ABOUT_OTHERS_RE = re.compile(r"\b(?:кто|кого|кому|кем|чей|чья|чь[её]|как(?:ой|ая|ое|ие|ого|ую|им)|котор\w+|автор\w*)\b|«", re.I)
 _ABOUT_PICTURE_RE = re.compile(r"рисун|картин|изображ|фото|снимк|схем|график|диаграмм|чертеж|чертёж|карте\b|показан|\b(?:кто|что|где) это\b", re.I)
+_REBUS_RE = re.compile(r"\bребус|зашифрован\w*\s+(?:\w+\s+)?на\s+(?:картин|рисун|изображ)", re.I)
 _SPELLING_RE = re.compile(r"ударени|как правильно|пишется|слитно|раздельно|написани|правописани", re.I)
 # Год / дата / век — модель «уверенно» называет разные годы от прогона к прогону: проверяем поиском
 _DATE_RE = re.compile(
@@ -108,6 +109,10 @@ class QuestionRules:
     def asks_about_picture(self, question: Question) -> bool:
         """Без картинки не ответить. Иначе она, скорее всего, просто украшает вопрос."""
         return question.needs_picture or bool(_ABOUT_PICTURE_RE.search(question.text)) or self.is_calculation(question)
+
+    def is_rebus(self, question: Question) -> bool:
+        """Ребус на картинке. Слова в вопросе обязательны: по одной картинке его от схемы не отличить."""
+        return bool(question.picture.block_id and _REBUS_RE.search(question.text))
 
     def asks_exception(self, question: Question) -> bool:
         return asks_exception(question)

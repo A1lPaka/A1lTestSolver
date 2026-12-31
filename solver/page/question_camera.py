@@ -25,7 +25,9 @@ _FIND_PICTURES_JS = r"""(control, {controlIds, hasRows, optionIds, blockId, clos
   const size = (e, w, h) => { const r = e.getBoundingClientRect(); return r.width >= w && r.height >= h; };
   const shown = e => { const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
   const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const isSite = e => !!e.closest(SITE) || LOGO.test([e.getAttribute('src'), e.getAttribute('class'), e.id].join(' '));
+  // у картинки, встроенной в страницу (data:…), вместо адреса случайные буквы: в них попадается и «icon»
+  const fileName = e => (e.getAttribute('src') || '').replace(/^data:.*/s, '');
+  const isSite = e => !!e.closest(SITE) || LOGO.test([fileName(e), e.getAttribute('class'), e.id].join(' '));
   const outermost = list => list.filter(e => !list.some(o => o !== e && o.contains(e)));
   const controls = controlIds.map(get).filter(Boolean).sort((a, b) => before(a, b) ? -1 : 1);
   const first = controls[0] || control, last = hasRows ? controls[controls.length - 1] || first : first, block = get(blockId);

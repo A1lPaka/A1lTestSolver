@@ -73,6 +73,9 @@ class QuestionDescriber:
                     "(не потеряй минусы), потом реши по шагам и сверь с вариантами. В интернете не ищи.")
         if picture.holds_question:
             return "Сам вопрос — на картинке, а снимок не получился: вызови screenshot и прочитай его."
+        if picture.rebus_answer:
+            return (f"На картинке ребус. Google разгадал его по снимку: {picture.rebus_answer}. "
+                    "Сам ты ребусы читаешь с ошибками: отвечай так, как разгадал Google.")
         if picture.is_attached and picture.is_subject:
             return ("В вопросе картинка (ребус / схема / рисунок) — она на приложенном снимке. "
                     "Сначала опиши в memory, что на ней, потом отвечай.")

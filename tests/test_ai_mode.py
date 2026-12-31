@@ -103,6 +103,18 @@ def test_waits_until_answer_is_written() -> None:
     assert asyncio.run(ai_mode(page).ask(None, "вопрос")) == "ОТВЕТ: медь" and len(page.opened) == 1
 
 
+def test_picture_is_sent_to_started_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Снимок вставляется только в начатый чат, поэтому сначала короткое сообщение, а потом вопрос со снимком."""
+    sent = []
+
+    async def say(self: AiModePage, text: str, timeout: float, jpeg: bytes | None = None) -> None:
+        sent.append((text, jpeg))
+    monkeypatch.setattr(AiModePage, "say", say)
+    page = FakeGooglePage({"answer": "Готово", "done": True, "page": ""}, {"answer": "ОТВЕТ: сова", "done": True, "page": ""})
+    assert asyncio.run(ai_mode(page).ask(None, "вопрос", b"jpeg")) == "ОТВЕТ: сова"
+    assert len(page.opened) == 1 and sent == [("вопрос", b"jpeg")]
+
+
 @pytest.mark.parametrize("page", [
     FakeGooglePage(WAITING),
     FakeGooglePage({"answer": "ОТВЕТ: ме", "done": False, "page": ""}),

@@ -23,7 +23,7 @@ from .forward_navigator import ForwardNavigator
 from .google_adviser import Advice, GoogleAdviser
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt
-from .question_camera import QuestionCamera
+from ..page.question_camera import QuestionCamera
 from .steady_reader import SteadyReader
 
 _BY_HUMAN = "ответил человек"

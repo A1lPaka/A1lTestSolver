@@ -11,6 +11,7 @@ from .incognito import IncognitoPage
 
 _MAX_FAILS = 2        # столько неудач подряд — и до конца теста не спрашиваем
 _CHECK_EVERY = 0.15   # сек
+_HELLO = "Дальше я пришлю вопрос с картинкой. Сейчас ответь одним словом: «Готово»."   # снимок вставляется только в начатый чат
 
 
 class AiMode:
@@ -25,12 +26,13 @@ class AiMode:
     def is_available(self) -> bool:
         return self._settings.ai_mode and self._fails < _MAX_FAILS
 
-    async def ask(self, browser: Browser, prompt: str) -> str:
-        """Ответ или '', если его нет."""
-        GOOGLE.info("🤖 Режим ИИ, запрос: %s", prompt)
+    async def ask(self, browser: Browser, prompt: str, jpeg: bytes | None = None) -> str:
+        """Ответ или '', если его нет. jpeg — снимок вопроса: над ним Google думает дольше, поэтому и ждём дольше."""
+        GOOGLE.info("🤖 Режим ИИ, запрос%s: %s", f" со снимком ({len(jpeg) // 1024} КБ)" if jpeg else "", prompt)
+        limit = self._settings.google_wait if jpeg else self._settings.ai_mode_wait
         started = time.perf_counter()
         try:
-            state = await asyncio.wait_for(self._wait_answer(browser, prompt), self._settings.ai_mode_wait)
+            state = await asyncio.wait_for(self._wait_answer(browser, prompt, jpeg), limit)
         except TimeoutError:
             state = AiPageState(trouble="не дописал ответ вовремя")
         except Exception as error:
@@ -38,10 +40,18 @@ class AiMode:
         self._report(state, time.perf_counter() - started)
         return state.answer
 
-    async def _wait_answer(self, browser: Browser, prompt: str) -> AiPageState:
+    async def _wait_answer(self, browser: Browser, prompt: str, jpeg: bytes | None) -> AiPageState:
         """Дописанный ответ или причина, по которой его не будет."""
         page = AiModePage(await self._incognito.get(browser))
-        await page.open(prompt, self._settings.ai_mode_wait)
+        await page.open(_HELLO if jpeg else prompt, self._settings.ai_mode_wait)
+        state = await self._watch(page)
+        if jpeg and not state.trouble:
+            await page.say(prompt, self._settings.ai_mode_wait, jpeg)
+            state = await self._watch(page)
+        return state
+
+    @staticmethod
+    async def _watch(page: AiModePage) -> AiPageState:
         while True:
             state = await page.state()
             if state.trouble:

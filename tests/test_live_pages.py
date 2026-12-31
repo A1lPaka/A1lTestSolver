@@ -14,11 +14,14 @@ from solver.answers.dropdown import DropdownWriter
 from solver.answers.order import OrderWriter
 from solver.answers.pairs import PairClickWriter
 from solver.events import HumanNeeded
-from solver.google.google_prompt import is_excuse
+from solver.google.forms_list import form_for
+from solver.google.google_prompt import GooglePrompt, is_excuse
 from solver.model.click_guard import ClickGuard
 from solver.page import PageButton, PageSnapshot
+from solver.page.question_camera import QuestionCamera
 from solver.page_phrases import SCORE_RE
-from solver.questions import Question, QuestionType
+from solver.privacy import PrivacyFilter
+from solver.questions import Question, QuestionRules, QuestionType
 from solver.questions.date_value import date_value
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
@@ -632,3 +635,52 @@ def test_list_on_result_page_is_not_question() -> None:
             assert "РЕЗУЛЬТАТ" in await session.observe() and not session.shown
         assert await session.finish_refusal() is None
     play(html, check)
+
+
+@pytest.mark.parametrize("text, has_picture, is_rebus", [
+    ("Разгадайте ребус", True, True), ("Какое слово зашифровано на картинке?", True, True),
+    ("Кто изображён на картинке?", True, False), ("Расшифруйте слово: 1-15-3", True, False), ("Что такое ребус?", False, False),
+])
+def test_rebus_needs_word_and_picture(text: str, has_picture: bool, is_rebus: bool) -> None:
+    question = Question.from_page({"type": "text", "text": text, "qimg": "q1" if has_picture else ""})
+    assert QuestionRules().is_rebus(question) is is_rebus
+
+
+# в адресе встроенной картинки случайно есть «icon»: это не значок сайта
+REBUS = """<main><p>Разгадайте слово, которое зашифровано в ребусе</p><p><img width="300" height="200"
+  src="data:image/svg+xml;name=icon,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='lime'/></svg>"></p>
+  <label><input type=radio name=a>Сова</label><label><input type=radio name=a>Лиса</label></main>"""
+
+
+class RebusAi:
+    is_available = True
+
+    def __init__(self, answer: str) -> None:
+        self._answer, self.asked = answer, []
+
+    async def ask(self, browser: object, prompt: str, jpeg: bytes | None = None) -> str:
+        self.asked.append((prompt, jpeg))
+        return self._answer
+
+
+@pytest.mark.parametrize("answer, is_solved", [("ОТВЕТ: Лиса?\nПроверил: С + ОВА.\nОТВЕТ: Сова", True), ("ОТВЕТ: НЕ ВИДНО", False), ("", False)])
+def test_model_gets_rebus_solved_by_google(answer: str, is_solved: bool) -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        session._rebus._ai_mode = ai = RebusAi(answer)
+        for _ in range(2):   # на втором шаге тот же ребус заново не отправляем
+            assert ("разгадал его по снимку: Сова." in await session.observe()) is is_solved
+        (prompt, jpeg), = ai.asked
+        assert "по шагам" in prompt and "- Сова" in prompt and jpeg
+    play(REBUS, check)
+
+
+def test_google_solves_rebus_step_by_step() -> None:
+    settings = Settings()
+    prompt = GooglePrompt(settings, TestSubject(), ReferenceLibrary(settings), QuestionRules(), PrivacyFilter([]))
+
+    async def check(session: TestSession, page: Page) -> None:
+        question = (await session._reader.read()).questions[0]
+        shot = await QuestionCamera(PrivacyFilter([])).shoot(question)
+        text = prompt.build(question, form_for(question), shot)
+        assert "по шагам" in text and "без пояснений: «ОТВЕТ: »" in text and "одной строкой" not in text
+    play(REBUS, check)

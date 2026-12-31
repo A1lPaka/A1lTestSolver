@@ -13,7 +13,7 @@ from .forms import AnswerForm
 from .forms_list import form_for
 from .google_chat import GoogleChat
 from .google_prompt import GooglePrompt, is_excuse, is_not_seen, verdict
-from .question_camera import NoPicture, QuestionCamera, Shot
+from ..page.question_camera import NoPicture, QuestionCamera, Shot
 from .whole_question import WholeQuestion
 
 

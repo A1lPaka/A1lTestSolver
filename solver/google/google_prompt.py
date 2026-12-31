@@ -4,12 +4,13 @@ from dataclasses import replace
 
 from ..page import PassagePicker
 from ..privacy import PrivacyFilter
+from ..session.rebus import REBUS_STEPS
 from ..questions import Question, QuestionRules, without_site_number
 from ..run.settings import Settings
 from ..session import TestSubject
 from ..sources import ReferenceLibrary
 from .forms import AnswerForm
-from .question_camera import Shot
+from ..page.question_camera import Shot
 
 _VERDICT_RE = re.compile(r"^\W*ОТВЕТ\s*:[ \t]*(.*)$", re.I | re.M)
 _AT_ONCE = "Ответь одной строкой без пояснений"
@@ -74,13 +75,21 @@ class GooglePrompt:
         if is_retry:
             lines.append(_RETRY)
         is_wordless = shot is not None and (question.picture.holds_question or not has_words)
-        start = _SOLVE_PICTURE if is_wordless and question.options else _SOLVE if is_wordless or self._needs_solution(question, shot) else _AT_ONCE
+        start = self._start(question, shot, is_wordless)
         if shot:
             lines.append(_NOT_SEEN if is_wordless or self._rules.asks_about_picture(question) else _DECORATION)
         elif is_picture_left_out:
             lines.append(_WITHOUT_PICTURE)
         lines.append(f"{start}: «ОТВЕТ: » и {form.instruction(question)}.")
         return self._privacy.clean("\n".join(lines))
+
+    def _start(self, question: Question, shot: Shot | None, is_wordless: bool) -> str:
+        """Как отвечать: сразу или по шагам."""
+        if shot and self._rules.is_rebus(question):   # одной строкой Google отвечает за пару секунд, почти не думая
+            return REBUS_STEPS
+        if is_wordless and question.options:
+            return _SOLVE_PICTURE
+        return _SOLVE if is_wordless or self._needs_solution(question, shot) else _AT_ONCE
 
     def _needs_solution(self, question: Question, shot: Shot | None) -> bool:
         """Задача на расчёт: ответ без решения Google угадывает, и в разных запусках он разный. Короткий пример — нет."""

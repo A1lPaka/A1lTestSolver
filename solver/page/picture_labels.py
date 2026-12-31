@@ -47,6 +47,8 @@ class PictureLabels:
         """Подписывает картинку самого вопроса, только когда вопрос про неё (ребус, схема, портрет):
         иллюстрации («пловец», «лыжник») дают в Яндексе шум и сбивают модель."""
         url = question.picture.url
+        if question.picture.rebus_answer:
+            return   # уже разгадан
         if not (url and question.picture.is_subject and self._is_available
                 and self._searches < self._settings.max_image_searches):
             return
