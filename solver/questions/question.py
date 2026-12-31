@@ -11,6 +11,8 @@ _SITE_NUMBER_RE = re.compile(r"^\W*(?:(?:вопрос|задани[ея]|зад�
                              r"|\d{1,3}\s*[.)]?\s+(?:вопрос\b\s*)?)", re.I)
 _TIMER_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b|осталось[^.]{0,30}", re.I)
 _PICTURE_NAME_RE = re.compile(r"(Картинка|Вариант) \d+")
+# «Выберите верные утверждения. 1) … 2) … 3) …» и поле под ними: в поле ждут номера, а не сами утверждения
+_STATEMENTS_RE = re.compile(r"(?:выбер|отмет|укаж|какие|верн|номер|цифр).*?(?<!\S)1\)\s.+?(?<!\S)2\)\s.+?(?<!\S)3\)\s", re.I | re.S)
 
 PICTURE_MARK = "|картинки:"   # дальше в ключе вопроса идёт отпечаток его картинок
 
@@ -253,6 +255,11 @@ class Question:
         picture = self.picture
         return (picture.holds_question or picture.holds_codes or self.options_are_pictures
                 or (picture.is_subject and not picture.was_read))
+
+    @property
+    def has_numbered_statements(self) -> bool:
+        """В единственное поле надо вписать номера утверждений из условия."""
+        return self.type is QuestionType.TEXT and len(self.fields) == 1 and bool(_STATEMENTS_RE.search(self.text))
 
     @property
     def option_texts(self) -> list[str]:

@@ -50,6 +50,8 @@ class QuestionDescriber:
         text, limit = question.text, _MAX_TEXT
         if question.full_text and not question.picture.was_read:
             text, limit = question.full_text, _MAX_FULL_TEXT
+        elif question.has_numbered_statements:   # само задание стоит перед утверждениями, отрезать его нельзя
+            limit = _MAX_FULL_TEXT
         if len(text) > limit and not question.picture.was_read:
             text = "…" + text[-limit:]
         kind = _TYPE_TITLES[question.type]

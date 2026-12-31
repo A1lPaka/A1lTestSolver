@@ -99,6 +99,8 @@ class InputBody(QuestionBody):
             place = "пропуск в тексте: " + self._in_context(field, field.label or question.text)
         else:
             place = "поле для ответа" + (f" ({field.label})" if field.label else "")
+        if question.has_numbered_statements:
+            return place + " — впиши НОМЕРА утверждений, а не их текст; если вопрос не просит иначе — подряд: values=['135']"
         return place + " — values=['ответ']"
 
     @staticmethod

@@ -25,6 +25,7 @@ from solver.google.google_prompt import GooglePrompt, verdict
 from solver.session.missed_question import MissedQuestion
 from solver.page.question_camera import QuestionCamera
 from solver.page import PageSnapshot
+from solver.page.describer import QuestionDescriber
 from solver.page_js import _ANALYZE_JS
 from solver.privacy import PrivacyFilter
 from solver.questions import Question, QuestionRules
@@ -577,6 +578,22 @@ def test_task_is_solved_not_guessed(tmp_path: Path) -> None:
     shot = Image.open(io.BytesIO(done.shots[0])).convert("RGB")
     green = [y for y in range(shot.height) if any(shot.getpixel((x, y))[1] > 200 > 60 > shot.getpixel((x, y))[0] for x in range(0, shot.width, 9))]
     assert len(green) >= 250   # картинка 300×200 в рамке 300×400 видна вся
+
+
+def test_numbered_statements_reach_google_and_model(tmp_path: Path) -> None:
+    """Номера утверждений рисует браузер. Без них номера верных не назвать, а без начала вопроса — непонятно, что искать."""
+    items = "".join(f"<li>Зверь по имени {name} живёт в лесу, спит в норе, а зимой ищет под снегом еду и греется</li>"
+                    for name in ("Барсук", "Хомяк", "Крот", "Ёжик", "Лис", "Волк"))
+    page = tmp_path / "statements.html"
+    page.write_text(f"""<!DOCTYPE html><meta charset="utf-8"><main><button onclick="this.remove()">Начать</button><div><p>Выберите верные утверждения о зверях.</p>
+<ol>{items}</ol><p>Ответ:</p><input type="text"></div><button>Сохранить</button></main>""", encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: 124")))
+    assert done.error is None and done.answers == [["124"]]
+    assert "о зверях. 1) Зверь по имени Барсук" in done.prompts[0] and "6) Зверь по имени Волк" in done.prompts[0]
+    assert "номера нужных утверждений" in done.prompts[0]
+    text = "Выберите верные утверждения о зверях. " + " ".join(f"{number}) {'Барсук спит в норе ' * 5}" for number in range(1, 7))
+    shown = QuestionDescriber(QuestionRules()).describe(1, question("text", text, fields=[{"id": "a"}]), False, False)
+    assert "«Выберите верные" in shown and "НОМЕРА" in shown
 
 
 RESULT = """<!DOCTYPE html><meta charset="utf-8"><main id="quiz"><button onclick="draw()">Начать</button></main><script>

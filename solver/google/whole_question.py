@@ -122,6 +122,8 @@ class WholeQuestion:
     def _may_be_cut(question: Question) -> bool:
         if question.frame is None or question.picture.holds_question or question.picture.holds_codes:
             return False
+        if question.has_numbered_statements and not question.text.startswith("…"):
+            return False   # номера утверждений рисует браузер, здесь их не видно, а общее чтение их уже дописало
         if any(card.code for card in question.cards):
             return False   # задание с буквами вместо текстов общее чтение уже собрало само
         return (question.type in (QuestionType.MATCH_DRAG, QuestionType.MATCH) or len(question.fields) > 1

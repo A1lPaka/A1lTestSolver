@@ -124,6 +124,8 @@ class TextForm(AnswerForm):
         return f"{field.before} ({field.label})" if field.label else field.before
 
     def instruction(self, question: Question) -> str:
+        if question.has_numbered_statements:
+            return "только номера нужных утверждений в том виде, как просит вопрос; если не сказано — подряд, например «135»"
         kinds = [self._kind(field) for field in question.fields]
         if len(kinds) == 1:
             return f"{kinds[0]}, больше ничего"
