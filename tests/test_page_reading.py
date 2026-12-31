@@ -223,3 +223,20 @@ def test_question_is_not_result(line: str, is_result: bool) -> None:
     lines.remember(question(text="Как верно сравнить дроби 5/6 и 4/5? *", options=options("5/6 больше 4/5", "набрано 40 тонн")))
     lines.remember(question(text="Правильных ответов: 7 из 10. Оцените тест", options=options("1", "2")))
     assert bool(RESULT_PAGE_RE.search(lines.drop_from(f"Далее\n{line}\n35 %"))) is is_result
+
+
+def test_word_before_dash_is_not_a_verdict() -> None:
+    """Вывод теста-личности стоит в начале строки. «Просто вы заплакали - и» — кусок чужого вопроса."""
+    assert ScoreText("Ваш результат\nВы — Филин").find() == "Вы — Филин"
+    assert ScoreText("Тест пройден\nПросто вы заплакали - и ушли").find() == ""
+
+
+@pytest.mark.parametrize("text, score", [
+    ("Тест пройден!\nВерно 6 из 7\n95%\n2%", "Верно 6 из 7"),
+    ("Тест пройден!\nВерно 3 из 4\n75%", "Верно 3 из 4, 75%"),
+    ("Ваш результат: 4 из 5 баллов. Самый частый балл: 3 из 5 баллов", "4 из 5 баллов"),
+    ("Средний результат\n61%\nВаш результат\n80%", "80%"),
+    ("Ваш результат 7 баллов, лучше, чем у других", ""),
+])
+def test_scores_of_other_people(text: str, score: str) -> None:
+    assert ScoreText(text).find() == score

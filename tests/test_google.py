@@ -1004,3 +1004,21 @@ def test_word_in_text() -> None:
                                                     for word in ("прешёл", "поднимался", "месяце,") if f") {word}\n" in prompt)
     done = asyncio.run(solve("13e_slovo_v_tekste", google))
     assert done.error is None and done.is_right and len(done.prompts) == 3
+
+
+@pytest.mark.parametrize("second, answered", [("ОТВЕТ: 2", True), ("ОТВЕТ: НЕ ВИДНО", False)])
+def test_decoration_does_not_stop_the_answer(tmp_path: Path, second: str, answered: bool) -> None:
+    """Картинка только украшает вопрос. Google её «не разглядел» — спрашиваем словами; не вышло и так — зовём человека."""
+    svg = "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22120%22><rect width=%22200%22 height=%2250%22 fill=%22blue%22/></svg>"
+    page = tmp_path / "decor.html"
+    page.write_text(LATE_SITE.replace("QUESTION", f"""'<p>Сколько хвостов у зверя по имени Номер-' + n + '?</p><img width="300" height="120" src="{svg}">'"""),
+                    encoding="utf-8")
+    done = asyncio.run(solve(page, FakeGoogle({}, "ОТВЕТ: НЕ ВИДНО", second, "ОТВЕТ: 1", "ОТВЕТ: 1", "ОТВЕТ: 1"), stop_at_human=not answered))
+    assert done.shots[0] and done.shots[1] is None
+    assert "иллюстрацией" in done.prompts[0] and "приложена" not in done.prompts[1]
+    assert done.answers == ([["Три"], ["Два"], ["Два"], ["Два"]] if answered else [])
+
+
+@pytest.mark.parametrize("text, is_opinion", [("Как птицы предпочитали зимовать?", False), ("Что вы предпочитаете на завтрак?", True)])
+def test_habits_of_others_are_not_opinion(text: str, is_opinion: bool) -> None:
+    assert QuestionRules().is_opinion(Question.from_page({"type": "single", "text": text})) is is_opinion

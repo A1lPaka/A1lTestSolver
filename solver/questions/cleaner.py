@@ -9,7 +9,10 @@ _HINT_ONLY_RE = re.compile(r"^\W*(выберите|отметьте|укажит
 _REQUIRED_COUNT_RE = re.compile(r"(выберите|отметьте|укажите)\s+(\d+)\s+(вариант|ответ|правильн)", re.I)
 _MOVE_BUTTON_RE = re.compile(r"\W*(вверх|вниз|выше|ниже|up|down|move up|move down|[↑↓▲▼⬆⬇])\W*", re.I)
 _RETRY_BUTTON_RE = re.compile(r"пройти|начать|в начало|на главную|поделиться", re.I)
-_REVIEW_FILTER_RE = re.compile(r"^(все|всё|ошибки|верные|неверные|правильные|неправильные|пропущенные)(\W+\d+\W*)?$", re.I)
+_REVIEW_FILTER_RE = re.compile(r"^(все|всё|ошибки|верные|неверные|правильно|неправильно|правильные|неправильные|пропущенные)(\W+\d+\W*)?$", re.I)
+# «№ 1 Ваш ответ 3 — верный 3» — строки разбора
+_REVIEW_LINE_RE = re.compile(r"ваш ответ\b.*\b(?:верн|правильн)", re.I)
+_AD_REPORT_RE = re.compile(r"реклама закрывает|неприемлемая реклама|просмотрено несколько раз", re.I)
 _CREDITS_RE = re.compile(r"\s*(Автор|Источник|Теги|Категория)\s*:.*$", re.I)
 
 
@@ -77,7 +80,8 @@ class QuestionCleaner:
         questions = self._merge_service_fields(questions)
         for question in questions:
             self._read_required_count(question)
-        questions = [question for question in questions if not self._is_result_screen(question)]
+        questions = [question for question in questions if not self._is_result_screen(question)
+                     and not any(_AD_REPORT_RE.search(text) for text in question.option_texts)]   # жалоба на рекламу
         questions = self._drop_move_buttons(self._drop_duplicate_drag(questions))
         questions = self._drop_duplicate_fields(questions)
         for question in questions:
@@ -128,8 +132,11 @@ class QuestionCleaner:
         texts = question.option_texts
         if not question.is_choice or not texts:
             return False
-        if all(_REVIEW_FILTER_RE.search(text) for text in texts) and any(re.search(r"\d", text) for text in texts):
+        is_filter = all(_REVIEW_FILTER_RE.search(text) for text in texts)
+        if is_filter and any(re.search(r"\d|^ошибки", text, re.I) for text in texts):
             return True   # «Ошибки · 4 | Все» над разбором ответов
+        if all(_REVIEW_LINE_RE.search(text) for text in texts):
+            return True
         if not all(NOT_CONTINUE_RE.search(text) or _RETRY_BUTTON_RE.search(text) for text in texts):
             return False
         return bool(RESULT_PAGE_RE.search(question.text) or SCORE_RE.search(question.text) or len(texts) <= 3)

@@ -42,7 +42,7 @@ _STYLE_DIFFERS_JS = r"""
 _ANALYZE_JS = r"""
 (prefix) => {
 """ + FORMULA_ALT_JS + _STYLE_DIFFERS_JS + r"""
-  const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|сохранить и (далее|дальше|продолж|перейти)|ответить|подтверд|продолж|принять|проверить$|next|continue'
+  const NAV_RE = new RegExp('^(далее|дальше|вперед|вперёд|следующ|сохранить и (далее|дальше|продолж|перейти)|ответить|подтверд|продолж(?!и\\s)|принять|проверить$|next|continue'
     // «К следующим заданиям», «На вторую страницу», «Ещё задание», «Вторая таблица», «Вопросы дальше»
     + '|к следующ|на (следующ|втор|трет)\\S* (страниц|лист)|(ещё|еще|втор\\S*|трет\\S*) (задани|вопрос|таблиц|страниц|лист|част)|вопросы дальше)', 'i');
   const ANSWER_BTN_RE = /^(отправить|подтвердить|принять|сохранить) ответ$/i;
@@ -67,7 +67,7 @@ _ANALYZE_JS = r"""
   // Шапка/меню/подвал и «мусор» новостных сайтов: комментарии, реакции, репосты, карусели, реклама
   const SITE_UI = 'header,nav,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=search],[role=complementary],'
     + '[class*=comment],[id*=comment],[class*=reaction],[class*=share],[class*=social],[class*=swiper],[class*=slick],'
-    + '[class*=carousel],[class*=advert],[id*=adfox],[class*=adfox],[class*=subscribe]';
+    + '[class*=carousel],[class*=advert],[id*=adfox],[class*=adfox],[class*=subscribe],[data-qa-vote]';
   // Контейнер теста: если вопросы найдены внутри него — всё вне его не считается
   const QUIZ_RE = /(^|[\s_-])(quiz|quizz|test|tests|testing|question|questions|vopros|poll|survey|exam|viktorin|victorin|opros|answers?)([\s_-]|$)/i;
   const RATING_SEL = '[class*=rating],[class*=Rating],[class*=stars],[class*=vote],[class*=feedback]';
@@ -106,6 +106,15 @@ _ANALYZE_JS = r"""
 
   document.querySelectorAll('[data-qa]').forEach(e => e.removeAttribute('data-qa'));
   document.querySelectorAll('[data-qa-g]').forEach(e => e.removeAttribute('data-qa-g'));
+  // «👍 30  👎 4» под тестом — оценка страницы, а не варианты ответа: помечаем весь блок, он входит в SITE_UI
+  document.querySelectorAll('[data-qa-vote]').forEach(e => e.removeAttribute('data-qa-vote'));
+  const onlyVotes = el => !/\p{L}{2}/u.test((el.innerText || '').replace(/(не )?нравится|(dis)?likes?/gi, '')) && !el.querySelector('input,select,textarea');
+  for (const el of document.querySelectorAll('[class*=dislike],[id*=dislike],[onclick*=dislike],[class*=thumbs-down],[class*=thumbs-o-down]')) {
+    if (!onlyVotes(el)) continue;
+    let box = el;
+    while (box.parentElement && box.parentElement !== document.body && onlyVotes(box.parentElement)) box = box.parentElement;
+    box.setAttribute('data-qa-vote', '');
+  }
   let seq = 0;
   const tag = el => { let v = el.getAttribute('data-qa'); if (!v) { v = prefix + (seq++); el.setAttribute('data-qa', v); } return v; };
   const taken = new Set();
@@ -1056,6 +1065,7 @@ _ANALYZE_JS = r"""
     }
     return false;
   };
+  const OTHER_TEST_RE = /^(следующ|нов)\S*\s+(тест|стать|виктор|новост|опрос)/i;   // ссылка на другую страницу сайта
   const navs = [], finals = [];
   for (const el of document.querySelectorAll('button,[role=button],input[type=submit],input[type=button],a,div,span')) {
     if (inTaken(el) || !visible(el)) continue;
@@ -1063,6 +1073,8 @@ _ANALYZE_JS = r"""
     if (!isBtn && !(pointer(el) && !(el.parentElement && pointer(el.parentElement)))) continue;
     const t = clean(el.innerText || el.value);
     if (!t || t.length > 40) continue;
+    if (el.closest('[class*=comment],[id*=comment]')) continue;   // «Отправить» под полем для комментария
+    if (el.closest('a[href]') && OTHER_TEST_RE.test(t)) continue;
     if (inConsent(el)) continue;   // «Принять» в баннере cookie — не кнопка теста
     const kind = ANSWER_BTN_RE.test(t) ? 'nav' : FINAL_RE.test(t) ? 'final' : NAV_RE.test(t) ? 'nav' : null;
     if (!kind || [...navs, ...finals].some(x => x.el.contains(el) || el.contains(x.el))) continue;
@@ -1072,6 +1084,14 @@ _ANALYZE_JS = r"""
   const cm = /(?:вопрос|задание|question)\s*№?\s*(\d{1,3})\s*(?:из|of|\/)\s*\d{1,3}/i.exec(document.body.innerText || '');
   // «Отвеченный ранее вопрос» — сайт сам говорит, что ответ уже есть
   const old = /отвеченный ранее вопрос/i.test(document.body.innerText || '');
+  // Где идёт тест: блок вопросов и всё, во что он вложен. Сам вопрос сайт потом уберёт, а внешние блоки останутся,
+  // и итог обычно появится в них. Запоминаем один раз: на странице результата «вопросом» может показаться чужой блок
+  const oldArea = window.__qaTestArea || [];
+  if (groups.length && !oldArea.some(e => e.isConnected && e !== document.body)) {
+    const chain = [];
+    for (let a = lca(groups.flatMap(g => g.els)); a && a !== document.documentElement; a = a.parentElement) chain.push(a);
+    window.__qaTestArea = chain;
+  }
   return {questions: out, nav: navs.map(btn), final: finals.map(btn), counter: cm && !old ? cm[1] : '',
           menu: menuEls.map(e => ({id: tag(e), text: textOf(e), current: isOpened(e), disabled: !!e.disabled}))};
 }
@@ -1452,8 +1472,23 @@ _ANY_VISIBLE_JS = r"""
 
 # Текст страницы ВМЕСТЕ с веб-компонентами (shadow DOM): onlinetestpad рисует итог в <otp-test-result>,
 # и обычный body.innerText его не содержит — видно только меню и подвал сайта.
+# Тексты блоков, в которых шёл тест, от внутреннего к внешнему: в какой из них сайт выведет итог, заранее не известно
+_TEST_AREA_JS = """(limit) => {
+  const texts = [];
+  for (const e of window.__qaTestArea || []) {
+    if (!e.isConnected || e === document.body) continue;
+    const t = (e.innerText || '').replace(/\\u00ad/g, '').slice(0, limit);
+    if (t && t !== texts[texts.length - 1]) texts.push(t);
+  }
+  return texts;
+}"""
 _DEEP_TEXT_JS = """(limit) => {
   let t = document.body ? (document.body.innerText || '') : '';
+  // ссылка на другой тест «Попробуйте назвать 100% этих сериалов» — не балл
+  for (const a of document.querySelectorAll('a[href]')) {
+    const name = (a.innerText || '').trim();
+    if (/\\d/.test(name) && name.split(/\\s+/).length >= 4 && !/^(#|javascript:)/i.test(a.getAttribute('href'))) t = t.split(name).join('');
+  }
   const walk = (root, depth) => {
     if (depth > 4) return;
     for (const e of root.querySelectorAll('*')) {

@@ -4,20 +4,27 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from typing import Any
 
-from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS
+from ..page_js import _DEEP_ALLTEXT_JS, _DEEP_TEXT_JS, _TEST_AREA_JS
 from ..page_phrases import RESULT_PAGE_RE, SCORE_RE
 from .question_lines import QuestionLines
 from .shadow import real_frame
 from .test_page import TestPage
 
+# «5/5», отзыв и под ним кнопка «Пройти ещё раз»
+_BARE_SCORE_RE = re.compile(r"^\s*(\d{1,3})\s*/\s*(\d{1,3})\s*\n[^\0]{0,800}?\n\s*пройти (?:тест )?ещ[её] раз", re.I | re.M)
 _COUNTING_RE = re.compile(r"(?:ид[её]т|выполняется)\s+(?:подсч[её]т|обработк|проверк)\w*\s+(?:результат|ответ)", re.I)
 _QUESTION_SCORE_RE = re.compile(r"балл\w*\s*:?\s*(\d+(?:[.,]\d+)?)\s*из\s*(\d+(?:[.,]\d+)?)", re.I)
 _TABLE_RE = re.compile(r"(?:набрано|количество)\s+баллов[^\d]{0,40}?(\d+(?:[.,]\d+)?)\D{0,30}?"
                        r"максимальн[^\d]{0,50}?(\d+(?:[.,]\d+)?)", re.I)
 _TABLE_PERCENT_RE = re.compile(r"процент\w*[^\d]{0,30}?(\d{1,3}(?:[.,]\d{1,2})?)", re.I)
 _SCORE_NEARBY_RE = re.compile(r"результат|правильн|верн|набрал|балл|ответил|итог|score", re.I)
-_VERDICT_RE = re.compile(r"(?<!\w)(?:ваш[аеи]?|тво[йяеи]|вы|ты)\s+(?:[а-яё\-]+\s+){0,2}?[—:–-]\s*([^\n.!?|]{2,80})", re.I)
+_VERDICT_RE = re.compile(r"(?:^|[.!?:»]\s)\s*(?:ваш[аеи]?|тво[йяеи]|вы|ты)[^\S\n]+(?:[а-яё\-]+[^\S\n]+){0,2}?[—:–-]\s*([^\n.!?|]{2,80})", re.I | re.M)
+# «Средний балл 6 из 10», «Чаще всего набирают 40%» — это о других людях
+_OTHERS_RE = re.compile(r"средн|част(?:о|ый|ая|ое|ые)\b|чаще|популярн|друг(?:их|ие)\b|участник|пользовател|люд(?:и|ей)\b|большинств|проходи|прошли|рекорд|лучше,? чем", re.I)
+_RATIO_RE = re.compile(r"(\d+)\s*(?:из|/)\s*(\d+)")
+_PERCENT_RE = re.compile(r"(\d{1,3}(?:[.,]\d{1,2})?)\s*%")
 _NOT_VERDICT_RE = re.compile(r"имя|ответ|ошибк|email|почт|телефон|возраст|класс", re.I)
 _RESULT_TITLE_RE = re.compile(r"(?:ваш|твой)?\s*результат\s*:?", re.I)
 _NOT_RESULT_NAME_RE = re.compile(r"\d|показать|пройти|ответ|результат", re.I)
@@ -41,9 +48,12 @@ class ScoreText:
         table = self._from_table()
         if table:
             return table
+        bare = _BARE_SCORE_RE.search(self._text)
+        if bare:   # раньше процентов: в статье над тестом бывает «только 5% проходит без ошибок»
+            return f"{bare[1]} из {bare[2]}"
         scores = self._scores()
         if scores:
-            return ", ".join(scores[:3])
+            return ", ".join(self._agreeing(scores)[:3])
         if re.search(r"результат", self._text, re.I) or RESULT_PAGE_RE.search(self._text):
             return self._verdict() or self._titled_result()
         return ""
@@ -63,12 +73,36 @@ class ScoreText:
         near, other = [], []
         for match in SCORE_RE.finditer(self._text):
             score = _one_line(match[0])
+            if self._is_about_others(match):
+                continue
             if re.fullmatch(r"\d+\s*балл\w*\s*из\s*1", score) or score in [*total, *near, *other]:
                 continue   # «1 балл из 1» одного вопроса — не итог
             # на одностраничном тесте вопросы остаются на экране: «100%» в варианте ответа — не итог
             before = self._text[max(0, match.start() - 70):match.start()]
             (near if _SCORE_NEARBY_RE.search(before + score) else other).append(score)
         return total + (near or other)
+
+    def _is_about_others(self, match: re.Match[str]) -> bool:
+        """Во фразе с числом (а если оно стоит отдельной строкой, то в строке над ним) речь о чужих результатах."""
+        before = re.split(r"\n|[.!?;]\s", self._text[:match.start()])
+        after = re.split(r"\n|[.!?;](?:\s|$)", self._text[match.end():], maxsplit=1)[0]
+        phrase = f"{before[-1]} {after}"
+        if not re.search(r"\w", phrase):
+            phrase = next((line for line in reversed(before[:-1]) if line.strip()), "")
+        return bool(_OTHERS_RE.search(phrase))
+
+    @staticmethod
+    def _agreeing(scores: list[str]) -> list[str]:
+        """Рядом с «Верно 6 из 7» проценты без подписи бывают чужими: оставляем только те, что сходятся с этим счётом."""
+        ratio = next((found for score in scores if (found := _RATIO_RE.search(score)) and int(found[2])), None)
+        if ratio is None:
+            return scores
+        mine = 100 * int(ratio[1]) / int(ratio[2])
+
+        def is_foreign(score: str) -> bool:
+            percent = _PERCENT_RE.fullmatch(score)
+            return percent is not None and abs(float(percent[1].replace(",", ".")) - mine) > 1
+        return [score for score in scores if not is_foreign(score)]
 
     def _sum_of_questions(self) -> list[str]:
         """Есть только разбор по вопросам, без общего итога — складываем сами."""
@@ -131,8 +165,8 @@ class ResultReader:
     async def is_result_page(self) -> bool:
         """«Ваш результат: 19 баллов», «Правильных ответов 7 из 10»."""
         for frame in self._tab.frames_test_first():
-            try:
-                text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 6000), 3)
+            try:   # итог длинного теста на одной странице — в самом низу
+                text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
             except Exception:
                 continue
             if RESULT_PAGE_RE.search(self._question_lines.drop_from(text)):
@@ -171,8 +205,12 @@ class ResultReader:
             await asyncio.sleep(1.5)
 
     async def score_now(self) -> str:
-        """Балл, который сейчас на экране, или ''. Только читает текст: не нажимает и не листает."""
+        """Балл, который сейчас на экране, или ''. Только читает текст: не нажимает и не листает.
+        Сначала смотрим там, где шёл тест: вокруг бывают чужие проценты («только 5% проходит», «сериалы на 100%»)."""
         for frame in self._tab.frames_test_first():
+            score = await self._score_in_test_area(frame)
+            if score:
+                return score
             try:
                 text = await asyncio.wait_for(frame.evaluate(_DEEP_TEXT_JS, 20000), 3)
                 if not SCORE_RE.search(text) or not RESULT_PAGE_RE.search(text):
@@ -183,6 +221,14 @@ class ResultReader:
             if score:
                 return score
         return ""
+
+    async def _score_in_test_area(self, frame: Any) -> str:
+        try:
+            texts = await asyncio.wait_for(frame.evaluate(_TEST_AREA_JS, 20000), 3) or []
+        except Exception:
+            return ""
+        found = (ScoreText(self._question_lines.drop_from(text)).find() for text in texts)
+        return next((score for score in found if score), "")
 
     async def _log_page_start(self) -> None:
         """В полный лог — начало страницы, чтобы было видно, как сайт пишет результат."""

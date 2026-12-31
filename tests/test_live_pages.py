@@ -484,3 +484,49 @@ def test_result_page_leads_nowhere() -> None:
         await session._finish.refusal()
         assert await page.evaluate("pressed") == 0
     play(page_html, check)
+
+
+# --- вокруг теста на обычном сайте: оценки, комментарии, ссылки на другие тесты ---
+AROUND = """<div class="visit">Верно 41 / С ошибками 26 <ul><li><a style="cursor:pointer" onclick="like()"><i class="fa fa-thumbs-o-up"></i> <span>30</span></a></li>
+  <li><a style="cursor:pointer" onclick="dislike()"><i class="fa fa-thumbs-o-down"></i> <span>4</span></a></li></ul></div>
+  <div class="comments"><form><textarea></textarea><input type="submit" value="Отправить"></form></div>
+  <article><a href="/kino">Продолжи фразу из фильмов</a><a href="/next">Следующий тест</a></article>"""
+
+
+def test_things_around_the_test_are_not_the_test() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        snapshot = await session._reader.read()
+        assert [question.option_texts for question in snapshot.questions] == [["Сыч", "Чиж", "Уж"]]
+        assert [button.text for button in snapshot.next_buttons] == ["Далее"] and not snapshot.final_buttons
+    play(hinted("Кто из них не птица?", "1 ответ") + AROUND, check)
+
+
+def test_bare_score_with_retry_button_is_result() -> None:
+    """Слова «результат» нет: только «4/5», отзыв и кнопка. Вкладки и строки разбора — не вопросы."""
+    row = "".join(f"<button>№ {i} Ваш ответ {i} — верный 3</button>" for i in (1, 2, 3))
+    html = f"""<main class="quiz"><p>Пять вопросов о птицах: только 5% проходит без ошибок</p><div>4/5</div><p>Почти без ошибок!</p><button>Пройти еще раз</button>
+      <p>Ответы</p><div><button>Правильно</button><button>Ошибки</button><button>Все</button></div><p>Сравните</p><div>{row}</div></main>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        assert not (await session._reader.read()).questions
+        assert await session.result.is_result_page()
+        assert await session.result.score_now() == "4 из 5"
+    play(html, check)
+
+
+def test_score_is_not_taken_from_link_to_other_test() -> None:
+    async def check(session: TestSession, page: Page) -> None:
+        assert await session.result.score_now() == "75%"
+    play("""<main><h2>Вы правильно ответили на 75% вопросов</h2><a href="/kino">Результат: угадайте на 100% этих птиц</a></main>""", check)
+
+
+def test_score_is_looked_for_where_the_test_was() -> None:
+    html = """<h1>Результаты теста удивят: 9 баллов из 10 — редкость</h1><section id="box"><div id="quiz"><p>Кто не птица?</p>
+      <label><input type=radio name=a>Уж</label><label><input type=radio name=a>Чиж</label></div></section>
+      <script>quiz.onchange = () => box.innerHTML = '<p>Ваш результат</p><b>1 балл из 2</b>';</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        await session.answer(1, ["Уж"])
+        assert await session.result.score_now() == "1 балл из 2"
+    play(html, check)

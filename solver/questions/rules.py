@@ -7,7 +7,7 @@ from .question import Question, QuestionType, without_site_number
 
 _PERSONAL_RE = re.compile(
     r"(?<!\w)(ты|тебе|тебя|тобой|твой|твоя|твоё|твое|твои|вы|вам|вас|ваш|ваша|ваше|ваши)(?!\w)"
-    r"|любим|предпочита|нравится", re.I)
+    r"|любим|предпочита(?:ете|ешь|ю(?!т))|нравится", re.I)
 # «Как ты думаешь…», «знаете ли вы…» — так спрашивают и в школьных тестах на знание: это не про вкусы
 _KNOW_PHRASE_RE = re.compile(
     r"как\s+(?:ты|вы)\s+(?:думаешь|думаете|считаешь|считаете|полагаешь|полагаете)"
@@ -17,6 +17,7 @@ _KNOW_PHRASE_RE = re.compile(
 _REGISTRATION_RE = re.compile(r"регистрац|фамили\w*|\bимя\b|\bваш\s+(?:пол|возраст)|укажите\s+(?:\w+\s+)?(?:возраст|пол|класс)", re.I)
 # «Введите фамилию художника, который написал…», «фамилия автора «Обломова»» — вопрос на знание, а не анкета
 _ABOUT_OTHERS_RE = re.compile(r"\b(?:кто|кого|кому|кем|чей|чья|чь[её]|как(?:ой|ая|ое|ие|ого|ую|им)|котор\w+|автор\w*)\b|«", re.I)
+_ABOUT_PICTURE_RE = re.compile(r"рисун|картин|изображ|фото|снимк|схем|график|диаграмм|чертеж|чертёж|карте\b|показан|\b(?:кто|что|где) это\b", re.I)
 _SPELLING_RE = re.compile(r"ударени|как правильно|пишется|слитно|раздельно|написани|правописани", re.I)
 # Год / дата / век — модель «уверенно» называет разные годы от прогона к прогону: проверяем поиском
 _DATE_RE = re.compile(
@@ -101,6 +102,10 @@ class QuestionRules:
 
     def is_opinion(self, question: Question) -> bool:
         return is_opinion_text(question.text)
+
+    def asks_about_picture(self, question: Question) -> bool:
+        """Без картинки не ответить. Иначе она, скорее всего, просто украшает вопрос."""
+        return question.needs_picture or bool(_ABOUT_PICTURE_RE.search(question.text)) or self.is_calculation(question)
 
     def asks_exception(self, question: Question) -> bool:
         return asks_exception(question)

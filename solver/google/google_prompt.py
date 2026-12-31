@@ -21,6 +21,10 @@ _SOLVE_PICTURE = ("Реши кратко по шагам. Если на карт
                   "Самая последняя строка — без пояснений и формул")
 _SHORT_TASK = 60   # знаков
 _NOT_SEEN = "Если нужного для ответа на картинке не видно, не угадывай, а напиши: «ОТВЕТ: НЕ ВИДНО»."
+_DECORATION = ("Картинка может быть просто иллюстрацией. Если вопрос не о ней самой, отвечай по тексту вопроса и своим знаниям. "
+               "«ОТВЕТ: НЕ ВИДНО» пиши, только если вопрос о картинке, а нужного на ней нет.")
+_WITHOUT_PICTURE = ("Рядом с вопросом была картинка, скорее всего просто иллюстрация. Ответь по тексту вопроса и своим знаниям. "
+                    "Если без картинки ответить нельзя, не угадывай, а напиши: «ОТВЕТ: НЕ ВИДНО».")
 _NOT_SEEN_RE = re.compile(
     r"(?:услови|текст\w* (?:самого )?вопрос)[^.\n]{0,40}(?:скрыт|закрыт|отсутству|не вид[еан]|неизвестно\b|обрезан)|без условия", re.I)
 _EXCUSE_RE = re.compile(
@@ -54,8 +58,9 @@ class GooglePrompt:
                  for number, text in enumerate(self._notes_parts, 1)]
         return [_HELLO_NOTES, *parts] if parts else [_HELLO]
 
-    def build(self, question: Question, form: AnswerForm, shot: Shot | None = None, is_retry: bool = False) -> str:
-        """Пустая строка — в вопросе нет текста."""
+    def build(self, question: Question, form: AnswerForm, shot: Shot | None = None, is_retry: bool = False,
+              is_picture_left_out: bool = False) -> str:
+        """Пустая строка — в вопросе нет текста. is_picture_left_out — картинка есть, но спрашиваем без неё."""
         text = without_site_number(question.text.lstrip("…")).strip()[-self._settings.google_question_chars:]
         has_words = bool(re.search(r"\w", text))
         if question.picture.holds_question or shot and not has_words:   # «Вопрос #1» и картинка — условия словами нет
@@ -71,7 +76,9 @@ class GooglePrompt:
         is_wordless = shot is not None and (question.picture.holds_question or not has_words)
         start = _SOLVE_PICTURE if is_wordless and question.options else _SOLVE if is_wordless or self._needs_solution(question, shot) else _AT_ONCE
         if shot:
-            lines.append(_NOT_SEEN)
+            lines.append(_NOT_SEEN if is_wordless or self._rules.asks_about_picture(question) else _DECORATION)
+        elif is_picture_left_out:
+            lines.append(_WITHOUT_PICTURE)
         lines.append(f"{start}: «ОТВЕТ: » и {form.instruction(question)}.")
         return self._privacy.clean("\n".join(lines))
 

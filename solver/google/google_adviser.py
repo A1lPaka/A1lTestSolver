@@ -79,20 +79,23 @@ class GoogleAdviser:
 
     async def _ask(self, browser: Browser, question: Question, form: AnswerForm, shot: Shot | None) -> Advice:
         whole = await self._whole.read(question)
-        is_unseen = is_misshapen = False
+        is_unseen = is_misshapen = is_left_out = False
+        is_decoration = shot is not None and not shot.has_options and not self._rules.asks_about_picture(question)
         for _ in range(2):
-            if is_unseen:   # прошлый снимок мог застать картинку, пока она появлялась: делаем новый
+            if is_unseen and is_decoration:
+                shot, is_left_out = None, True   # картинка только мешает: спрашиваем словами
+            elif is_unseen:   # прошлый снимок мог застать картинку, пока она появлялась: делаем новый
                 try:
                     shot = await self._camera.shoot(question)
                 except NoPicture as error:
                     return Advice(trouble=str(error))
-            prompt = self._prompt.build(whole, form, shot, is_misshapen)
+            prompt = self._prompt.build(whole, form, shot, is_misshapen, is_left_out)
             if not prompt:
                 return Advice(trouble="В вопросе не нашлось текста.")
             state = await self._chat.ask(browser, prompt, shot.jpeg if shot else None)
             if state.trouble:
                 return Advice(trouble=f"Google не ответил: {state.trouble}.")
-            is_unseen = shot is not None and is_not_seen(state.answer)
+            is_unseen = (shot is not None or is_left_out) and is_not_seen(state.answer)
             if is_unseen:
                 GOOGLE.info("🌐 Google не разглядел условие на снимке.")
                 continue
