@@ -1,5 +1,6 @@
 """Конец теста: можно ли его заканчивать."""
 import logging
+from dataclasses import replace
 
 from ..page import PageSnapshot, ProgressCounter, QuestionWaiter, ResultReader, TestPage
 from .answer_book import AnswerBook
@@ -24,10 +25,22 @@ class FinishGuard:
         self._empty_steps = 0
         self._counter_refusals = 0   # сколько раз отказали из-за счётчика «7 из 10»
         self._unseen_refusals = 0    # сколько раз отказали из-за нераспознанного вопроса
+        self._saw_result = False     # слова о результате были на странице уже на прошлом шаге
+        self._is_submitted = False
 
     async def look_at_counter(self) -> None:
         """Запоминает счётчик на этом шаге: в конце теста его на странице может уже не быть."""
         await self._progress.update()
+
+    async def without_result_fields(self, snapshot: PageSnapshot) -> PageSnapshot:
+        """Тест уже сдан, а «вопросы» на экране — поля страницы результата («Ваш балл: 0 1 2», поиск по сайту): убираем их.
+        Счёт «Правильных ответов: 3 из 5» бывает и по ходу теста, но тогда он виден уже на втором вопросе."""
+        if self._book.unanswered(snapshot):
+            is_result = await self._result.is_result_page()
+            is_new = is_result and not self._saw_result and len(self._book.answers) >= 2 and not snapshot.counter
+            self._saw_result = is_result
+            self._is_submitted = is_result and (self._is_submitted or is_new)
+        return replace(snapshot, questions=[]) if self._is_submitted else snapshot
 
     async def is_result(self) -> bool:
         """Тест уже сдан: номера на экране ведут по разбору, открывать их незачем."""
@@ -51,7 +64,7 @@ class FinishGuard:
     async def refusal(self) -> str | None:
         """Причина НЕ завершать тест или None. Ждёт и листает: вопросы могут появиться ниже."""
         await self._tab.close_popups()
-        snapshot = await self._waiter.wait_before_finish()
+        snapshot = await self.without_result_fields(await self._waiter.wait_before_finish())
         if snapshot.menu and not await self.is_result():   # вопросы на других вкладках сами не появятся
             snapshot = await self._menu.open_unanswered(snapshot)
         left = len(self._book.unanswered(snapshot))

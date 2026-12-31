@@ -140,6 +140,12 @@ def test_surname_of_painter_is_not_registration() -> None:
     assert all(rules.is_registration_form(choice(text)) for text in ("Введите фамилию и имя", "Какая ваша фамилия?"))
 
 
+@pytest.mark.parametrize("label, is_form", [("Лесник составил опись без имён и фамилий.", False), ("Ваш класс", True)])
+def test_surname_in_row_of_lists_is_not_registration(label: str, is_form: bool) -> None:
+    question = Question.from_page({"type": "match", "text": "Соедините случай и вывод", "rows": [{"label": label}]})
+    assert QuestionRules().is_registration_form(question) is is_form
+
+
 # --- запрос ---
 def test_prompt_has_no_personal_data() -> None:
     question = choice("3. Студент: Ветров Иван Группа: ИС-21 ivan@mill.test Школа Лесная. Чей храм стоит на холме?", "Аполлона", "Зевса")

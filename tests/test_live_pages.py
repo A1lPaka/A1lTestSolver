@@ -18,7 +18,7 @@ from solver.google.google_prompt import is_excuse
 from solver.model.click_guard import ClickGuard
 from solver.page import PageButton, PageSnapshot
 from solver.page_phrases import SCORE_RE
-from solver.questions import Question
+from solver.questions import Question, QuestionType
 from solver.questions.date_value import date_value
 from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
@@ -599,4 +599,36 @@ def test_third_miss_takes_what_search_found() -> None:
             session.hints.remember_verdict(session.shown[0], Verdict(Agreement.SINGLE, {"Белка": [found]}))
             await session.answer(1, ["Полярная звезда"])
         assert await page.get_by_label("Белка").is_checked()
+    play(html, check)
+
+
+def test_numbered_statements_with_field_are_not_options() -> None:
+    """Номера верных утверждений вписывают в поле: сами строки — условие, нажимать на них незачем."""
+    html = """<main><p>Выберите верные утверждения о зверях.</p><ol><li>Кит дышит лёгкими</li><li>Щука дышит лёгкими</li>
+      <li>Дельфин кормит детёнышей молоком</li></ol><p>Ответ:</p><div><input type="text" id="field"></div></main>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        await session.observe()
+        assert [question.type for question in session.shown] == [QuestionType.TEXT]
+        assert "1) Кит дышит лёгкими 2) Щука" in session.shown[0].text
+        await session.answer(1, ["13"])
+        assert await page.locator("#field").input_value() == "13"
+    play(html, check)
+
+
+def test_list_on_result_page_is_not_question() -> None:
+    """Тест сдан, а на странице результата есть список «Показатель»: модель его не заполняет и заканчивает."""
+    html = """<main id="all"></main><script>
+      let n = 0; const draw = () => { all.innerHTML = n < 2 ? '<p>Сколько ног у зверя номер ' + (n + 1) + '?</p>'
+        + ['Две', 'Четыре'].map(name => '<label><input type=radio name=a onchange="n++; draw()">' + name + '</label>').join('')
+        : '<h2>Ваш результат: 1 балл из 2</h2><p>Показатель:</p><select><option></option><option>Оценка</option><option>Процент</option></select>'; };
+      draw();</script>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        for _ in range(2):
+            await session.observe()
+            await session.answer(1, ["Две"])
+        for _ in range(2):   # и на следующем шаге тоже
+            assert "РЕЗУЛЬТАТ" in await session.observe() and not session.shown
+        assert await session.finish_refusal() is None
     play(html, check)

@@ -128,7 +128,7 @@ class TestSession:
 
     async def observe(self) -> str:
         """Блок «ВОПРОСЫ НА СТРАНИЦЕ» для модели — добавляется к каждому шагу."""
-        snapshot = await self._look.look()
+        snapshot = await self._finish.without_result_fields(await self._look.look())
         snapshot = await self._look.load_all_options(snapshot, self._choose_shown(self.book.unanswered(snapshot)))
         self._on_page = self.book.unanswered(snapshot)
         for question in self._on_page:

@@ -51,7 +51,6 @@ class GoogleSolver(TestSolver):
         self._human = HumanHelp(self._tab, self._reader, settings, tell)
         self._missed = MissedHelp(self._tab, self._reader, self._waiter, self._result, self._book, self._human, tell)
         self._chat = GoogleChat(settings, self._human, tell)
-        self._saw_result = False         # слова о результате были на странице уже при прошлом вопросе
         self._adviser: GoogleAdviser | None = None   # появится, когда будут готовы тема и конспекты
 
     async def connect(self, ws_url: str, test_tab: ChromeTab, preparation: TestPreparation) -> None:
@@ -76,7 +75,7 @@ class GoogleSolver(TestSolver):
             snapshot = await self._look.look()
             snapshot = await self._look.load_all_options(snapshot, self._book.unanswered(snapshot)[:1])
             unanswered = self._book.unanswered(snapshot)
-            if unanswered and await self._is_submitted(snapshot):
+            if unanswered and not (await self._finish.without_result_fields(snapshot)).questions:
                 logging.info("🏁 Открылась страница результата, больше ничего не трогаю.")
                 return
             if unanswered:
@@ -135,14 +134,6 @@ class GoogleSolver(TestSolver):
             return f"Ответ «{short(' | '.join(values))}» не встал на страницу."
         await self._go_on(fresh, snapshot, values)
         return ""
-
-    async def _is_submitted(self, snapshot: PageSnapshot) -> bool:
-        """Тест уже сдан, а «вопросы» на экране — это поля страницы результата («Ваш балл: 0 1 2», поиск по сайту).
-        Счёт «Правильных ответов: 3 из 5» бывает и по ходу теста, но тогда он виден уже на втором вопросе."""
-        is_result = await self._result.is_result_page()
-        is_new = is_result and not self._saw_result
-        self._saw_result = is_result
-        return is_new and len(self._book.answers) >= 2 and not snapshot.counter
 
     async def _look_inside_lists(self, question: Question) -> None:
         """Пункты самодельного списка видны, только если его открыть."""

@@ -15,6 +15,8 @@ _KNOW_PHRASE_RE = re.compile(
     r"|(?:ли|бы)\s+(?:ты|вы)\s+(?:узна|определ|назва|ответ|смог|сможе)", re.I)
 # форма регистрации / анкета участника: правильного ответа нет — искать в интернете нечего
 _REGISTRATION_RE = re.compile(r"регистрац|фамили\w*|\bимя\b|\bваш\s+(?:пол|возраст)|укажите\s+(?:\w+\s+)?(?:возраст|пол|класс)", re.I)
+# Фамилию и имя всегда печатают. Если к строке выбирают из списка, «без фамилий и адресов» — просто слова задания
+_PERSONAL_LIST_RE = re.compile(r"\bваш\w*\s+(?:пол|возраст|класс)|укажите\s+(?:\w+\s+)?(?:возраст|пол|класс)", re.I)
 # «Введите фамилию художника, который написал…», «фамилия автора «Обломова»» — вопрос на знание, а не анкета
 _ABOUT_OTHERS_RE = re.compile(r"\b(?:кто|кого|кому|кем|чей|чья|чь[её]|как(?:ой|ая|ое|ие|ого|ую|им)|котор\w+|автор\w*)\b|«", re.I)
 _ABOUT_PICTURE_RE = re.compile(r"рисун|картин|изображ|фото|снимк|схем|график|диаграмм|чертеж|чертёж|карте\b|показан|\b(?:кто|что|где) это\b", re.I)
@@ -134,7 +136,9 @@ class QuestionRules:
     def is_registration_form(self, question: Question) -> bool:
         if self._is_about_others(question.text):
             return False
-        labels = [question.text, *question.row_labels, *(item.label for item in question.fields)]
+        if any(_PERSONAL_LIST_RE.search(label) for label in question.row_labels):
+            return True
+        labels = [question.text, *(item.label for item in question.fields)]
         # в подписи поля бывает и соседний вопрос: «Напишите фамилию автора романа»
         return any(_REGISTRATION_RE.search(label) and not self._is_about_others(label) for label in labels)
 

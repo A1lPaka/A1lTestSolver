@@ -201,7 +201,15 @@ _ANALYZE_JS = r"""
   };
   const uncut = new Map();   // обрезанный текст → он же целиком: модели нужно и начало длинного вопроса
   const whole = t => uncut.get(t) || t;
+  // Нумерованные утверждения, номера которых надо вписать в поле: это условие, а не варианты. Номера рисует браузер,
+  // в тексте их нет, поэтому дописываем сами
+  const statements = new Set(), numbered = new Set();
+  const itemNumber = p => { const li = p.closest('li');
+    if (!li || !statements.has(li.parentElement) || numbered.has(li)) return '';
+    numbered.add(li);
+    return [...li.parentElement.children].indexOf(li) + (li.parentElement.start || 1) + ') '; };
   const textBefore = (root, first) => {
+    numbered.clear();
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     const parts = [], seen = new Set(); let n;
     while ((n = w.nextNode())) {
@@ -209,10 +217,10 @@ _ANALYZE_JS = r"""
       const p = n.parentElement;
       if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|SELECT)$/.test(p.tagName)) continue;
       if (p.closest('[data-qa-g]') || !shown(p)) continue;
-      const t = nodeText(n, seen); if (t) parts.push(t);
+      const t = nodeText(n, seen); if (t) parts.push(itemNumber(p) + t);
     }
     const s = glue(parts);
-    if (s.length <= 350) return s;
+    if (s.length <= 350 || numbered.size && s.length <= 1500) return s;
     const cut = '…' + s.slice(-350);
     uncut.set(cut, s);
     return cut;
@@ -393,6 +401,18 @@ _ANALYZE_JS = r"""
     && ![...el.querySelectorAll('*')].some(k => !INLINE.test(k.tagName))
     && !el.querySelector('input,select,textarea,button,a,img') && /[\p{L}\p{N}]{2}/u.test(textOf(el))
     && textOf(el).length <= 200 && !NAV_RE.test(textOf(el)) && !FINAL_RE.test(textOf(el)) && !SKIP_RE.test(textOf(el));
+  // сразу под нумерованным списком поле «Ответ:» — номера верных строк вписывают туда, нажимать на строки незачем
+  const hasNumberField = par => {
+    if (par.tagName !== 'OL') return false;
+    const field = [...document.querySelectorAll('input:not([type]),input[type=text],input[type=number],input[type=tel]')]
+      .find(e => visible(e) && !e.closest(SITE_UI) && par.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!field) return false;
+    const range = document.createRange();
+    range.setStartAfter(par); range.setEndBefore(field);
+    const between = clean(range.toString());
+    return /^((введите|впишите|запишите|напишите|укажите)\s+)?((ваш|свой)\s+)?ответ\s*:?$/i.test(between)
+      || between.length <= 120 && /цифр|номер/i.test(between);
+  };
   for (const par of document.querySelectorAll('div,ul,ol,td,section,form')) {
     const n = par.childElementCount;   // дешёвые проверки — первыми (страницы бывают огромные)
     if (n < 3 || n > 40 || inTaken(par) || !visible(par) || par.closest(SITE_UI)) continue;
@@ -404,6 +424,7 @@ _ANALYZE_JS = r"""
     for (let a = par, i = 0; a && a !== document.body && i < 4 && !/[\p{L}]{3}/u.test(ctx); a = a.parentElement, i++)
       ctx = textBefore(a, par);
     if (!ACTION_RE.test(ctx)) continue;
+    if (hasNumberField(par)) { statements.add(par); continue; }
     addGroup({kind: 'single', custom: true, plain: true, opts: kids.map(e => ({el: e, text: textOf(e)})), els: kids});
   }
 
