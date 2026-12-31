@@ -6,6 +6,7 @@ from typing import Any
 from ..questions import OptionMatcher, Question, QuestionType
 from ..run.settings import Settings
 from ..session import TestSession
+from ..session.numbering import find_by_number
 from ..text import _is_nav_text, _norm, _same_answer, clean
 from .guess_check import GuessCheck
 from .reply import ReplyMemory, allows_only_done, answers_in, memory_of, params_of, with_actions
@@ -37,6 +38,7 @@ class ReplyFixer:
             return self._fill_empty(output, output_format)
         output = self._typed_to_answer(output, output_format)
         output = self._clicked_to_answer(output, output_format)
+        output = self._drop_stale_answers(output, output_format)
         with_search = self._guesses.search_instead(output, output_format)
         if with_search is not None:
             return with_search
@@ -114,6 +116,28 @@ class ReplyFixer:
         value = options.get(_norm(ReplyMemory(memory_of(output)).answer or ""), chosen[0])
         logging.info("Модель нажимает на вариант сама — ставлю его через answer: %s", value)
         return with_actions(output, [{"answer": {"question": 1, "values": [value]}}], output_format)
+
+    # --- повтор ответа на прошлый вопрос ---
+    def _drop_stale_answers(self, output: Any, output_format: type) -> Any:
+        """Модель повторяет ответ на прошлый вопрос, а нужный пишет вторым. На первом browser-use остановится,
+        и верный пропадёт: убираем тот, которого среди вариантов нет, если на этот же вопрос есть подходящий."""
+        answers = [params_of(action, "answer") for action in output.action]
+        fits = {self._target(answer) for answer in answers if answer is not None and self._is_option(answer)}
+        stale = [answer is not None and self._target(answer) in fits and not self._is_option(answer) for answer in answers]
+        if not any(stale):
+            return output
+        logging.info("Модель повторила ответ на прошлый вопрос — убираю его, остальные оставляю.")
+        left = [action.model_dump(exclude_none=True) for action, is_stale in zip(output.action, stale) if not is_stale]
+        return with_actions(output, left, output_format)
+
+    def _target(self, answer: Any) -> int | None:
+        """Номер в блоке: сама модель часто пишет номер с сайта."""
+        return find_by_number(self._session.shown, answer.question, answer.values) if self._session.ready else None
+
+    def _is_option(self, answer: Any) -> bool:
+        question = self._session.question(self._target(answer) or 0)
+        return (question is not None and question.is_choice and bool(answer.values)
+                and OptionMatcher(question.option_texts).closest(answer.values, 0.75) is not None)
 
     # --- «решил одно — ответил другое» ---
     def _fix_click(self, output: Any, memory: ReplyMemory) -> None:

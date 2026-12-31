@@ -45,7 +45,8 @@ class AiAdviser:
     def _options(self, question: Question, verdict: str) -> list[str]:
         """Варианты, которые ИИ назвал явно; пусто — хоть что-то из названного непонятно."""
         parts = verdict.split("|") if question.type is QuestionType.MULTI else [verdict]
-        options = [self._option(question, part.strip().rstrip(".;")) for part in parts if part.strip()]
+        parts = [re.sub(r"\s+(?=[.,;:!?])", "", part) for part in parts]   # «д.н.э .»
+        options = [self._option(question, part.strip()) or self._option(question, part.strip().rstrip(".;")) for part in parts if part.strip()]
         is_clear = all(options) and (not question.required_count or len(options) == question.required_count)
         return options if is_clear else []
 

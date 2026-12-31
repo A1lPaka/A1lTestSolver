@@ -118,7 +118,9 @@ class Answerer:
         if "не найден" not in error or not question.is_choice:
             return error, values
         self._inexact[question.key] = self._inexact.get(question.key, 0) + 1
-        nearest = OptionMatcher(question.option_texts).closest(values, 0.75 if self._inexact[question.key] < 2 else 0.5)
+        # поиск назвал ответ — наполовину похожий по буквам не берём: с третьего раза встанет найденное
+        is_strict = self._inexact[question.key] < 2 or bool(self._hints.leader(question))
+        nearest = OptionMatcher(question.option_texts).closest(values, 0.75 if is_strict else 0.5)
         if not nearest or nearest == values:
             return error, values
         logging.info("🎯 В%d: варианта «%s» нет — беру ближайший: «%s».", number, _listed(values), _listed(nearest))
@@ -137,14 +139,16 @@ class Answerer:
                                   "Отвечай на остальные вопросы из блока.")
 
     async def _write_nearest(self, number: int, question: Question, values: list[str]) -> list[str] | None:
-        """Третий раз мимо: ставим ближайший к ответу модели вариант (лучше, чем вечный повтор).
+        """Третий раз мимо: ставим найденное поиском, а если он не помог — ближайший к ответу модели (лучше, чем вечный повтор).
         Возвращает, что поставили; None — не вышло и это."""
         if not (question.is_choice and question.options):
             return None
-        nearest = OptionMatcher(question.option_texts).closest(values, 0.0)
+        found = self._hints.leader(question)
+        nearest = [found] if found else OptionMatcher(question.option_texts).closest(values, 0.0)
         if not nearest or await self._write(question, nearest):
             return None
-        logging.info("🎯 В%d: 3 раза не удалось — поставил ближайший вариант «%s».", number, _listed(nearest))
+        logging.info("🎯 В%d: 3 раза не удалось — поставил «%s» (%s).", number, _listed(nearest),
+                     "нашёл поиск" if found else "ближайший по тексту")
         self._tell(HelpNeeded(f"Ответ на «{short(question.text)}» — догадка: «{_listed(nearest)}». Проверьте его."))
         return nearest
 

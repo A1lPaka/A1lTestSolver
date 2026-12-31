@@ -183,6 +183,20 @@ class TestQuizModel:
         stuck.book.stuck.add(SUM.key)
         assert step(stuck, "", "42") == [click("42")]                           # answer уже не сработал
 
+    def test_repeated_old_answer_does_not_hide_new_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Первым модель повторяет ответ на прошлый вопрос: без него browser-use дойдёт до верного."""
+        def step(shown: list[Question], *answers: dict) -> list[dict]:
+            session = make_session(*shown)
+            session.hints.checked.update(question.key for question in shown)   # поиск уже был
+            return self.step(monkeypatch, session, reply("", *answers))[0]
+
+        second = choice("2 вопрос Чей храм стоит на холме?", "Афины", "Зевса")
+        old, new = answer("Полярная звезда"), {"answer": {"question": 2, "values": ["Зевса"]}}
+        assert step([second], old, new) == [new]
+        assert step([second], old) == [old]                       # заменить нечем: пусть модель увидит ошибку
+        both = [answer("42"), {"answer": {"question": 2, "values": ["Зевса"]}}]
+        assert step([SUM, second], *both) == both                 # два вопроса — два ответа
+
     def test_empty_action_is_filled(self, monkeypatch: pytest.MonkeyPatch) -> None:
         session = make_session()
         assert self.step(monkeypatch, session, reply("готово"))[0] == [{"wait": {"seconds": 2}}]

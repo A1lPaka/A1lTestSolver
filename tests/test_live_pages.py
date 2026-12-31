@@ -24,7 +24,7 @@ from solver.run.settings import Settings
 from solver.session import TestSession, TestSubject
 from solver.session.answer_book import AnswerBook
 from solver.session.last_button import LastButton
-from solver.sources import Agreement, ReferenceLibrary, Source, SourceKind, VoteCounter
+from solver.sources import Agreement, ReferenceLibrary, Source, SourceKind, Verdict, VoteCounter
 from solver.sources.tables import spell_tables
 
 PAGES = Path(__file__).resolve().parent / "pages"
@@ -584,4 +584,19 @@ def test_score_that_comes_later_is_waited_for(monkeypatch: pytest.MonkeyPatch) -
         await session.answer(1, ["Уж"])
         await session._waiter.wait(timeout=5, force=True)
         assert await session.result.final_score() == "1 балл из 2"
+    play(html, check)
+
+
+def test_third_miss_takes_what_search_found() -> None:
+    """Ответ модели три раза не из этого вопроса: ставим найденное поиском, а не похожее по буквам."""
+    html = """<main><p>Кто живёт в дупле?</p><label><input type=radio name=a>Полярный медведь</label>
+      <label><input type=radio name=a>Белка</label></main>"""
+
+    async def check(session: TestSession, page: Page) -> None:
+        for _ in range(3):
+            await session.observe()
+            found = Source("les.test", SourceKind.SITE, "", "В дупле живёт белка")
+            session.hints.remember_verdict(session.shown[0], Verdict(Agreement.SINGLE, {"Белка": [found]}))
+            await session.answer(1, ["Полярная звезда"])
+        assert await page.get_by_label("Белка").is_checked()
     play(html, check)

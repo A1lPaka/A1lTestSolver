@@ -174,6 +174,7 @@ def advised(question: Question, answer: str) -> Source | None:
     (("Аполлона", "Зевса"), "Скорее всего, Зевса", ""),
     (("квАртал", "квартАл"), "ОТВЕТ: кварта́л", "квартАл"),
     (("a", "the", "–"), "ОТВЕТ: –", "–"),
+    (("В 5 веке д.н.э.", "В 4 веке д.н.э."), "ОТВЕТ: В 5 веке д.н.э .", "В 5 веке д.н.э."),
 ])
 def test_option_is_taken_only_if_clear(options: tuple, answer: str, expected: str) -> None:
     assert advised(choice("Что здесь верно указано?", *options), answer).option == expected

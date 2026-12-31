@@ -34,6 +34,11 @@ class SearchHints:
         verdict = self._verdicts.get(question.key)
         return verdict.leader if verdict and StressQuestion(question).is_about_stress else ""
 
+    def leader(self, question: Question) -> str:
+        """Вариант, на котором сошёлся поиск; '' — такого нет."""
+        verdict = self._verdicts.get(question.key)
+        return verdict.leader if verdict and verdict.leader in question.option_texts else ""
+
     def is_disputed(self, question: Question) -> bool:
         verdict = self._verdicts.get(question.key)
         return bool(verdict) and verdict.agreement is Agreement.DISPUTE
